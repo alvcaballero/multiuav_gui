@@ -16,6 +16,7 @@ import {
 
 import express, { json } from 'express';
 import { createServer } from 'http';
+import { join } from 'path';
 import { corsMiddleware } from './middlewares/cors.js';
 import { setupLogger } from './middlewares/logger.js';
 import { checkFile } from './common/utils.js';
@@ -98,6 +99,20 @@ if (webAppPath !== null) {
 }
 
 setupRoutes(app);
+
+// React Router owns browser routes such as /chat. In production, serve the SPA
+// entry point for non-API GET requests so direct navigation works.
+if (webAppPath !== null) {
+  app.get('*', (req, res, next) => {
+    if (req.path === '/api' || req.path.startsWith('/api/')) {
+      return next();
+    }
+
+    return res.sendFile(join(webAppPath, 'index.html'), (error) => {
+      if (error) next(error);
+    });
+  });
+}
 
 const server = createServer(app);
 const wsManager = new WebsocketManager(server, '/api/socket');
