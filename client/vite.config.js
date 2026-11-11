@@ -7,6 +7,12 @@ import { viteStaticCopy } from 'vite-plugin-static-copy';
 export default defineConfig(({ mode }) => ({
   server: {
     port: 3000,
+    watch: {
+      // Vite already ignores .git and node_modules; `build/` is the production output
+      // (thousands of files that never feed the dev server) and each watched file costs
+      // an inotify watch (ENOSPC when the system limit runs out).
+      ignored: ['**/build/**'],
+    },
     proxy: {
       '/api/socket': 'ws://localhost:4000',
       '/api': 'http://localhost:4000',
