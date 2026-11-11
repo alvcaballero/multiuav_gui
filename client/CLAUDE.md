@@ -439,6 +439,19 @@ app's toolbar colours. Red or amber written on a tint uses `error.text` / `warni
 colour does not reach AA there. What the panel keeps of its own is density: 34px buttons without capitals, 22px
 chips, smaller body text.
 
+**Two looks** (`chatThemes` in `chatTheme.js`, picked from the palette icon of the title bar, kept in
+`localStorage` as `chatTheme`; `DEFAULT_CHAT_THEME` is `classic`): `modern` (the above) and `classic`, the panel as it
+was before the redesign of 2026-10-22 — a violet title bar, a `#fafafa` ground, blue `Run: <tool>` and green/red
+`Result` blocks with a 4px coloured edge, a grey `THINKING PROCESS`, rounded bubbles with the time inside (the
+operator's in `userBubble`, blue), pill-shaped suggestions, no assistant label. Classic has colours of its own (it
+does not follow the app); both are built by `buildChatTheme(variant)` from the same
+density/components options, and each theme carries `chatVariant`. The layout of the title bar and the composer is the
+same in both: only palette tokens differ (`titleBar.text`/`titleBar.subtitle` are the bar's text colours). The
+transcript reads `useTheme().chatVariant` in a few places — `ChatThread` (label, `ClassicToolCall` instead of
+`ToolCallRow`, the suggestions' corners), `ChatMessages` (`ClassicBubble`, `ClassicReasoning`) — and nothing else
+branches on it. A new colour
+token must be given in BOTH palettes of `PALETTES`.
+
 Components ask for colours by path in `sx` (`'warning.tint'`, `'primary.700'`, `'running.main'`) — no hex. A
 border is `border: 1, borderColor: '<path>'`: a path inside a template string is not resolved. In `sx`, `width: 1`
 is 100%, not 1px — write `'1px'`.

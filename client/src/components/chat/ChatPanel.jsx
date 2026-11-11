@@ -15,8 +15,9 @@ import { ChatNavigationContext } from './ChatNavigationContext';
 import ChatThread from './ChatThread';
 import ChatTitleBar from './ChatTitleBar';
 import SubagentMenu, { SubagentStrip, subagentName } from './SubagentMenu';
-import { chatTheme } from './chatTheme';
+import { chatThemes, DEFAULT_CHAT_THEME } from './chatTheme';
 import { formatTimestamp } from '../../common/util/chatMessage';
+import usePersistedState from '../../common/util/usePersistedState';
 
 /** The element that actually scrolls. */
 const messagesScrollerSx = {
@@ -93,6 +94,9 @@ const ChatPanel = ({
   stopRecording,
 }) => {
   const [subMenuAnchor, setSubMenuAnchor] = useState(null);
+  // The look of the panel, kept in the browser. A stored id that no longer exists falls back.
+  const [chatThemeId, setChatThemeId] = usePersistedState('chatTheme', DEFAULT_CHAT_THEME);
+  const theme = chatThemes[chatThemeId] ?? chatThemes[DEFAULT_CHAT_THEME];
 
   const activeSubagent = subagents.find((subagent) => subagent.chatId === activeChatId) ?? null;
   const isSubagent = Boolean(activeChat?.parentChatId);
@@ -123,7 +127,7 @@ const ChatPanel = ({
   };
 
   return (
-    <ThemeProvider theme={chatTheme}>
+    <ThemeProvider theme={theme}>
       <ChatNavigationContext value={{ openChat: handleSelectChat }}>
         <Box
           sx={{
@@ -150,6 +154,8 @@ const ChatPanel = ({
             onHistory={openHistory}
             onNewLegacyChat={handleNewLegacyChat}
             onNewEveChat={handleNewEveChat}
+            chatThemeId={chatThemeId}
+            onChatThemeChange={setChatThemeId}
             onClose={onClose}
           />
 

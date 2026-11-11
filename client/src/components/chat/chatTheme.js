@@ -78,28 +78,40 @@ const tones = (main) => ({
 const app = themeOptions();
 const { toolbar } = app.palette;
 
-const attention = tones(STATUS.attention);
+/** Waiting for the operator. Amber is light: its text and icon are darkened to read on white. */
+const attentionTones = (main) => ({
+  ...tones(main),
+  dark: darken(main, 0.5),
+  text: darken(main, 0.5),
+  icon: darken(main, 0.25),
+  tagText: contrastText(main),
+});
 
-export const chatTheme = createTheme({
-  ...app,
-  palette: {
-    ...app.palette,
+/**
+ * The panel has two looks, the same panel in both: only the colours of this palette change (and
+ * `chatVariant`, which the message renderer reads to pick its blocks). The title bar and the
+ * composer keep their layout.
+ *
+ * - `modern`: the app's own colours, as above. The default.
+ * - `classic`: the panel as it was before the redesign of 2026-10-22 — a violet title bar, blue
+ *   "Run" blocks, green "Result" blocks. It has colours of its own, so it does not follow the app.
+ */
+const PALETTES = {
+  modern: () => ({
     // The operator and the main actions: the app's primary, with a scale for tints.
     primary: scale(app.palette.primary.main),
+    /** The operator's bubble in the classic look: here, the primary. */
+    userBubble: {
+      main: app.palette.primary.main,
+      contrastText: contrastText(app.palette.primary.main),
+    },
     /** In progress: a tool call, a subagent. STATUS.running, as a running task. */
     running: tones(STATUS.running),
     /** Approved, done. */
     success: tones(STATUS.done),
     /** Rejected, failed. */
     error: tones(STATUS.failed),
-    /** Waiting for the operator. Amber is light: its text and icon are darkened to read on white. */
-    warning: {
-      ...attention,
-      dark: darken(STATUS.attention, 0.5),
-      text: darken(STATUS.attention, 0.5),
-      icon: darken(STATUS.attention, 0.25),
-      tagText: contrastText(STATUS.attention),
-    },
+    warning: attentionTones(STATUS.attention),
     /** A subagent that finished. The one state the app has no colour for: MUI's teal. */
     subagent: {
       main: teal[600],
@@ -113,14 +125,68 @@ export const chatTheme = createTheme({
       /** Code blocks, tables, quoted tasks. */
       surface: grey[200],
     },
-    /** The panel's title bar: the app's toolbar colours. */
+    /** The panel's title bar: the app's toolbar colours, its text and icons the panel's own. */
     titleBar: {
       main: toolbar.bottom,
       hover: toolbar.hover,
       border: toolbar.border,
       control: toolbar.border,
+      text: 'inherit',
+      subtitle: grey[700],
     },
+  }),
+  classic: () => {
+    const violet = '#673ab7';
+    return {
+      primary: scale(violet),
+      /** The operator's bubble: blue, as before the redesign (the rest of the look is violet). */
+      userBubble: { main: '#1976d2', contrastText: '#ffffff' },
+      running: tones('#2196f3'),
+      success: tones('#4caf50'),
+      error: tones('#f44336'),
+      warning: attentionTones(STATUS.attention),
+      subagent: {
+        main: '#7b1fa2',
+        text: '#6a1b9a',
+        border: lighten('#7b1fa2', 0.6),
+        tint: lighten('#7b1fa2', 0.96),
+        strip: lighten('#7b1fa2', 0.9),
+      },
+      background: {
+        ...app.palette.background,
+        default: '#fafafa',
+        paper: '#ffffff',
+        surface: grey[200],
+      },
+      titleBar: {
+        main: violet,
+        hover: 'rgba(255, 255, 255, 0.16)',
+        border: darken(violet, 0.2),
+        control: 'rgba(255, 255, 255, 0.45)',
+        text: '#ffffff',
+        subtitle: 'rgba(255, 255, 255, 0.8)',
+      },
+    };
   },
+};
+
+const buildChatTheme = (variant) =>
+  createTheme({
+    ...app,
+    chatVariant: variant,
+    palette: { ...app.palette, ...PALETTES[variant]() },
+    ...panelOptions,
+  });
+
+/** The looks the operator can pick between, in the order of the menu. */
+export const CHAT_THEME_OPTIONS = [
+  { id: 'modern', label: 'Current', description: "Takes the app's colours" },
+  { id: 'classic', label: 'Classic', description: 'Violet, with Run / Result blocks' },
+];
+
+export const DEFAULT_CHAT_THEME = 'classic';
+
+const panelOptions = {
   typography: {
     ...app.typography,
     fontSize: 14,
@@ -198,4 +264,9 @@ export const chatTheme = createTheme({
       styleOverrides: { tooltip: { fontSize: 12 } },
     },
   },
-});
+};
+
+/** One theme per look, built once. `chatVariant` on each tells the transcript which blocks to draw. */
+export const chatThemes = Object.fromEntries(
+  CHAT_THEME_OPTIONS.map(({ id }) => [id, buildChatTheme(id)]),
+);

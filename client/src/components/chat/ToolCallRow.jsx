@@ -8,6 +8,7 @@ import ErrorOutlineIcon from '@mui/icons-material/ErrorOutlineOutlined';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { MONO_FONT, OFFSCREEN_SKIP } from './chatTheme';
 import { PayloadBlock, FormattedPayload } from './CodeBlock';
+import { showMission } from './showMission';
 import {
   durationLabel,
   getCachedResultSummary,
@@ -19,36 +20,6 @@ import { displayToolName } from '../../common/util/inputRequest';
 
 // A collapsed tool row is the 7px + 7px padding around one 18px line, plus its border.
 const collapsedRowSx = { ...OFFSCREEN_SKIP, containIntrinsicSize: 'auto 34px' };
-
-/** The "Show mission" shortcut a mission-producing call carries. */
-const showMission = async (args, name) => {
-  const missionPlanId = args?.missionPlanId || args?.missionPlanid;
-  const isValidateMission = name === 'validate_mission' && args?.mission;
-  try {
-    if (missionPlanId) {
-      await fetch(`/api/missions/plans/show/${missionPlanId}`, { method: 'GET' });
-    }
-
-    if (isValidateMission) {
-      await fetch('/api/missions/showXYZ', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          version: args.mission.version || '3',
-          name: args.mission.name || 'Validated Mission',
-          route: args.mission.route,
-          global_origin: args.mission.global_origin || {
-            lat: 41.687222,
-            lng: -8.8477450788,
-            alt: 0,
-          },
-        }),
-      });
-    }
-  } catch (error) {
-    console.error('Error creating mission:', error);
-  }
-};
 
 const StatusIcon = ({ status }) => {
   if (status === 'running') return <CircularProgress size={14} thickness={4} />;

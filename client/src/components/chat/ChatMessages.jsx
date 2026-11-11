@@ -1,6 +1,15 @@
 import { useState, use, memo } from 'react';
 import { useDispatch } from 'react-redux';
-import { Box, Button, ButtonBase, Collapse, Menu, MenuItem, Typography } from '@mui/material';
+import {
+  Box,
+  Button,
+  ButtonBase,
+  Collapse,
+  Menu,
+  MenuItem,
+  Typography,
+  useTheme,
+} from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
 import CallSplitIcon from '@mui/icons-material/CallSplit';
@@ -12,6 +21,7 @@ import remarkGfm from 'remark-gfm';
 import { forkConversation } from '../../store/chat';
 import { ChatNavigationContext } from './ChatNavigationContext';
 import StatusTag from './StatusTag';
+import { ClassicReasoning } from './ClassicBlocks';
 import { CodeBlock, FormattedPayload } from './CodeBlock';
 import { kickerSx, MONO_FONT, OFFSCREEN_SKIP } from './chatTheme';
 import { getMessageView } from '../../common/util/chatMessage';
@@ -92,9 +102,66 @@ const MultipartContent = ({ content }) => (
   </Box>
 );
 
+/**
+ * The classic look's text: both sides in a rounded bubble with the time inside, bottom right — the
+ * operator's in the primary colour, the assistant's on white with markdown, an error in amber.
+ */
+const ClassicBubble = ({ view, isUser, isError }) => (
+  <Box
+    sx={{
+      alignSelf: isUser ? 'flex-end' : 'flex-start',
+      maxWidth: isUser ? '88%' : '100%',
+      minWidth: 160,
+      width: 'fit-content',
+      bgcolor: isError ? 'warning.tint' : isUser ? 'userBubble.main' : 'background.paper',
+      color: isError ? 'warning.text' : isUser ? 'userBubble.contrastText' : 'text.primary',
+      border: 1,
+      borderColor: isError ? 'warning.border' : isUser ? 'userBubble.main' : 'divider',
+      borderRadius: '12px',
+      boxShadow: '0 2px 4px rgba(0, 0, 0, 0.08)',
+      pt: 1.5,
+      px: 2,
+      pb: 0.5,
+    }}
+  >
+    {isUser ? (
+      view.type === 'multipart' ? (
+        <MultipartContent content={view.content} />
+      ) : (
+        <Box
+          sx={{ whiteSpace: 'pre-wrap', fontSize: 14, lineHeight: 1.45, overflowWrap: 'anywhere' }}
+        >
+          {view.content}
+        </Box>
+      )
+    ) : (
+      <Box sx={markdownSx}>
+        <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+          {typeof view.content === 'string' ? view.content : JSON.stringify(view.content)}
+        </ReactMarkdown>
+      </Box>
+    )}
+    {view.timestampLabel && (
+      <Typography
+        sx={{
+          textAlign: 'right',
+          fontSize: '0.65rem',
+          mt: 0.25,
+          color: isUser
+            ? (theme) => alpha(theme.palette.userBubble.contrastText, 0.7)
+            : 'text.disabled',
+        }}
+      >
+        {view.timestampLabel}
+      </Typography>
+    )}
+  </Box>
+);
+
 // A text row with a right-click "fork from here" menu. The estimate sizes it while it is skipped.
 const TextMessage = ({ message, chatId, view }) => {
   const dispatch = useDispatch();
+  const classic = useTheme().chatVariant === 'classic';
   const [contextMenu, setContextMenu] = useState(null);
 
   const isUser = view.role === 'user';
@@ -110,7 +177,7 @@ const TextMessage = ({ message, chatId, view }) => {
     }
   };
 
-  const body = isUser ? (
+  const currentBody = isUser ? (
     <Box
       sx={{
         alignSelf: 'flex-end',
@@ -171,6 +238,12 @@ const TextMessage = ({ message, chatId, view }) => {
         </Typography>
       )}
     </Box>
+  );
+
+  const body = classic ? (
+    <ClassicBubble view={view} isUser={isUser} isError={isError} />
+  ) : (
+    currentBody
   );
 
   return (
@@ -354,10 +427,15 @@ const SubagentCard = ({ view }) => {
 /** A transcript item that is not a tool call: text, reasoning, an image, a subagent's result. */
 export const ChatMessage = memo(({ message, chatId }) => {
   const view = getMessageView(message);
+  const classic = useTheme().chatVariant === 'classic';
 
   switch (view.type) {
     case 'reasoning':
-      return <ReasoningRow content={view.content} />;
+      return classic ? (
+        <ClassicReasoning content={view.content} />
+      ) : (
+        <ReasoningRow content={view.content} />
+      );
     case 'subagent_result':
       return <SubagentCard view={view} />;
     default:

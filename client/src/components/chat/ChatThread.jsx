@@ -1,7 +1,8 @@
-import { Box, Button, CircularProgress, Typography } from '@mui/material';
+import { Box, Button, CircularProgress, Typography, useTheme } from '@mui/material';
 import PrecisionManufacturingIcon from '@mui/icons-material/PrecisionManufacturing';
 import ApprovalCard, { ResolvedApprovalRow } from './ApprovalCard';
 import { ChatMessage, isUserMessage } from './ChatMessages';
+import ClassicToolCall from './ClassicBlocks';
 import ToolCallRow from './ToolCallRow';
 import { kickerSx } from './chatTheme';
 import { groupTranscript, mergeResolved } from '../../common/util/chatMessage';
@@ -20,82 +21,88 @@ const SUGGESTIONS = [
   'Inspecciona la turbina eólica B6 con un alto nivel de detalle.',
 ];
 
-const EmptyThread = ({ showSuggestions, onSend }) => (
-  <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-    <Box
-      sx={{
-        flex: 1,
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        textAlign: 'center',
-        gap: 1,
-        py: 2,
-      }}
-    >
+const EmptyThread = ({ showSuggestions, onSend }) => {
+  // The classic look rounds the suggestions into pills; the current one keeps the theme's corners.
+  const classic = useTheme().chatVariant === 'classic';
+
+  return (
+    <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
       <Box
         sx={{
-          width: 80,
-          height: 80,
-          borderRadius: '50%',
-          bgcolor: 'primary.100',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          mb: 2,
-        }}
-      >
-        <PrecisionManufacturingIcon sx={{ fontSize: 40, color: 'primary.main' }} />
-      </Box>
-      <Typography
-        sx={{
-          fontWeight: 600,
-          fontSize: 20,
-          letterSpacing: '0.1em',
-          textTransform: 'uppercase',
-        }}
-      >
-        Start a new conversation
-      </Typography>
-      <Typography sx={{ fontSize: 13.5, color: 'text.secondary', maxWidth: 320 }}>
-        I can help you to create missions, control and monitor drones
-      </Typography>
-    </Box>
-    {showSuggestions && (
-      // A few show at a time: the rest scroll, so the welcome keeps the room.
-      <Box
-        sx={{
-          maxHeight: 150,
-          overflowY: 'auto',
+          flex: 1,
           display: 'flex',
           flexDirection: 'column',
-          gap: 0.75,
-          flexShrink: 0,
+          alignItems: 'center',
+          justifyContent: 'center',
+          textAlign: 'center',
+          gap: 1,
+          py: 2,
         }}
       >
-        {SUGGESTIONS.map((suggestion) => (
-          <Button
-            key={suggestion}
-            variant="outlined"
-            onClick={() => onSend(suggestion)}
-            sx={{
-              justifyContent: 'center',
-              textAlign: 'center',
-              py: 0.75,
-              height: 'auto',
-              flexShrink: 0,
-              color: 'text.primary',
-              fontWeight: 500,
-            }}
-          >
-            {suggestion}
-          </Button>
-        ))}
+        <Box
+          sx={{
+            width: 80,
+            height: 80,
+            borderRadius: '50%',
+            bgcolor: 'primary.100',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            mb: 2,
+          }}
+        >
+          <PrecisionManufacturingIcon sx={{ fontSize: 40, color: 'primary.main' }} />
+        </Box>
+        <Typography
+          sx={{
+            fontWeight: 600,
+            fontSize: 20,
+            letterSpacing: '0.1em',
+            textTransform: 'uppercase',
+          }}
+        >
+          Start a new conversation
+        </Typography>
+        <Typography sx={{ fontSize: 13.5, color: 'text.secondary', maxWidth: 320 }}>
+          I can help you to create missions, control and monitoring the system.
+        </Typography>
       </Box>
-    )}
-  </Box>
-);
+      {showSuggestions && (
+        // A few show at a time: the rest scroll, so the welcome keeps the room.
+        <Box
+          sx={{
+            maxHeight: 150,
+            overflowY: 'auto',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 0.75,
+            flexShrink: 0,
+          }}
+        >
+          {SUGGESTIONS.map((suggestion) => (
+            <Button
+              key={suggestion}
+              variant="outlined"
+              onClick={() => onSend(suggestion)}
+              sx={{
+                justifyContent: 'center',
+                textAlign: 'center',
+                py: 0.75,
+                height: 'auto',
+                flexShrink: 0,
+                color: 'text.primary',
+                fontWeight: 500,
+                ...(classic && { borderRadius: '20px', px: 2 }),
+              }}
+            >
+              {suggestion}
+            </Button>
+          ))}
+        </Box>
+      )}
+    </Box>
+  );
+};
 
 /** "Task from Assistant": the first message of a subagent chat is the brief its parent gave it. */
 const TaskCard = ({ message }) => {
@@ -172,6 +179,8 @@ const ChatThread = ({
   showSuggestions,
   onSend,
 }) => {
+  // The classic look draws a tool call as its Run and Result blocks, and has no assistant label.
+  const classic = useTheme().chatVariant === 'classic';
   const items = mergeResolved(groupTranscript(messages), resolvedApprovals);
   const runs = toRuns(items);
   const workingText = working ? (activityText(activity) ?? 'Thinking…') : null;
@@ -218,21 +227,24 @@ const ChatThread = ({
         const isLast = run === lastRun;
         return (
           <Box key={run.key} sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-            <Typography
-              sx={{
-                fontWeight: 600,
-                fontSize: 12,
-                letterSpacing: '0.1em',
-                textTransform: 'uppercase',
-                color: 'primary.700',
-              }}
-            >
-              {assistantLabel}
-            </Typography>
+            {!classic && (
+              <Typography
+                sx={{
+                  fontWeight: 600,
+                  fontSize: 12,
+                  letterSpacing: '0.1em',
+                  textTransform: 'uppercase',
+                  color: 'primary.700',
+                }}
+              >
+                {assistantLabel}
+              </Typography>
+            )}
             {run.items.map((item) => {
               if (item.kind === 'tool') {
+                const ToolBlock = classic ? ClassicToolCall : ToolCallRow;
                 return (
-                  <ToolCallRow
+                  <ToolBlock
                     key={item.key}
                     call={item.call}
                     output={item.output}
