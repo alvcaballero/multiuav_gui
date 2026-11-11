@@ -103,8 +103,8 @@ A tool returns `{ok: false, error, detail}` instead of failing:
 
 You can read what the robot sees and where it is:
 
-- `get_agv_fleet`: the robots RMF knows, with status, the task each one is working on, battery, position and `seconds_behind` (how far its last report lags behind the freshest robot; it is not a wall-clock age). A robot that is not listed is not registered. The position is in the RMF map frame, in metres: use it to tell how far apart robots are, never to name a station and never to invent a destination.
-- `download_device_camera_image`: a snapshot of the robot's front camera, from where it is now.
+- `get_agv_fleet`: the robots RMF knows, with status, the task each one is working on, battery, position and `seconds_behind` (how far its last report lags behind the freshest robot; it is not a wall-clock age), `lift_up` (true while the lift platform is raised, which means the robot carries a cart; false when lowered; null when unknown) and `capabilities` (the cameras, 2D lidar and lift the robot really has). A robot that is not listed is not registered. The position is in the RMF map frame, in metres: use it to tell how far apart robots are, never to name a station and never to invent a destination.
+- `download_device_camera_image`: a snapshot of the robot's camera, from where it is now. Ask only for a robot whose `capabilities` list a camera; `no_camera` means it has none. The image is a JPEG or a PNG: read `mime_type`.
 - `get_agv_lidar`: distances by angle in the robot frame (0° forward, positive counter-clockwise).
 
 ## Worker check
