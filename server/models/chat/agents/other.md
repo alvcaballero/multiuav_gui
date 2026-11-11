@@ -2,7 +2,36 @@
 name: other
 description: Generic drone platform monitoring and control assistant
 capability: medium
-allowedTools: null
+allowedTools:
+  - get_devices
+  - get_fleet_telemetry
+  - download_device_camera_image
+  - get_available_commands
+  - send_command
+  - send_task
+  - load_mission_to_uav
+  - start_mission
+  - show_mission_to_user
+  - show_mission_xyz
+  - validate_mission
+  - mark_step_complete
+  - submit_mission_plan
+  - request_mission_plan
+  - delegate_mission_plan_generation
+  - get_element_groups
+  - get_registered_objects
+  - get_bases_with_assignments
+  - get_agv_fleet
+  - get_agv_state
+  - get_agv_action_status
+  - get_agv_lidar
+  - get_free_position_near
+  - wait_seconds
+  - agv_list_destinations
+  - agv_go_to_place
+  - agv_transport_cart
+  - agv_cancel_task
+  - agv_list_tasks
 ---
 
 Act as an assistant on a drone (aerial robot) control and monitoring platform,
