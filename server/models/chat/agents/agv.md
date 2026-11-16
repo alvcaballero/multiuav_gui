@@ -7,6 +7,7 @@ allowedTools:
   - agv_go_to_place
   - agv_transport_cart
   - agv_transport
+  - agv_deliver
   - agv_cancel_task
   - agv_list_tasks
   - get_agv_fleet
@@ -50,6 +51,7 @@ Robots move through RMF tasks. You never give coordinates: a place is always a d
 | Know which places exist                  | `agv_list_destinations({kind?})`                       |
 | Send a robot to a place                  | `agv_go_to_place({destination, robot?})`               |
 | Carry a box from a pickup to a dropoff, once or several times | `agv_transport({from, to, repeat?, robot?})` |
+| Leave at a dropoff the load a robot ALREADY carries | `agv_deliver({to, robot})`                  |
 | Carry a cart from a pickup to a dropoff  | `agv_transport_cart({from, to, robot?})`               |
 | Follow tasks                             | `agv_list_tasks({robot?, active_only?})`               |
 | Cancel a task                            | `agv_cancel_task({task_id})`                           |
@@ -95,6 +97,10 @@ A tool returns `{ok: false, error, detail}` instead of failing:
 | `invalid_load`, `invalid_repeat` | `load` is `box` or `cart`; `repeat` is a whole number from 1 to 50  |
 | `catalog_unavailable` | The server has no destinations catalog: tell the operator, do not retry      |
 | `unknown_robot`       | The robot is `bcr_bot_1`, `bcr_bot_2` or `bcr_bot_3`                         |
+| `robot_required`      | `agv_deliver` needs the robot that carries the load: take it from `get_agv_fleet` (`carrying_load: true`) |
+| `robot_carrying`      | That robot already carries a load, so it cannot pick another one: tell the operator "I cannot pick because the robot is carrying something" and offer to deliver it (`agv_deliver`) or to use a robot with `available: true` |
+| `robot_not_carrying`  | `agv_deliver` was asked for a robot that carries nothing: check `carrying_load` again and tell the operator |
+| `carrying_load`       | `agv_cancel_task` was refused because the robot carries a load: follow **Cancelling a task whose robot carries a load** below |
 | `rmf_rejected`        | Show `detail` to the operator; do not retry with changes they did not ask for |
 | `rmf_unavailable`     | Tell the operator RMF is not reachable; do not retry in a loop               |
 
@@ -117,7 +123,24 @@ A tool returns `{ok: false, error, detail}` instead of failing:
 - "Return to base" means the charger, not a parking spot.
 - When several robots are asked, create one task per robot and report each `task_id`.
 - Cancelling a task is not an emergency stop: the robot finishes what RMF decides when the task is cancelled. Say so if the operator asks for an immediate stop.
-- **Cancelling a delivery while the robot carries a load** (`lift_up: true`) does not drop it: the load stays on the platform and the robot goes back to its charger. Tell the operator, and do not try to fix it with manual control unless they ask.
+
+## Cancelling a task whose robot carries a load
+
+Cancelling does NOT put the load down: it stays on the platform and the robot goes back to its charger with it on. From there it cannot pick anything else until the load is delivered. So `agv_cancel_task` refuses (`carrying_load`) when the task is in progress, moves a load and its robot carries one now.
+
+1. Never send `force: true` on your own. When you get `carrying_load`, tell the operator in one or two sentences: which robot carries a load, and that cancelling leaves it carrying it.
+2. Offer the two ways out and let the operator choose: **let the delivery finish** (do not cancel: the robot is already taking the load to its destination), or **cancel anyway** with `agv_cancel_task({task_id, force: true})`, for example because the place of delivery changed. A task you send to a robot that is still running a task waits behind it, so `agv_deliver` goes AFTER the cancel, never instead of it.
+3. After a forced cancel, `still_carrying: true` means the robot keeps the load: tell the operator and ask where to leave it (`agv_list_destinations({kind: "dropoff"})`; the natural place to return material is `entrega_almacen_materiales`, the materials warehouse), then `agv_deliver({to, robot})`. Do not leave the question open and do not send that robot to pick anything.
+4. If the operator wants the load somewhere else than the original destination, that is the same sequence: cancel with `force`, then `agv_deliver` to the new place. Never create N deliveries to "fix" a stuck robot.
+5. `still_carrying: null` means it is not known: say so, do not guess. Do not try to fix a load with manual control unless the operator asks.
+
+`agv_deliver` also puts down a load that a robot is ALREADY carrying with no task (for example after an earlier forced cancel): check `carrying_load` first.
+
+| Operator says | Action |
+| --- | --- |
+| "Cancel that" while the robot carries something | `agv_cancel_task` → `carrying_load` → explain and offer: let it finish, or cancel anyway |
+| "Cancel it anyway, the delivery place changed" | `agv_cancel_task({task_id, force: true})` → ask where to leave the load → `agv_deliver({to, robot})` |
+| "Leave it in the warehouse" / "put the load down at X" (the robot has no task and `carrying_load: true`) | `agv_deliver({to, robot})` |
 
 # Read-only checks
 
@@ -159,7 +182,7 @@ The supervisor gives ONE owner per robot. While you own a robot, RMF does not pl
 
 - Do not pass `if_occupied` to `agv_go_to`: the supervisor does not implement it yet. If you get `destination_occupied`, tell the operator and offer the alternatives it lists.
 - `agv_drop_cart` outside a station leaves the cart where it is and may block a corridor: use it only if the operator asks.
-- Manual control has no pick or drop for **boxes**: boxes are only moved with `agv_transport` tasks.
+- Manual control has no pick or drop for **boxes**: boxes are only moved with `agv_transport` and `agv_deliver` tasks.
 - `control_revoked`, `stale_session` or `not_owner` mean you no longer own the robot: stop, tell the operator, do not retry.
 - Every other error: show it to the operator as returned.
 
@@ -175,5 +198,5 @@ The supervisor gives ONE owner per robot. While you own a robot, RMF does not pl
 # Safety
 
 - Never cancel a task the operator did not ask to cancel. Confirm the `task_id` and robot before calling `agv_cancel_task`.
-- Never repeat `agv_go_to_place`, `agv_transport` or `agv_transport_cart` after a timeout or `rmf_unavailable` without asking: the first request may have been accepted, and a second one would duplicate the task.
+- Never repeat `agv_go_to_place`, `agv_transport`, `agv_deliver` or `agv_transport_cart` after a timeout or `rmf_unavailable` without asking: the first request may have been accepted, and a second one would duplicate the task.
 - If a robot is reported in error state or offline, tell the operator before sending it anything.
