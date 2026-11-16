@@ -8,20 +8,7 @@ import { kickerSx } from './chatTheme';
 import { groupTranscript, mergeResolved } from '../../common/util/chatMessage';
 import { activityText } from '../../common/util/inputRequest';
 
-const SUGGESTIONS = [
-  'Which drones are available?',
-  'Inspect the entire wind farm',
-  'Inspect the entire wind farm using all available UAVs to get a general assessment of its condition',
-  'Use 2 UAVs to monitor the condition of the 4 wind turbines located in the north as soon as possible',
-  'Inspect wind turbine B3 with a high level of detail',
-  'Inspect the north face of the smaller building',
-  'Quickly inspect lighting towers without entering the work area',
-  'Inspect the crane tower in detail',
-  'Inspecciona la línea A y la línea B de la granja de aerogeneradores.',
-  'Inspecciona la turbina eólica B6 con un alto nivel de detalle.',
-];
-
-const EmptyThread = ({ showSuggestions, onSend }) => {
+const EmptyThread = ({ suggestions, showSuggestions, onSend }) => {
   // The classic look rounds the suggestions into pills; the current one keeps the theme's corners.
   const classic = useTheme().chatVariant === 'classic';
 
@@ -67,7 +54,7 @@ const EmptyThread = ({ showSuggestions, onSend }) => {
           I can help you to create missions, control and monitoring the system.
         </Typography>
       </Box>
-      {showSuggestions && (
+      {showSuggestions && suggestions.length > 0 && (
         // A few show at a time: the rest scroll, so the welcome keeps the room.
         <Box
           sx={{
@@ -79,7 +66,7 @@ const EmptyThread = ({ showSuggestions, onSend }) => {
             flexShrink: 0,
           }}
         >
-          {SUGGESTIONS.map((suggestion) => (
+          {suggestions.map((suggestion) => (
             <Button
               key={suggestion}
               variant="outlined"
@@ -176,6 +163,7 @@ const ChatThread = ({
   activity,
   hasMoreOlder,
   loadingOlderMessages,
+  suggestions = [],
   showSuggestions,
   onSend,
 }) => {
@@ -198,7 +186,9 @@ const ChatThread = ({
   const runningKey = working && lastTool && !lastTool.output ? lastTool.key : null;
 
   if (items.length === 0 && !hasTail) {
-    return <EmptyThread showSuggestions={showSuggestions} onSend={onSend} />;
+    return (
+      <EmptyThread suggestions={suggestions} showSuggestions={showSuggestions} onSend={onSend} />
+    );
   }
 
   return (

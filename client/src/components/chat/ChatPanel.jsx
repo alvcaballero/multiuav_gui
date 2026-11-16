@@ -58,6 +58,7 @@ const ChatPanel = ({
   loading,
   availableChats,
   showOptions,
+  suggestions,
   isRecording,
   deleteDialogOpen,
   messagesContainerRef,
@@ -221,6 +222,7 @@ const ChatPanel = ({
                     activity={activity}
                     hasMoreOlder={hasMoreOlder}
                     loadingOlderMessages={loadingOlderMessages}
+                    suggestions={suggestions}
                     showSuggestions={showOptions && messages.length === 0}
                     onSend={handleSendMessage}
                   />

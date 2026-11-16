@@ -47,6 +47,21 @@ const useChatLogic = (open = true) => {
   // What answers the open chat, for the composer and the assistant label: the agent, and for the
   // legacy engine the provider and model it runs on. All of it is data the client already has;
   // nothing is probed.
+  // The server's agent profiles: their starter prompts (frontmatter `suggestions`) and which one
+  // a chat with no row yet will run (DEFAULT_AGENT).
+  const [agentCatalog, setAgentCatalog] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/chat/agents')
+      .then((response) => (response.ok ? response.json() : null))
+      .then((catalog) => {
+        if (!cancelled && catalog) setAgentCatalog(catalog);
+      })
+      .catch((error) => console.error('Error fetching chat agents:', error));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const llmProvider = useSelector((state) => state.session.server?.llmProvider ?? null);
   const llmModel = useSelector((state) => state.session.server?.llmModel ?? null);
   const describeAgent = (chat) =>
@@ -55,10 +70,16 @@ const useChatLogic = (open = true) => {
       : chat?.engine === 'eve'
         ? { name: chat.agent ?? 'agent', model: 'eve' }
         : {
-            name: chat?.agent ?? 'default',
+            name: chat?.agent ?? agentCatalog?.default ?? 'default',
             model: [llmProvider, llmModel].filter(Boolean).join(' · ') || null,
           };
   const agentInfo = describeAgent(activeChat);
+  // Starter prompts of the agent that answers; eve has no profiles.
+  const suggestions =
+    activeEngine === 'eve'
+      ? EMPTY_MESSAGES
+      : (agentCatalog?.agents.find((a) => a.name === (activeChat?.agent ?? agentCatalog.default))
+          ?.suggestions ?? EMPTY_MESSAGES);
   // A subagent is a chat of its own that points at its parent; the switcher lists the siblings.
   const parentChatId = activeChat?.parentChatId ?? null;
   const rootChatId = parentChatId ?? activeChatId;
@@ -663,6 +684,7 @@ const useChatLogic = (open = true) => {
     loading,
     availableChats,
     showOptions,
+    suggestions,
     isRecording,
     deleteDialogOpen: chatToDelete !== null,
     messagesContainerRef,

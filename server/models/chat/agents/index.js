@@ -58,6 +58,7 @@ function loadAgent(filename) {
     capability: meta.capability ?? 'low',
     systemPrompt: body,
     allowedTools: meta.allowedTools ?? null,
+    suggestions: meta.suggestions ?? [],
   };
 }
 
@@ -79,7 +80,25 @@ const userAgents = {
 
 export { agents, userAgents };
 
-export const DEFAULT_AGENT = 'default';
+export const DEFAULT_AGENT = 'agv';
+
+/**
+ * What the client needs to show the agents a user can pick. The starter prompts live in each
+ * agent's frontmatter (`suggestions`), so adding one is editing its .md, not the UI.
+ * @returns {{ default: string, agents: Array<{ name: string, description: string, suggestions: string[] }> }}
+ */
+export function describeUserAgents() {
+  return {
+    default: DEFAULT_AGENT,
+    // Keyed by the registry key (what a chat stores as `agentProfile`), not the frontmatter
+    // `name`: defaultFast.md declares `name: default`.
+    agents: Object.entries(userAgents).map(([key, { description, suggestions }]) => ({
+      name: key,
+      description,
+      suggestions,
+    })),
+  };
+}
 
 /**
  * Resolves the full agent definition for a chat from DB metadata.

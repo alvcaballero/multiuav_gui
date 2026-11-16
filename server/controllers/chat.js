@@ -2,7 +2,7 @@ import { MessageOrchestrator } from '../models/chat/chat.js';
 import { EveOrchestrator } from '../models/chat/eveOrchestrator.js';
 import { ChatHistoryManager } from '../models/chat/chatHistoryManager.js';
 import { SubAgentManager } from '../models/chat/subAgentManager.js';
-import { agents, setAgentForChat } from '../models/chat/agents/index.js';
+import { agents, setAgentForChat, describeUserAgents } from '../models/chat/agents/index.js';
 import { logger } from '../common/logger.js';
 import { EveAgents, EveDefaultAgent, EveEnable } from '../config/config.js';
 
@@ -151,6 +151,10 @@ export class chatController {
       logger.error('Error getting chat history:', error);
       res.status(500).json({ error: error.message });
     }
+  }
+
+  static listAgents(_req, res) {
+    res.json(describeUserAgents());
   }
 
   static async listChats(_req, res) {
