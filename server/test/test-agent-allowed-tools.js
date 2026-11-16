@@ -40,7 +40,7 @@ describe('agent profiles declare their tools', () => {
   }
 
   it("'agv' offers the RMF tools", () => {
-    for (const tool of ['agv_list_destinations', 'agv_go_to_place', 'agv_transport_cart', 'agv_cancel_task', 'agv_list_tasks']) {
+    for (const tool of ['agv_list_destinations', 'agv_go_to_place', 'agv_transport_cart', 'agv_transport', 'agv_cancel_task', 'agv_list_tasks']) {
       assert.ok(agents.agv.allowedTools.includes(tool), `agv lacks ${tool}`);
     }
   });
