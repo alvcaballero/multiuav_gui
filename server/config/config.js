@@ -125,6 +125,13 @@ if (raw) {
 }
 export const MCPconfig = _MCPconfig; // MCP configuration file
 
+// How long a tool call may run before the client gives up. The SDK's own default is 60 s, which
+// cut `wait_seconds` (up to 300 s) at exactly 60 s with "MCP error -32001: Request timed out".
+const MCP_TOOL_TIMEOUT_DEFAULT_MS = 330_000;
+const _mcpToolTimeout = Number(process.env.MCP_TOOL_TIMEOUT_MS);
+export const MCPToolTimeoutMs =
+  Number.isFinite(_mcpToolTimeout) && _mcpToolTimeout > 0 ? _mcpToolTimeout : MCP_TOOL_TIMEOUT_DEFAULT_MS;
+
 // Tools the chat agent may not execute without an explicit human approval.
 // Default-deny would be safer but breaks every read-only tool, so this is an
 // explicit list of the tools that move a real aircraft.

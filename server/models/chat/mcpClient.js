@@ -6,7 +6,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import { logger, chatLogger } from '../../common/logger.js';
 
-import { MCPconfig } from '../../config/config.js';
+import { MCPconfig, MCPToolTimeoutMs } from '../../config/config.js';
 
 class MCPclient {
   constructor() {
@@ -251,7 +251,7 @@ class MCPclient {
           arguments: args,
         },
         undefined,
-        { signal }
+        { signal, timeout: MCPToolTimeoutMs }
       );
 
       chatLogger.info(`✓ Tool executed: ${toolName}`);

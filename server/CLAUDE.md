@@ -1170,6 +1170,7 @@ curl -X POST http://localhost:4000/api/markers/types/custom_1712345678/model \
 - `TOOL_APPROVAL_REQUIRED`: comma-separated tools that need approval (default `load_mission_to_uav,start_mission`)
 - `TOOL_APPROVAL_TTL_MS` / `TOOL_APPROVAL_SWEEP_INTERVAL_MS`: how long an approval stays answerable (default 5 min) and how often expired ones are swept (default 30s)
 - `MCP_ENABLE`: Enable/disable MCP server integration (default false)
+- `MCP_TOOL_TIMEOUT_MS`: how long one MCP tool call may run (default 330000). The SDK's own default is 60 s, which cut `wait_seconds` (max 300 s) with `-32001 Request timed out`; keep it above the longest tool
 - `MCP_CONFIG`: JSON configuration for MCP transport (`{"transport":"stdio","url":"http://localhost:3000/mcp"}`)
 - `PLANNING_SERVER` / `PLANNING_HOST`: enable + point to Smart-Flies-MUAVPlanner (`/mission_request`, `/get_plan`, `models/planning.js`; default port 8004). NOT `mip_planner`, which only `llm_mission_evaluator` uses
 - `PROCESS_THERMAL_IMG`: enable thermal image post-processing pipeline
