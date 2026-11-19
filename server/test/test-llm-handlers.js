@@ -308,6 +308,42 @@ describe('GeminiHandler', () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════
+// OpenAI Handler — history replay (Responses API rejects unknown keys)
+// ═══════════════════════════════════════════════════════════════════
+describe('OpenAIHandler.convertHistory', () => {
+  const handler = new OpenAIHandler(FAKE_KEY);
+
+  it('replays a function_call_output with only protocol fields', () => {
+    // Shape persisted by older builds for a call the operator denied
+    const history = [
+      { message: { type: 'function_call', name: 'start_mission', arguments: '{}', call_id: 'call_1' } },
+      {
+        message: {
+          type: 'function_call_output',
+          call_id: 'call_1',
+          output: '{"error":"denied"}',
+          status: 'rejected',
+          error: { code: 'tool_approval_denied', message: 'denied' },
+        },
+      },
+    ];
+    const items = handler.convertHistory(history);
+    assert.deepEqual(items[1], { type: 'function_call_output', call_id: 'call_1', output: '{"error":"denied"}' });
+  });
+
+  it('does not replay the client-only string `content` of a reasoning item', () => {
+    const history = [
+      { message: { type: 'reasoning', id: 'rs_1', summary: [], content: 'thinking...' } },
+      { message: { role: 'assistant', content: 'Hi' } },
+    ];
+    const items = handler.convertHistory(history);
+    assert.equal(items[0].type, 'reasoning');
+    assert.equal('content' in items[0], false);
+    assert.equal(items[0].id, 'rs_1');
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════
 // Anthropic Handler
 // ═══════════════════════════════════════════════════════════════════
 describe('AnthropicHandler', () => {

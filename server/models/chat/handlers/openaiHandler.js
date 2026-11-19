@@ -163,7 +163,10 @@ class OpenAIHandler extends BaseLLMHandler {
       if (m.type === 'reasoning') {
         const next = conversationHistory[i + 1]?.message;
         if (next && (next.type === 'message' || next.role === 'assistant')) {
-          lastconversation.push({ ...m });
+          // `content` is a string we added for the client (see _parseAssistantResponse);
+          // the API wants an array there, so it must not travel back.
+          const { content: _clientOnly, ...reasoning } = m;
+          lastconversation.push(reasoning);
         }
         continue;
       }
@@ -177,7 +180,11 @@ class OpenAIHandler extends BaseLLMHandler {
       }
 
       // function_call / function_call_output: Responses API format — no role field
-      if (m.type === 'function_call' || m.type === 'function_call_output') {
+      if (m.type === 'function_call_output') {
+        // Whitelist: rows persisted by older builds carry extra keys (`status`, `error`)
+        // that the API rejects as unknown parameters.
+        lastconversation.push({ type: m.type, call_id: m.call_id, output: m.output });
+      } else if (m.type === 'function_call') {
         lastconversation.push({ ...m });
       } else if (VALID_ROLES.has(m.role)) {
         lastconversation.push(typeof m.content === 'string' ? { role: m.role, content: m.content } : { ...m });

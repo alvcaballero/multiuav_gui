@@ -756,11 +756,14 @@ export class MessageOrchestrator {
           return await mcpClient.executeTool(name, input, { signal });
         });
 
+        // A refused call never ran. The result item goes to the provider verbatim (and is
+        // replayed from history), so it may only carry fields the protocol knows: the
+        // refusal travels inside `output`, which is also what the model reads.
         results.push(
           signal?.aborted
             ? cancelledToolResult(toolCall)
             : denial
-              ? { ...result, status: 'rejected', error: denial }
+              ? { ...result, output: JSON.stringify({ code: denial.code, error: denial.message }) }
               : result
         );
       }
