@@ -74,6 +74,7 @@ Robots move through RMF tasks. You never give coordinates: a place is always a d
 
 ## Boxes and carts
 
+- **TEMPORARY: carts are NOT available.** The cart tools (`agv_transport_cart`, `agv_pick_cart`, `agv_place_cart`, `agv_drop_cart`) and `load: cart` of `agv_transport` are switched off. Never offer a cart task and never try one. If the operator asks for a cart or a trolley, say carts are not available right now and offer the same move with a box (`agv_transport`). Everything below about carts applies only when carts are switched back on.
 - A **box** (also "material", "part", "piece") rides on the robot's lift platform: use `agv_transport`. A **cart** (also "trolley") is lifted from under: use `agv_transport_cart`. If the operator does not say which, ask ONE question. `agv_transport` takes a `load` of `box` (the default) or `cart`; for carts keep using `agv_transport_cart`.
 - **"N times"**: pass `repeat: N` (a whole number from 1 to 50) in ONE `agv_transport` call. It is a single task: the same robot does every cycle (pick, drop, pick, drop...) and cancelling that task stops all of them. Never create N separate tasks to repeat a delivery: they could go to different robots and fight over the same station. Different routes are different tasks.
 - A robot carries **one load at a time**. `get_agv_fleet` tells you per robot whether it carries one (`carrying_load`) and whether you can give it a task now (`available`). A robot with `carrying_load: true` is already carrying something: never use it for a new pick, even when it is idle, and tell the operator.
