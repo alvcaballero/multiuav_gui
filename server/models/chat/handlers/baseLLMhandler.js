@@ -92,6 +92,61 @@ export function renderSubagentResult(item) {
   );
 }
 
+// ── Photos returned by tools (e.g. `download_device_camera_image`) ─────────────
+// The MCP returns the photo as JSON `{image_data: <base64>, mime_type, ...}`. Sent as
+// TEXT inside the tool result it costs several times more tokens than an image block and
+// is resent on every turn (OpenAI 400 "input exceeds the context window"). Every handler
+// therefore (1) moves the base64 out of the text into its provider's image block and
+// (2) resends only the latest photos of the history.
+
+/** Photos of the HISTORY that still travel as images; the current turn's photo is extra. */
+export const MAX_HISTORY_IMAGES = 1;
+export const IMAGE_PLACEHOLDER = '[image attached separately]';
+export const OLD_IMAGE_PLACEHOLDER = '[older photo omitted to save context]';
+
+/**
+ * Splits a tool result carrying `image_data` into its text (base64 replaced by
+ * `placeholder`) and the image itself.
+ * @param {string|Object} toolOutput - function_call_output.output as stored/produced
+ * @param {string} [placeholder]
+ * @returns {{text: string, imageData: string, mimeType: string}|null} null if no image
+ */
+export function splitToolImage(toolOutput, placeholder = IMAGE_PLACEHOLDER) {
+  try {
+    const raw = typeof toolOutput === 'string' ? JSON.parse(toolOutput) : toolOutput;
+    const inner = raw?.content?.[0]?.text;
+    const parsed = typeof inner === 'string' ? JSON.parse(inner) : inner;
+    if (!parsed?.image_data) return null;
+    const { image_data: imageData, ...rest } = parsed;
+    rest.image_data = placeholder;
+    const stripped = {
+      ...raw,
+      content: [
+        { ...raw.content[0], text: typeof inner === 'string' ? JSON.stringify(rest) : rest },
+        ...raw.content.slice(1),
+      ],
+    };
+    return { text: JSON.stringify(stripped), imageData, mimeType: parsed.mime_type || 'image/jpeg' };
+  } catch {
+    return null; // not JSON / no image_data
+  }
+}
+
+/**
+ * Index of the first history row whose photo is still resent (rows before it are old).
+ * @param {Array} conversationHistory - rows (`{message}` or the bare message)
+ * @param {number} [max]
+ * @returns {number} 0 when there are no more than `max` photos
+ */
+export function firstKeptImageIndex(conversationHistory, max = MAX_HISTORY_IMAGES) {
+  const idx = [];
+  conversationHistory.forEach((row, i) => {
+    const m = row.message || row;
+    if (m?.type === 'function_call_output' && splitToolImage(m.output)) idx.push(i);
+  });
+  return idx.length > max ? idx[idx.length - max] : 0;
+}
+
 export class BaseLLMHandler {
   constructor(apiKey, model, systemPrompt = '') {
     this.apiKey = apiKey;

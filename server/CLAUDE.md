@@ -807,7 +807,7 @@ The project includes an external MCP server as a git submodule (`mcp_server/`):
 
 **Tool Calling Loop:**
 
-- Max 25 iterations (18 for `capability: high` agents such as the planner) to prevent infinite recursion (`chat.js`)
+- Max 25 iterations (18 for `capability: high` agents such as the planner) to prevent infinite recursion (`chat.js`); an agent overrides it with `maxIterations:` in its frontmatter (`agv.md`: 40)
 - Tools: Mission planning, device control, sensor queries
 - Tool results fed back to LLM for context-aware responses
 
@@ -1164,6 +1164,7 @@ curl -X POST http://localhost:4000/api/markers/types/custom_1712345678/model \
 - `LLM_PROVIDER`: `openai` | `gemini` | `anthropic`/`claude` | `ollama` | `llamacpp` | `openai-compatible` (default `openai`)
 - `LLM_MODEL`: optional model id override; empty uses the provider default
 - `LLM_OLLAMA_BASE_URL` / `LLM_LLAMACPP_BASE_URL` / `LLM_COMPATIBLE_BASE_URL`: Chat Completions endpoint (`/v1` appended if missing). The endpoint comes from these and ONLY these — the `LLM_*_API_KEY` vars are tokens, left empty for local servers. A URL found in a key var aborts startup with a message telling you which var to move it to.
+- `LLM_COMPATIBLE_VISION`: `'true'` when the model behind Ollama / llama.cpp / openai-compatible is a VLM (default off: a text-only model answers 400 to an `image_url`). On: a tool's photo (e.g. `download_device_camera_image`) goes as a user `image_url` message after the `tool` messages and the chat attachments are converted to `image_url` parts. Off: the photo is replaced by a text notice. In every handler the photo never travels as base64 text and only the last `MAX_HISTORY_IMAGES` (`baseLLMhandler.js`) of the history are resent.
 - **Ollama context window**: `num_ctx` CANNOT be set over the OpenAI-compatible endpoint — it is ignored silently. Set `OLLAMA_CONTEXT_LENGTH` on the Ollama server (or bake `PARAMETER num_ctx` into a Modelfile), otherwise long prompts are truncated with no error. The handler logs this warning on every boot.
 - **llama.cpp**: start `llama-server` with `--jinja` so tool calling uses a tool-enabled chat template.
 - `TOOL_APPROVAL_ENFORCE`: human-in-the-loop gate for flight tools. **Default ON** — set to `'false'` to disable (opt-out, so a missing var never silently removes the gate)

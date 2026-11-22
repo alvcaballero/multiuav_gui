@@ -11,6 +11,7 @@ import {
   LLMApiKeys,
   LLMBaseURLs,
   LLMModel,
+  LLMCompatibleVision,
   EveEnable,
 } from './config/config.js';
 
@@ -264,6 +265,7 @@ if (LLM) {
   chatController.initializeLLMProvider(provider, apiKey, {
     model: LLMModel,
     baseURL: LLMBaseURLs[provider] || '',
+    capabilities: { vision: LLMCompatibleVision },
   });
 } else {
   logger.warn('LLM deshabilitado, no se inicializará ningún proveedor');

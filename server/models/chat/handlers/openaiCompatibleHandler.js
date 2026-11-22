@@ -1,7 +1,38 @@
 import OpenAI from 'openai';
-import { BaseLLMHandler, makeUsage, renderSubagentResult } from './baseLLMhandler.js';
+import {
+  BaseLLMHandler,
+  makeUsage,
+  renderSubagentResult,
+  splitToolImage,
+  firstKeptImageIndex,
+  OLD_IMAGE_PLACEHOLDER,
+} from './baseLLMhandler.js';
 import { SystemPrompts } from '../agents/index.js';
 import { chatLogger } from '../../../common/logger.js';
+
+// A `tool` message is text-only in Chat Completions, so the base64 of a photo never goes
+// in it (it would fill the context window as TEXT). With `capabilities.vision` the photo
+// travels as a user `image_url` message instead; without it the model gets this notice.
+const IMAGE_NOT_FORWARDED = '[image not forwarded: this provider only receives text]';
+
+/** Chat Completions image part for a photo split by `splitToolImage`. */
+const imageMessage = ({ imageData, mimeType }) => ({
+  role: 'user',
+  content: [{ type: 'image_url', image_url: { url: `data:${mimeType};base64,${imageData}` } }],
+});
+
+/**
+ * A user message from the client may carry Responses-API blocks (`input_text` /
+ * `input_image`); Chat Completions wants `text` / `image_url`. Strings pass untouched.
+ */
+function toChatContent(content) {
+  if (!Array.isArray(content)) return content;
+  return content.map((b) => {
+    if (b?.type === 'input_text') return { type: 'text', text: b.text };
+    if (b?.type === 'input_image') return { type: 'image_url', image_url: { url: b.image_url } };
+    return b;
+  });
+}
 
 /**
  * Handler for any server that speaks the OpenAI **Chat Completions** wire protocol
@@ -63,6 +94,11 @@ class OpenAICompatibleHandler extends BaseLLMHandler {
       parallelToolCalls: null,
       /** Maps to `reasoning_effort`. 'none' is how Ollama's /v1 expresses "don't think". */
       reasoningEffort: null,
+      /**
+       * The model can see images (LLM_COMPATIBLE_VISION). Shapes the OUTGOING request only:
+       * a tool's photo goes as a user `image_url` message; without it, as a text notice.
+       */
+      vision: false,
       /** Maps to `max_tokens`. null = let the server decide. */
       maxTokens: null,
       temperature: 0.2,
@@ -163,10 +199,21 @@ class OpenAICompatibleHandler extends BaseLLMHandler {
    */
   convertHistory(conversationHistory) {
     const messages = [];
+    // Photos before this index stay as text only: see MAX_HISTORY_IMAGES.
+    const firstKeptImageIdx = firstKeptImageIndex(conversationHistory);
+    // A photo's user message must not split a run of `tool` messages (strict servers and
+    // chat templates want them right after their assistant message): held until the run ends.
+    let pendingImages = [];
+    const flushImages = () => {
+      messages.push(...pendingImages);
+      pendingImages = [];
+    };
 
-    for (const msg of conversationHistory) {
+    for (const [i, msg] of conversationHistory.entries()) {
       const item = msg.message || msg;
       const { role, type } = item;
+
+      if (type !== 'function_call_output') flushImages();
 
       if (role === 'system') {
         messages.push({ role: 'system', content: item.content });
@@ -190,8 +237,10 @@ class OpenAICompatibleHandler extends BaseLLMHandler {
       }
 
       if (type === 'function_call_output') {
-        const output = typeof item.output === 'string' ? item.output : JSON.stringify(item.output || {});
-        messages.push({ role: 'tool', tool_call_id: item.call_id, content: output });
+        const keep = i >= firstKeptImageIdx;
+        const { message, image } = this._toolMessage(item, keep);
+        messages.push(message);
+        if (image && keep) pendingImages.push(imageMessage(image));
         continue;
       }
 
@@ -211,14 +260,29 @@ class OpenAICompatibleHandler extends BaseLLMHandler {
         messages.push({ role: role === 'assistant' ? 'assistant' : 'user', content });
       }
     }
+    flushImages();
 
     return messages;
   }
 
-  /** Converts a single tool execution result into its `tool`-role message. */
+  /**
+   * The `tool` message of a result, with any photo's base64 taken out of its text.
+   * @returns {{message: Object, image: Object|null}} `image` is set when the result had a photo
+   *   and the model can see it (`capabilities.vision`): the caller adds its user message.
+   */
+  _toolMessage(output, keep = true) {
+    const notice = this.capabilities.vision ? (keep ? undefined : OLD_IMAGE_PLACEHOLDER) : IMAGE_NOT_FORWARDED;
+    const split = splitToolImage(output.output, notice);
+    const content = split ? split.text : typeof output.output === 'string' ? output.output : JSON.stringify(output.output || {});
+    return {
+      message: { role: 'tool', tool_call_id: output.call_id, content },
+      image: split && this.capabilities.vision ? split : null,
+    };
+  }
+
+  /** Converts a single tool execution result into its `tool`-role message (text only). */
   convertToolOutput(output) {
-    const content = typeof output.output === 'string' ? output.output : JSON.stringify(output.output || {});
-    return { role: 'tool', tool_call_id: output.call_id, content };
+    return this._toolMessage(output).message;
   }
 
   /** Turns this turn's input (user text, or tool results + directive) into messages. */
@@ -227,7 +291,7 @@ class OpenAICompatibleHandler extends BaseLLMHandler {
     if (!turnInput) return messages;
 
     if (turnInput.type === 'message') {
-      messages.push({ role: 'user', content: turnInput.content });
+      messages.push({ role: 'user', content: toChatContent(turnInput.content) });
       return messages;
     }
 
@@ -237,9 +301,13 @@ class OpenAICompatibleHandler extends BaseLLMHandler {
     }
 
     if (turnInput.type === 'tool_output') {
+      const images = [];
       for (const output of turnInput.items.filter((i) => i.type !== 'directive')) {
-        messages.push(this.convertToolOutput(output));
+        const { message, image } = this._toolMessage(output);
+        messages.push(message);
+        if (image) images.push(imageMessage(image));
       }
+      messages.push(...images); // after the whole run of `tool` messages
       const directive = turnInput.items.find((i) => i.type === 'directive');
       if (directive) {
         messages.push({ role: directive.role, content: directive.content });

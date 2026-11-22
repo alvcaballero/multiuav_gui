@@ -1,5 +1,12 @@
 import OpenAI from 'openai';
-import { BaseLLMHandler, makeUsage, renderSubagentResult } from './baseLLMhandler.js';
+import {
+  BaseLLMHandler,
+  makeUsage,
+  renderSubagentResult,
+  splitToolImage,
+  firstKeptImageIndex,
+  OLD_IMAGE_PLACEHOLDER,
+} from './baseLLMhandler.js';
 import { SystemPrompts } from '../agents/index.js';
 import { chatLogger } from '../../../common/logger.js';
 
@@ -117,22 +124,16 @@ class OpenAIHandler extends BaseLLMHandler {
    * @returns {Array} [function_call_output] or [function_call_output, input_image]
    */
   convertToolOutput(output) {
-    const parts = [output];
-    try {
-      const raw = typeof output.output === 'string' ? JSON.parse(output.output) : output.output;
-      const inner = raw?.content?.[0]?.text;
-      const parsed = typeof inner === 'string' ? JSON.parse(inner) : inner;
-      if (parsed?.image_data) {
-        const mimeType = parsed.mime_type || 'image/jpeg';
-        parts.push({
-          role: 'user',
-          content: [{ type: 'input_image', image_url: `data:${mimeType};base64,${parsed.image_data}` }],
-        });
-      }
-    } catch {
-      // no image_data, skip
-    }
-    return parts;
+    const image = splitToolImage(output.output);
+    if (!image) return [output];
+    return [{ ...output, output: image.text }, this._imageItem(image)];
+  }
+
+  _imageItem({ imageData, mimeType }) {
+    return {
+      role: 'user',
+      content: [{ type: 'input_image', detail: 'low', image_url: `data:${mimeType};base64,${imageData}` }],
+    };
   }
 
   /**
@@ -151,6 +152,9 @@ class OpenAIHandler extends BaseLLMHandler {
   convertHistory(conversationHistory) {
     const VALID_ROLES = new Set(['assistant', 'developer', 'user']);
     const lastconversation = [];
+
+    // Rows before this index keep their photo only as text: see MAX_HISTORY_IMAGES.
+    const firstKeptImageIdx = firstKeptImageIndex(conversationHistory);
 
     for (let i = 0; i < conversationHistory.length; i++) {
       const m = conversationHistory[i].message;
@@ -183,29 +187,17 @@ class OpenAIHandler extends BaseLLMHandler {
       if (m.type === 'function_call_output') {
         // Whitelist: rows persisted by older builds carry extra keys (`status`, `error`)
         // that the API rejects as unknown parameters.
-        lastconversation.push({ type: m.type, call_id: m.call_id, output: m.output });
+        // Persisted rows hold the full base64 in `output`: strip it here, the image
+        // (if kept) goes as input_image right after.
+        const keep = i >= firstKeptImageIdx;
+        const image = splitToolImage(m.output, keep ? undefined : OLD_IMAGE_PLACEHOLDER);
+        lastconversation.push({ type: m.type, call_id: m.call_id, output: image ? image.text : m.output });
+        if (image && keep) lastconversation.push(this._imageItem(image));
+        continue;
       } else if (m.type === 'function_call') {
         lastconversation.push({ ...m });
       } else if (VALID_ROLES.has(m.role)) {
         lastconversation.push(typeof m.content === 'string' ? { role: m.role, content: m.content } : { ...m });
-      }
-
-      // If this is a tool output with image_data, inject an input_image block right after
-      if (m.type === 'function_call_output') {
-        try {
-          const raw = typeof m.output === 'string' ? JSON.parse(m.output) : m.output;
-          const inner = raw?.content?.[0]?.text;
-          const parsed = typeof inner === 'string' ? JSON.parse(inner) : inner;
-          if (parsed?.image_data) {
-            const mimeType = parsed.mime_type || 'image/jpeg';
-            lastconversation.push({
-              role: 'user',
-              content: [{ type: 'input_image', image_url: `data:${mimeType};base64,${parsed.image_data}` }],
-            });
-          }
-        } catch {
-          // no image_data, skip
-        }
       }
     }
 

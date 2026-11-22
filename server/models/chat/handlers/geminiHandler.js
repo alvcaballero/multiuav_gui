@@ -1,5 +1,12 @@
 import { GoogleGenAI } from '@google/genai';
-import { BaseLLMHandler, makeUsage, renderSubagentResult } from './baseLLMhandler.js';
+import {
+  BaseLLMHandler,
+  makeUsage,
+  renderSubagentResult,
+  firstKeptImageIndex,
+  IMAGE_PLACEHOLDER,
+  OLD_IMAGE_PLACEHOLDER,
+} from './baseLLMhandler.js';
 import { SystemPrompts } from '../agents/index.js';
 import { logger, chatLogger } from '../../../common/logger.js';
 
@@ -87,8 +94,10 @@ class GeminiHandler extends BaseLLMHandler {
    */
   convertHistory(conversationHistory) {
     const contents = [];
+    // Photos before this index stay as text only: see MAX_HISTORY_IMAGES.
+    const firstKeptImageIdx = firstKeptImageIndex(conversationHistory);
 
-    for (const conversationItem of conversationHistory) {
+    for (const [i, conversationItem] of conversationHistory.entries()) {
       const messageData = conversationItem.message || conversationItem;
       const role = messageData.role; // system | user
       const type = messageData.type; // text | function_call | function_call_output | subagent_result
@@ -125,7 +134,7 @@ class GeminiHandler extends BaseLLMHandler {
 
       // Normalized function_call_output from DB → Gemini functionResponse part (user role)
       if (type === 'function_call_output') {
-        const parts = this.encodeToolOutputMessage(messageData);
+        const parts = this.encodeToolOutputMessage(messageData, { keepImage: i >= firstKeptImageIdx });
         contents.push({
           role: 'user',
           parts: parts,
@@ -163,7 +172,7 @@ class GeminiHandler extends BaseLLMHandler {
    * Converts a single tool execution result to Gemini's message parts
    * (functionResponse + optional inlineData for images).
    */
-  encodeToolOutputMessage(toolResult) {
+  encodeToolOutputMessage(toolResult, { keepImage = true } = {}) {
     const output = typeof toolResult.output === 'string' ? JSON.parse(toolResult.output) : toolResult.output || {};
     let response = {};
     let args = {};
@@ -183,16 +192,19 @@ class GeminiHandler extends BaseLLMHandler {
       args.call_id = toolResult.call_id;
     }
 
+    // The photo travels once, as inlineData: left inside functionResponse it would also be
+    // counted as base64 text, and resent on every turn.
+    const hasImage = Boolean(response && response.image_data);
+    const inlineData = hasImage
+      ? { mimeType: response.mime_type || 'image/jpeg', data: response.image_data }
+      : null;
+    if (hasImage) {
+      response = { ...response, image_data: keepImage ? IMAGE_PLACEHOLDER : OLD_IMAGE_PLACEHOLDER };
+    }
+
     const parts = [{ functionResponse: { name: toolResult.name, response } }];
     // Soporte para imágenes en la continuación del tool loop
-    if (response && response.image_data) {
-      parts.push({
-        inlineData: {
-          mimeType: response.mime_type || 'image/jpeg',
-          data: response.image_data,
-        },
-      });
-    }
+    if (inlineData && keepImage) parts.push({ inlineData });
 
     return parts;
   }

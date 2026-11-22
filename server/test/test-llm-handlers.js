@@ -344,6 +344,178 @@ describe('OpenAIHandler.convertHistory', () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════
+// OpenAI Handler — photos from tools (base64 must not travel as text)
+// ═══════════════════════════════════════════════════════════════════
+describe('OpenAIHandler photos', () => {
+  const handler = new OpenAIHandler(FAKE_KEY);
+  const B64 = 'QUJD'.repeat(500);
+  // Shape the MCP returns: {content:[{text: JSON}]}
+  const photoOutput = (tag) =>
+    JSON.stringify({
+      content: [{ type: 'text', text: JSON.stringify({ image_data: `${tag}${B64}`, mime_type: 'image/png', description: 'front' }) }],
+    });
+  const photoRow = (n) => ({ message: { type: 'function_call_output', call_id: `c${n}`, output: photoOutput(`p${n}`) } });
+  const images = (items) => items.filter((it) => it.content?.[0]?.type === 'input_image');
+
+  it('convertToolOutput sends the photo once, as input_image, and not as text', () => {
+    const [out, img] = handler.convertToolOutput({ type: 'function_call_output', call_id: 'c1', output: photoOutput('p1') });
+    assert.equal(out.call_id, 'c1');
+    assert.equal(out.output.includes(B64), false);
+    assert.match(out.output, /description\\":\\"front/);
+    assert.equal(img.content[0].type, 'input_image');
+    assert.equal(img.content[0].detail, 'low');
+    assert.ok(img.content[0].image_url.startsWith('data:image/png;base64,p1'));
+  });
+
+  it('convertToolOutput leaves a result without image untouched', () => {
+    const o = { type: 'function_call_output', call_id: 'c1', output: '{"ok":true}' };
+    assert.deepEqual(handler.convertToolOutput(o), [o]);
+  });
+
+  it('convertHistory strips the base64 from rows persisted with it and keeps only the last photo', () => {
+    const items = handler.convertHistory([photoRow(1), photoRow(2), photoRow(3), photoRow(4)]);
+    const outputs = items.filter((it) => it.type === 'function_call_output');
+    assert.equal(outputs.length, 4);
+    assert.ok(outputs.every((it) => !it.output.includes(B64)));
+    const imgs = images(items);
+    assert.equal(imgs.length, 1);
+    assert.ok(imgs[0].content[0].image_url.includes('base64,p4'));
+    assert.match(outputs[0].output, /omitted/);
+    assert.match(outputs[2].output, /omitted/);
+    // call/output pairing and image follows its own output
+    assert.equal(items.indexOf(imgs[0]), items.indexOf(outputs[3]) + 1);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════
+// Photos from tools in the other providers (same rule as OpenAI)
+// ═══════════════════════════════════════════════════════════════════
+describe('Photos from tools in Anthropic / Gemini / compatible handlers', () => {
+  const B64 = 'QUJD'.repeat(500);
+  const photoOutput = (tag) =>
+    JSON.stringify({
+      content: [{ type: 'text', text: JSON.stringify({ image_data: `${tag}${B64}`, mime_type: 'image/png', description: 'front' }) }],
+    });
+  const photoRow = (n) => ({ message: { type: 'function_call_output', call_id: `c${n}`, name: 'cam', output: photoOutput(`p${n}`) } });
+  const history = [photoRow(1), photoRow(2), photoRow(3)];
+
+  it('Anthropic: photo as an image block, no base64 in the text, only the last one in history', () => {
+    const handler = new AnthropicHandler(FAKE_KEY);
+    const block = handler.convertToolOutput({ call_id: 'c1', output: photoOutput('p1') });
+    assert.equal(block.content[0].type, 'text');
+    assert.equal(block.content[0].text.includes(B64), false);
+    assert.deepEqual(block.content[1], {
+      type: 'image',
+      source: { type: 'base64', media_type: 'image/png', data: `p1${B64}` },
+    });
+
+    const msgs = handler.convertHistory(history);
+    const results = msgs.map((m) => m.content[0]);
+    assert.ok(results.every((r) => r.content.every((c) => c.type !== 'text' || !c.text.includes(B64))));
+    assert.deepEqual(results.map((r) => r.content.filter((c) => c.type === 'image').length), [0, 0, 1]);
+    assert.match(results[0].content[0].text, /omitted/);
+    assert.equal(results[2].content[1].source.data, `p3${B64}`);
+  });
+
+  it('Anthropic: a result without image keeps its plain string content', () => {
+    const handler = new AnthropicHandler(FAKE_KEY);
+    assert.deepEqual(handler.convertToolOutput({ call_id: 'c1', output: '{"ok":true}' }), {
+      type: 'tool_result',
+      tool_use_id: 'c1',
+      content: '{"ok":true}',
+    });
+  });
+
+  it('Gemini: photo only as inlineData, not inside functionResponse, only the last one in history', () => {
+    const handler = new GeminiHandler(FAKE_KEY);
+    const parts = handler.encodeToolOutputMessage({ call_id: 'c1', name: 'cam', output: photoOutput('p1') });
+    assert.equal(JSON.stringify(parts[0]).includes(B64), false);
+    assert.equal(parts[1].inlineData.data, `p1${B64}`);
+    assert.equal(parts[1].inlineData.mimeType, 'image/png');
+
+    const contents = handler.convertHistory(history);
+    assert.deepEqual(
+      contents.map((c) => c.parts.filter((p) => p.inlineData).length),
+      [0, 0, 1]
+    );
+    assert.equal(JSON.stringify(contents.map((c) => c.parts[0])).includes(B64), false);
+    assert.match(contents[0].parts[0].functionResponse.response.image_data, /omitted/);
+  });
+
+  it('Compatible: tool message carries no base64, only a notice', () => {
+    const handler = new OpenAICompatibleHandler('not-needed', 'm', 'sys', {
+      baseURL: 'http://localhost:11434/v1',
+      providerName: 'ollama',
+      capabilities: {},
+    });
+    const msg = handler.convertToolOutput({ call_id: 'c1', output: photoOutput('p1') });
+    assert.equal(msg.role, 'tool');
+    assert.equal(msg.content.includes(B64), false);
+    assert.match(msg.content, /not forwarded/);
+    const msgs = handler.convertHistory(history);
+    assert.ok(msgs.every((m) => !m.content.includes(B64)));
+  });
+
+  describe('compatible with vision (LLM_COMPATIBLE_VISION)', () => {
+    const make = () =>
+      new OpenAICompatibleHandler('not-needed', 'm', 'sys', {
+        baseURL: 'http://localhost:8080/v1',
+        providerName: 'llamacpp',
+        capabilities: { vision: true },
+      });
+    const turn = (n) => ({ type: 'tool_output', items: [{ type: 'function_call_output', call_id: `c${n}`, output: photoOutput(`p${n}`) }] });
+
+    it('sends the turn photo as a user image_url, after the tool message and without base64 in its text', () => {
+      const msgs = make().convertInputMessage(turn(1));
+      assert.equal(msgs.length, 2);
+      assert.equal(msgs[0].role, 'tool');
+      assert.equal(msgs[0].content.includes(B64), false);
+      assert.deepEqual(msgs[1], {
+        role: 'user',
+        content: [{ type: 'image_url', image_url: { url: `data:image/png;base64,p1${B64}` } }],
+      });
+    });
+
+    it('puts the photos after ALL the tool messages of the turn', () => {
+      const items = [
+        { type: 'function_call_output', call_id: 'a', output: photoOutput('pa') },
+        { type: 'function_call_output', call_id: 'b', output: '{"ok":true}' },
+      ];
+      const msgs = make().convertInputMessage({ type: 'tool_output', items });
+      assert.deepEqual(msgs.map((m) => m.role), ['tool', 'tool', 'user']);
+    });
+
+    it('history: only the last photo is resent, and the tool messages stay contiguous', () => {
+      const h = [
+        { message: { type: 'function_call', name: 'cam', arguments: '{}', call_id: 'c1' } },
+        { message: { type: 'function_call', name: 'cam', arguments: '{}', call_id: 'c2' } },
+        photoRow(1),
+        photoRow(2),
+        { message: { role: 'assistant', content: 'done' } },
+      ];
+      const msgs = make().convertHistory(h);
+      assert.deepEqual(msgs.map((m) => m.role), ['assistant', 'assistant', 'tool', 'tool', 'user', 'assistant']);
+      assert.match(msgs[2].content, /omitted/);
+      assert.equal(msgs[4].content[0].image_url.url, `data:image/png;base64,p2${B64}`);
+    });
+
+    it('converts the user attachments from Responses blocks to Chat Completions parts', () => {
+      const [msg] = make().convertInputMessage({
+        type: 'message',
+        content: [
+          { type: 'input_text', text: 'what is this?' },
+          { type: 'input_image', image_url: 'data:image/jpeg;base64,AAAA' },
+        ],
+      });
+      assert.deepEqual(msg.content, [
+        { type: 'text', text: 'what is this?' },
+        { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,AAAA' } },
+      ]);
+    });
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════
 // Anthropic Handler
 // ═══════════════════════════════════════════════════════════════════
 describe('AnthropicHandler', () => {

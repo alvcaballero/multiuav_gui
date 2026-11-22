@@ -76,6 +76,13 @@ export const LLMBaseURLs = {
   'openai-compatible': process.env.LLM_COMPATIBLE_BASE_URL || '',
 };
 
+/**
+ * The model behind an Ollama / llama.cpp / OpenAI-compatible endpoint can see images
+ * (a VLM). Opt-in: a text-only model answers 400 to an `image_url`, so photos are only
+ * forwarded when this is 'true'. Does not apply to openai / anthropic / gemini.
+ */
+export const LLMCompatibleVision = process.env.LLM_COMPATIBLE_VISION === 'true';
+
 /** Optional model override. Empty means "use the provider's default". */
 export const LLMModel = process.env.LLM_MODEL || '';
 export const MCPenable = process.env.MCP_ENABLE === 'true'; // Model Context Protocol

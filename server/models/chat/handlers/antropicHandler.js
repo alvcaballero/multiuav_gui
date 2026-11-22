@@ -1,5 +1,12 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { BaseLLMHandler, makeUsage, renderSubagentResult } from './baseLLMhandler.js';
+import {
+  BaseLLMHandler,
+  makeUsage,
+  renderSubagentResult,
+  splitToolImage,
+  firstKeptImageIndex,
+  OLD_IMAGE_PLACEHOLDER,
+} from './baseLLMhandler.js';
 import { SystemPrompts } from '../agents/index.js';
 import { chatLogger } from '../../../common/logger.js';
 
@@ -43,8 +50,10 @@ class AnthropicHandler extends BaseLLMHandler {
    */
   convertHistory(conversationHistory) {
     const messages = [];
+    // Photos before this index stay as text only: see MAX_HISTORY_IMAGES.
+    const firstKeptImageIdx = firstKeptImageIndex(conversationHistory);
 
-    for (const msg of conversationHistory) {
+    for (const [i, msg] of conversationHistory.entries()) {
       const item = msg.message || msg;
       const role = item.role;
       const type = item.type;
@@ -87,13 +96,7 @@ class AnthropicHandler extends BaseLLMHandler {
       if (type === 'function_call_output') {
         messages.push({
           role: 'user',
-          content: [
-            {
-              type: 'tool_result',
-              tool_use_id: item.call_id,
-              content: item.output || '',
-            },
-          ],
+          content: [this.convertToolOutput(item, { keepImage: i >= firstKeptImageIdx })],
         });
         continue;
       }
@@ -146,13 +149,19 @@ class AnthropicHandler extends BaseLLMHandler {
 
   /**
    * Converts a single tool execution result to Anthropic's tool_result block.
+   * A photo (`image_data`) goes as an `image` block next to the text, never as base64
+   * inside the text; with `keepImage: false` (an old photo of the history) it is dropped.
    */
-  convertToolOutput(output) {
-    return {
-      type: 'tool_result',
-      tool_use_id: output.call_id,
-      content: output.output,
-    };
+  convertToolOutput(output, { keepImage = true } = {}) {
+    const image = splitToolImage(output.output, keepImage ? undefined : OLD_IMAGE_PLACEHOLDER);
+    if (!image) {
+      return { type: 'tool_result', tool_use_id: output.call_id, content: output.output || '' };
+    }
+    const content = [{ type: 'text', text: image.text }];
+    if (keepImage) {
+      content.push({ type: 'image', source: { type: 'base64', media_type: image.mimeType, data: image.imageData } });
+    }
+    return { type: 'tool_result', tool_use_id: output.call_id, content };
   }
 
   /**
