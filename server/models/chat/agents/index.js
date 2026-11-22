@@ -56,6 +56,8 @@ function loadAgent(filename) {
     name: meta.name ?? filename.replace('.md', ''),
     description: meta.description ?? '',
     capability: meta.capability ?? 'low',
+    // Tool-loop cap for this agent; null = the default of chat.js (by capability).
+    maxIterations: Number.isInteger(Number(meta.maxIterations)) && Number(meta.maxIterations) > 0 ? Number(meta.maxIterations) : null,
     systemPrompt: body,
     allowedTools: meta.allowedTools ?? null,
     suggestions: meta.suggestions ?? [],

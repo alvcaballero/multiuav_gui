@@ -81,6 +81,10 @@ export const legacyDeps = {
 const maxIterations = 25; // Prevenir loops infinitos
 const maxIterations_planner = 18; // Prevenir loops infinitos
 
+// The agent's own `maxIterations` (frontmatter) wins; otherwise it depends on the capability.
+const maxIterationsFor = (agent) =>
+  agent?.maxIterations ?? (agent?.capability === 'high' ? maxIterations_planner : maxIterations);
+
 // Per-chatId mutex: ensures only one processMessage runs at a time per chat.
 // Concurrent requests for the same chatId queue behind the active one.
 const chatLocks = new Map();
@@ -452,7 +456,7 @@ export class MessageOrchestrator {
     // re-enters the same way a subagent result does: a synthetic message that
     // gives the model another turn to retry on its own, without waiting on the user.
     const isRetryable = output.some((res) => res.retryable);
-    const maxIter = ctx.agent?.capability === 'high' ? maxIterations_planner : maxIterations;
+    const maxIter = maxIterationsFor(ctx.agent);
     if (isRetryable && iteration + 1 < maxIter) {
       const continuation = this._continueAsRetry(chatId, ctx, { turnId, iteration, signal });
       if (phase === 'initial')
@@ -502,7 +506,7 @@ export class MessageOrchestrator {
    * the part that outlives the caller's turn.
    */
   static async _continueWithTools(chatId, output, ctx, { turnId, iteration, signal }) {
-    const maxIter = ctx.agent?.capability === 'high' ? maxIterations_planner : maxIterations;
+    const maxIter = maxIterationsFor(ctx.agent);
     const next = iteration + 1;
     const isLastIteration = next >= maxIter;
 
