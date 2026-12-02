@@ -1,0 +1,9 @@
+# X500 of usv_aerosub (Gazebo + vessel_system/x500wp_manager, no autopilot). The mission altitude is the
+# flight height in metres above the world origin (>= 1 m).
+vehicleType: multirotor
+firmware: [ custom ]
+interfaces: [ aerosub_uav_ros2 ]
+capabilities:
+  autonomous_mission: standard
+label: 'X500 usv_aerosub (Gazebo)'
+icon: drone

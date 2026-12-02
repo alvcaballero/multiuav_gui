@@ -12,6 +12,12 @@
     "SaveHome",
     "StopMission"
   ],
+  "aerosub_uav_ros2": [
+    "CommandMission",
+    "LoadMission",
+    "SaveHome",
+    "StopMission"
+  ],
   "dji_M210_noetic": [
     "CommandMission",
     "Gimbal",

@@ -1,0 +1,4 @@
+# usv_ros2 for the simulated X500 of usv_aerosub, which is a multirotor: same topics and services.
+extends: usv_ros2
+vehicleTypes: [ multirotor ]
+defaultModel: x500_aerosub

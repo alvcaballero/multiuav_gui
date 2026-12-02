@@ -1,0 +1,9 @@
+# BlueROV2 Heavy of usv_aerosub (Gazebo + vessel_system/uuv_controller). The GCS has no underwater vehicle
+# type yet, so it is a `usv`. The mission altitude is its depth: 0 = surface, negative = depth.
+vehicleType: usv
+firmware: [ custom ]
+interfaces: [ usv_ros2 ]
+capabilities:
+  autonomous_mission: standard
+label: 'BlueROV2 Heavy usv_aerosub (Gazebo)'
+icon: default
