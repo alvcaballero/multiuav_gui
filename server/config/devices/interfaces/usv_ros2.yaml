@@ -1,0 +1,25 @@
+firmwares: [ custom ]
+vehicleTypes: [ usv ]
+control: companion
+defaultModel: usv_aerosub
+# Surface vessels of usv_aerosub (vessel_system): the device id is the ROS namespace
+# (nautilus, tug_boat), so every name below is built as /<deviceId><name>.
+subscribers:
+  position:
+    name: '/gps/fix'
+    messageType: 'sensor_msgs/NavSatFix'
+  heading:
+    # Float64 in degrees, 0 = north, 90 = east (published by waypoint_manager_node).
+    name: '/heading'
+    messageType: 'std_msgs/Float64'
+services:
+  configure_mission:
+    name: '/offboard/mission_load'
+    messageType: 'muav_gcs_interfaces/srv/LoadMission'
+  command_mission:
+    name: '/offboard/mission/start_stop'
+    messageType: 'std_srvs/srv/SetBool'
+  # Same service: StopMission goes out with an empty request, i.e. SetBool data=false = stop.
+  stop_mission:
+    name: '/offboard/mission/start_stop'
+    messageType: 'std_srvs/srv/SetBool'

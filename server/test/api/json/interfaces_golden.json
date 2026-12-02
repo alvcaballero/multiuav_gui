@@ -17,6 +17,32 @@
       }
     }
   },
+  "usv_ros2": {
+    "subscribers": {
+      "position": {
+        "name": "/gps/fix",
+        "messageType": "sensor_msgs/NavSatFix"
+      },
+      "heading": {
+        "name": "/heading",
+        "messageType": "std_msgs/Float64"
+      }
+    },
+    "services": {
+      "configure_mission": {
+        "name": "/offboard/mission_load",
+        "messageType": "muav_gcs_interfaces/srv/LoadMission"
+      },
+      "command_mission": {
+        "name": "/offboard/mission/start_stop",
+        "messageType": "std_srvs/srv/SetBool"
+      },
+      "stop_mission": {
+        "name": "/offboard/mission/start_stop",
+        "messageType": "std_srvs/srv/SetBool"
+      }
+    }
+  },
   "sjtu": {
     "subscribers": {
       "position": {

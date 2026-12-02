@@ -1,0 +1,8 @@
+# Simulated surface vessels (Nautilus, tug_boat) of usv_aerosub: Gazebo + vessel_system, no autopilot.
+vehicleType: usv
+firmware: [ custom ]
+interfaces: [ usv_ros2 ]
+capabilities:
+  autonomous_mission: standard
+label: 'usv_aerosub vessel (Gazebo)'
+icon: default
