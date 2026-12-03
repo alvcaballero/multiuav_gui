@@ -58,18 +58,29 @@ export function fetchStations({ host, community, version = '1', timeoutMs = 2000
       retries: 1,
     });
     const varbinds = [];
-    session.on('error', (err) => reject(err));
+    // net-snmp can call the done callback again while closing: `close()` -> socket 'close' ->
+    // `cancelRequests` -> done(err). A second `dgram.close()` throws ERR_SOCKET_DGRAM_NOT_RUNNING
+    // from an event handler, which nobody can catch (uncaughtException).
+    let finished = false;
+    const finish = (err) => {
+      if (finished) return;
+      finished = true;
+      try {
+        session.close();
+      } catch {
+        // already closed: nothing left to release
+      }
+      if (err) reject(err);
+      else resolve(parseStations(varbinds));
+    };
+    session.on('error', (err) => finish(err));
     session.subtree(
       STA_ENTRY,
       20,
       (batch) => {
         for (const vb of batch) if (!snmp.isVarbindError(vb)) varbinds.push(vb);
       },
-      (err) => {
-        session.close();
-        if (err) reject(err);
-        else resolve(parseStations(varbinds));
-      }
+      (err) => finish(err)
     );
   });
 }
