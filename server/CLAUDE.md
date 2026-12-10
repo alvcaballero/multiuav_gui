@@ -374,6 +374,58 @@ systems: `GET /missions/routes` (MCP `resources.ts`) and `POST /missions/sendTas
 false inter-UAV conflicts); `MissionTask.initTime` is the creation time, not the start
 time, so per-task report windows (events, flown track) of two tasks on one device overlap.
 
+**Mission planners** (`models/planners/`; test `test/test-planners.js`; plan in progress: `docs/plans/planner-api.md`).
+The planners the GCS can ask for a mission are in `config/planning/planners.yaml` (zod `schemas/zod/planner.js`,
+strict; an invalid file enables NO planner and says why). `plannersRegistry` checks each one at boot
+(`adapter.check()`, 3 s) and enables the ones that answer; one that is down never stops the server and is looked at
+again every 30 s. `select()` gives the one a request names, else the `default: true`, else the first enabled; a NAMED
+planner that is down is an error, never a silent switch (it would change the plan). Every adapter has the same
+contract: `check() → {ok, reason?}`, `submit(request) → {warnings}` (throws on a refusal), `poll(id) → {status:
+'running'|'done'|'failed', plan?, error?}` (never throws); `adapters/smartFlies.js` is the only one today and wraps
+the legacy `/mission_request` + `/get_plan` (its manifest is declared in the YAML: it cannot describe itself).
+`planRunner` submits, polls every 10 s and gives up after the planner's `timeoutS` (120); it calls `onResult(plan,
+opts)` ONCE (`requestMission` passes `initMission`, which owns the mission's fate; `opts` = `{ timedOut }` or
+`{ errorMessage }`). A failure Smart-Flies writes as a string (`Planner failed: …`) fails the mission at once instead
+of timing out. `requestMission` picks the planner BEFORE building the request: an unknown mission type, none
+available, or none that plans it (`UNSUPPORTED`) → a `cancelled` mission with the reason, `status: 'ERROR'`.
+
+**What a planner plans, and what it is sent** (`models/planners/plannerSupport.js`, pure). The manifest lists the mission
+`case`s it plans, each with optional `targetTypes` (the `type` of the mission types it takes for that case; one case
+covers tower `object` and vegetation `point`) and `vehicleTypes` / `capabilities` that narrow `requirements` for that
+case (vehicle types only narrow, capabilities add up). `select(requestedId, missionType)` keeps the planners that plan
+the mission type. `decodeMissionRequest({ missionType, planner })` sends a device only if it meets the mission type's
+requirements AND the planner's (`deviceMismatch`, same `requirementMismatch`, the reason names who asked). The names
+in a manifest are checked at boot (`manifestProblems`): an unknown vehicle type or capability disables the planner
+with the reason, instead of leaving it with no device. Each device of the request carries, besides `vehicle`,
+`missionProfile` = `leanMissionProfile(categoryModel.missionProfile(category, missionRestrictionOf(device)))`: the
+`params`, waypoint `waypointParams` and `actions` its mission can carry, each with type and range and no UI labels.
+**Contract: a plan may only use those keys, and a select value the profile offers** (`missionValidator` refuses
+the rest). Smart-Flies does it (`UAV.fit_Option`: a value not offered, e.g. `mode_yaw` 2 on MAVLink, goes as the
+profile default plus a warning; numbers are never changed). The mission type is looked up by its real `id`
+(`planningController.getMissionType`), no longer by array position.
+
+**API.** `GET /api/planners` lists them with `enabled`/`reason` and the manifest (never `headers`).
+`POST /api/missions/requests` takes an optional `planner` (id, a string; else the default among those that plan
+the type). The id is kept in `Mission.request.planner`, not sent to the planner. `requestMission` returns
+`{ status: 'ERROR', error: { code, message } }` for a refusal the caller can fix and the controller maps it
+(`requestErrorStatus`: 400 `UNKNOWN_MISSION_TYPE` / `UNKNOWN`, 422 `UNSUPPORTED`, 503 `DISABLED` / `NO_PLANNER`);
+the mission is also stored `cancelled` with the reason. `requestErrorStatus` is a function because
+`controllers/mission.js` and `models/mission/mission.js` import each other. Test: `test/test-planners-api.js`.
+
+**The built-in planner** (`protocol: builtin`, `models/planners/builtin/nearestNeighbor.js` + `adapters/builtin.js`;
+test `test/test-builtin-planner.js`). Inside the GCS, so it never needs a process: no `url`, and its manifest is
+`BUILTIN_MANIFEST` in code (the file cannot declare it). It plans vegetation (`case 1`, `point`, camera) and overfly
+(`case 4`, the mission type id 4 of `config.yaml`) with `planNearestNeighbor(request) → { tasks, warnings }`, pure and
+greedy: the drone that has flown the least takes the nearest block; every group of `locations` is a block (the
+vertices of a line are not split). One task per drone (`takeoff` → climb → targets; the end is `mode_landing`),
+geodetic relative heights, and only keys of the device's `missionProfile` (an option not offered → its default, a
+number → its range, each one a warning). It does not avoid collisions, optimise the order or the energy; it
+takes at most `MAX_TARGETS` (500). It plans inside `submit` and `poll` hands the plan over once; `planRunner` polls
+once right away so it does not wait a period. Smart-Flies takes only `object` targets for `case 1`, so vegetation
+goes to the builtin and a tower never does.
+
+Not there yet (plan, later phases): callback + cancel (phase 5), the `v1` protocol.
+
 **Command Execution:**
 
 - Two channels: ROS services OR FlatBuffer commands
@@ -1173,7 +1225,7 @@ curl -X POST http://localhost:4000/api/markers/types/custom_1712345678/model \
 - `MCP_ENABLE`: Enable/disable MCP server integration (default false)
 - `MCP_TOOL_TIMEOUT_MS`: how long one MCP tool call may run (default 330000). The SDK's own default is 60 s, which cut `wait_seconds` (max 300 s) with `-32001 Request timed out`; keep it above the longest tool
 - `MCP_CONFIG`: JSON configuration for MCP transport (`{"transport":"stdio","url":"http://localhost:3000/mcp"}`)
-- `PLANNING_SERVER` / `PLANNING_HOST`: enable + point to Smart-Flies-MUAVPlanner (`/mission_request`, `/get_plan`, `models/planning.js`; default port 8004). NOT `mip_planner`, which only `llm_mission_evaluator` uses
+- `PLANNERS_FILE`: the planners the GCS can ask for a mission (default `config/planning/planners.yaml`, see Mission planners). `PLANNING_SERVER` / `PLANNING_HOST` are NOT read any more (a warning at boot if set). NOT `mip_planner`, which only `llm_mission_evaluator` uses
 - `PROCESS_THERMAL_IMG`: enable thermal image post-processing pipeline
 - `WS_PING_INTERVAL_MS` / `WS_POSITIONS_INTERVAL_MS` / `WS_STATE_INTERVAL_MS`: client WS timers (heartbeat, position-batch flush, server-state broadcast)
 - `DEVICE_CHECK_INTERVAL_MS` / `DEVICE_UPDATE_INTERVAL_MS` / `DEVICE_TIMEOUT_MS`: device health-check cadence and OFFLINE threshold
@@ -1233,7 +1285,7 @@ How to run the server with its dependencies (Docker, ROS bridge, planner, MCP): 
 ## External Dependencies
 
 - **ROS Noetic / ROS2**: For UAV communication (optional, based on protocol — see `models/ros/` for the ROS1→ROS2 split)
-- **Smart-Flies-MUAVPlanner** (sibling submodule, Flask, port 8004): the external planner the GCS asks for missions (`/mission_request`, `/get_plan`); enabled via `PLANNING_SERVER`/`PLANNING_HOST`. It receives each device's `vehicle` profile (see Device models)
+- **Smart-Flies-MUAVPlanner** (sibling submodule, Flask, port 8004): the external planner the GCS asks for missions (`/mission_request`, `/get_plan`); registered in `config/planning/planners.yaml` (see Mission planners). It receives each device's `vehicle` profile (see Device models)
 - **MIP Planner** (`mip_planner/`, sibling FastAPI service, port 8000): python-mip/CBC solver, used by `llm_mission_evaluator` to evaluate the LLM planner; not called by the GCS server
 - **PostgreSQL/SQLite**: Device and mission persistence (optional, based on DB config)
 - **MediaMTX**: Video streaming server

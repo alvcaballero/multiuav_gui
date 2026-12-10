@@ -198,3 +198,42 @@ missionTypes:
           type: 'number'
           name: 'Battery level'
           default: 1
+
+  # Pass over the selected targets at a safe height, no camera. Only the builtin planner (planners.yaml) plans it.
+  # `type: object`: the map selects one point per target, which is what the builtin takes; it flies over each.
+  - id: 4
+    name: 'sobrevuelo'
+    description: 'select the places to fly over'
+    type: 'object'
+    case: 4
+    data:
+      devices:
+        id:
+          type: 'number'
+          name: 'Device'
+          default: 0
+        vehicleTypes: [multirotor, vtol]
+        capabilities: [autonomous_mission]
+      settings:
+        base:
+          type: 'array'
+          default: []
+        inspection_speed:
+          type: 'number'
+          name: 'Speed over the targets'
+          default: 7
+        navigation_speed:
+          type: 'number'
+          name: 'Navigation speed'
+          default: 15
+        security_height:
+          type: 'number'
+          name: 'Flight height'
+          default: 30
+        takeoff_height:
+          type: 'number'
+          default: 5
+        battery_level:
+          type: 'number'
+          name: 'Battery level'
+          default: 1

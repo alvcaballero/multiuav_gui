@@ -51,6 +51,7 @@ import { EveOrchestrator, eveRelay } from './models/chat/eveOrchestrator.js';
 import { missionWpTracking } from './models/mission/missionWpTracking.js';
 import { taskScheduler } from './models/mission/taskScheduler.js';
 import { missionSMModel } from './models/mission/missionSM.js';
+import { plannersRegistry } from './models/planners/plannersRegistry.js';
 
 // comunications with devices
 import { initFlatbufferServer } from './models/flatbuffer/index.js';
@@ -199,6 +200,12 @@ taskScheduler.init();
 
 // A vehicle that ends its mission on its own before the last waypoint (DJI WaypointV2 stop) closes its task.
 missionSMModel.init();
+
+// Planners of config/planning/planners.yaml: checks each one and enables the ones that answer; the others are
+// retried in the background (see plannersRegistry.js). A planner that is down does not stop the server.
+plannersRegistry.init().catch((err) => {
+  logger.error(`plannersRegistry init failed: ${err.message}`);
+});
 
 // connect to  devices
 if (RosEnable) {

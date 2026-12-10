@@ -35,8 +35,8 @@ export const dbPort = process.env.DB_PORT;
 // outside server/ would silently open a separate, empty database. The test script
 // sets ':memory:' so tests never touch (or migrate) the real one.
 export const dbStorage = process.env.DB_STORAGE || path.join(__dirname, '..', 'data', 'sequelize.sqlite');
-export const planningServer = process.env.PLANNING_SERVER === 'true';
-export const planningHost = process.env.PLANNING_HOST;
+// The planners the GCS can ask for a mission (relative to common/, like every readDataFile path).
+export const PlannersFile = process.env.PLANNERS_FILE || '../config/planning/planners.yaml';
 export const missionDataPath = process.env.MISSION_DATA_PATH ?? '../data/';
 export const processThermalImg = process.env.PROCESS_THERMAL_IMG === 'true';
 // Absolute path so the invocation does not depend on the process CWD.

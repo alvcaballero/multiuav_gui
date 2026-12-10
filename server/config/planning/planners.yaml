@@ -1,0 +1,40 @@
+# Planners the GCS can ask for a mission (docs/plans/planner-api.md). The server checks each one at boot
+# and enables only those that answer; one that is down does not stop the server, it is retried every 30 s.
+#
+# To use another file (a local copy with other URLs): PLANNERS_FILE=/path/to/planners.yaml in server/.env
+#
+# id         unique; what a mission request names to pick this planner
+# url        where it listens (Smart-Flies: 8004, see infra/README.md → Planner). Not for `builtin`
+# protocol   smart-flies = /mission_request + /get_plan of Smart-Flies-MUAVPlanner
+#            builtin = the planner inside the GCS (models/planners/builtin/): no url, its manifest is fixed in code
+# default    the planner used when the request names none (only one)
+# timeoutS   seconds the GCS waits for a plan before failing the mission (default 120)
+# headers    sent on every call to the planner (optional)
+# manifest   what it can plan. Smart-Flies cannot describe itself, so it is declared here:
+#              cases         mission `case` values of config/planning/config.yaml it plans. Each entry may add
+#                            targetTypes (the `type` of the mission types it takes for that case, `any` = all: the
+#                            case 1 is both a tower inspection, `object`, and a vegetation one, `point`) and
+#                            vehicleTypes / capabilities that narrow `requirements` for that case only
+#              requirements  what EVERY device must be (vehicleTypes + capabilities, [] = any). A device is sent
+#                            to the planner only if it meets this AND what the mission type asks of it
+# Names are checked at boot (unknown vehicle type or capability: the planner is not enabled, and says why).
+planners:
+  - id: smart-flies
+    label: Smart-Flies (MILP, inspección)
+    url: http://127.0.0.1:8004
+    protocol: smart-flies
+    default: true
+    manifest:
+      cases:
+        - { case: 0, targetTypes: [path-object] }
+        - { case: 1, targetTypes: [object] }
+        - { case: 2, targetTypes: [path-object] }
+      requirements:
+        vehicleTypes: [multirotor]
+        capabilities: [autonomous_mission, camera, gimbal]
+
+  # Inside the GCS (nearest neighbour, no solver, no collision avoidance). No url and no manifest: it plans what the
+  # code says (vegetation and overfly, multirotor / vtol). Where Smart-Flies does not plan, or is down, this does.
+  - id: builtin
+    label: Interno (vecino más cercano)
+    protocol: builtin

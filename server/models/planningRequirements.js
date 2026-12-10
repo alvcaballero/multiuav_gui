@@ -41,13 +41,14 @@ export function requirementProblems(config, capabilityNames) {
  * vehicle type (unknown model) is not filtered by type, unknown capabilities (unknown category) by
  * none.
  * @param {{ vehicleType: string|null, capabilities: string[]|null }} profile deviceModelsModel.planningProfileOf
+ * @param {string|null} [subject] who asks, when it is not the mission type (`planner smart-flies`)
  */
-export function requirementMismatch(requirements, profile) {
+export function requirementMismatch(requirements, profile, subject = null) {
   const { vehicleTypes, capabilities } = requirements;
   if (profile.vehicleType && vehicleTypes.length > 0 && !vehicleTypes.includes(profile.vehicleType)) {
-    return `it is a ${profile.vehicleType}, this mission type needs ${vehicleTypes.join(' or ')}`;
+    return `it is a ${profile.vehicleType}, ${subject ?? 'this mission type'} needs ${vehicleTypes.join(' or ')}`;
   }
   const missing = profile.capabilities ? capabilities.filter((name) => !profile.capabilities.includes(name)) : [];
-  if (missing.length > 0) return `it lacks ${missing.join(', ')}`;
+  if (missing.length > 0) return `it lacks ${missing.join(', ')}${subject ? `, which ${subject} needs` : ''}`;
   return null;
 }

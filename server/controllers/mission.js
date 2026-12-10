@@ -1,4 +1,5 @@
-import { missionModel } from '../models/mission/mission.js';
+import { missionModel, REQUEST_ERROR } from '../models/mission/mission.js';
+import { PLANNER_ERROR } from '../models/planners/plannersRegistry.js';
 import {
   validateMissionCollission,
   resolveCollisions as resolveCollisionsAlgo,
@@ -9,6 +10,19 @@ import {
 import { resolveInspectionTargets } from '../models/markers/inspectionTargets.js';
 import { devicesController } from './devices.js';
 import { missionLogger as logger } from '../common/logger.js';
+
+// How a refusal of requestMission that the caller can fix is answered. The planner being unreachable is the
+// server's problem (503), not the request's.
+// A function, not a constant: models/mission/mission.js and this file import each other, so REQUEST_ERROR does not
+// exist yet when this module is evaluated.
+const requestErrorStatus = (code) =>
+  ({
+    [REQUEST_ERROR.UNKNOWN_MISSION_TYPE]: 400,
+    [PLANNER_ERROR.UNKNOWN]: 400,
+    [PLANNER_ERROR.UNSUPPORTED]: 422,
+    [PLANNER_ERROR.DISABLED]: 503,
+    [PLANNER_ERROR.NO_PLANNER]: 503,
+  })[code] ?? 500;
 
 /**
  * Build a single unambiguous reason string for the OVERALL verdict, combining
@@ -60,6 +74,13 @@ class missionController {
     let id = req.body.id || req.body.mission_id;
     let name = req.body.name;
     let objetivo = req.body.objetivo;
+    // Optional: the id of the planner that must plan it (GET /api/planners). Without it, the default one.
+    const planner = req.body.planner;
+    if (planner != null && (typeof planner !== 'string' || planner === '')) {
+      return res
+        .status(400)
+        .json({ error: "'planner' must be the id of a planner (a string)", code: 'INVALID_PLANNER' });
+    }
     let locations = req.body.locations || req.body.loc;
     let meteo = []; // req.body.meteo;
     for (let i = 0; i < locations.length; i++) {
@@ -77,7 +98,12 @@ class missionController {
       }
     }
     logger.debug(`requestMission id=${id}`);
-    await missionModel.requestMission({ id, name, objetivo, locations, meteo });
+    const result = await missionModel.requestMission({ id, name, objetivo, locations, meteo, planner });
+    if (result?.error) {
+      return res
+        .status(requestErrorStatus(result.error.code))
+        .json({ error: result.error.message, code: result.error.code });
+    }
     res.status(200).json('all ok');
   };
 

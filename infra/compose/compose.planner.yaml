@@ -5,9 +5,8 @@
 #   cd ../Smart-Flies-MUAVPlanner && docker build -t muavgcs:planner .
 # Ver infra/README.md → Planner
 #
-# Activar en server/.env:
-#   PLANNING_SERVER=true
-#   PLANNING_HOST=http://127.0.0.1:8004
+# Registrarlo: server/config/planning/planners.yaml (`smart-flies`, url http://127.0.0.1:8004). Otra URL:
+# una copia del archivo y PLANNERS_FILE=<copia> en server/.env.
 #
 # Uso:
 #   docker compose \

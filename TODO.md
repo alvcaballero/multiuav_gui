@@ -30,6 +30,8 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 - [ ] **Commitear los punteros de los submódulos en `llm_planner_gcs`**
   - `Smart-Flies-MUAVPlanner` (`a30793a`), `mcp_server` (`cb4cb02`) y `multiuav_gcs` están modificados en el repo
     raíz sin commitear. El checkout bueno de Smart-Flies es `llm_planner_gcs/Smart-Flies-MUAVPlanner`
+  - Smart-Flies: el `missionProfile` por dron (`modules/uav.py`, `modules/yaml.py`, `tests/test_mission_profile.py`)
+    está sin commitear en su repo; el GCS ya lo manda (`models/planners/plannerSupport.js`)
 
 - [ ] **Mergear `feat/vehicle-aware-planning` del `mcp_server`** (`87875e2`, `cb4cb02`)
   - En ese repo el usuario commitea directo en `main`; la rama la abrió una sesión
@@ -37,17 +39,25 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     Ahí hay cambios ajenos sin commitear (`package.json`, `test/fixtures/`): no mezclarlos
 
 - [ ] **Probar un request real GCS → Smart-Flies con `vehicle`**
-  - Los tests de Smart-Flies pasan (`uv run pytest tests/`, 20) pero nunca se corrió el camino completo
+  - Los tests de Smart-Flies pasan (`uv run pytest tests/`, 35) pero nunca se corrió el camino completo: el request
+    real ahora lleva `missionProfile` por dron y el planner escribe solo esas claves. Lo que sí se probó: la salida de
+    Smart-Flies, generada con el perfil real de cada interfaz, pasa `missionValidator` (OSDK, PSDK, MAVLink PX4,
+    `v1`, `px4_ros2`); sin el perfil fallaban MAVLink, `v1` y `px4_ros2` en un dron sin gimbal
+  - Un dron MAVLink o `v1` con gimbal pasaría hoy a Smart-Flies si cumple el manifiesto (camera + gimbal): conviene
+    una misión real sobre uno de ellos
 
-- [ ] **Smart-Flies emite las mismas claves para todos los drones** (GCS + Smart-Flies)
-  - El validador rechaza todo param fuera del perfil de la interfaz. Smart-Flies manda siempre `mode_yaw`,
-    `mode_landing`, `mode_gimbal` (0), `idle_vel`, `max_vel` y `speed` por waypoint: pasa en `v2` (`px4_ros2`,
-    `dji_M300` OSDK) y `psdk` (ofrece solo `mode_gimbal` FREE, lo que hace WaypointV2); falla en `mavlink`
-    (`mode_gimbal`, `max_vel`) y `v1` (`mode_gimbal`, `max_vel`, `speed`)
-  - Arreglo: `/mission_request` manda por dron el perfil efectivo (`categoryModel.missionProfile` restringido por
-    modelo, junto a `vehicle.physics`) y Smart-Flies escribe solo esas claves (`modules/yaml.py:print_Route`)
-  - No es de capacidades: `dji_M300` (OSDK y PSDK, mismo modelo) ya tiene `camera`, `gimbal` y `camera_stream`
-  - `mavlink` podría hacer lo mismo que `psdk` (solo FREE: mueve el gimbal por waypoint con `DO_MOUNT_CONTROL`)
+- [ ] **Planner interno (`builtin`): lo que le falta** (`models/planners/builtin/`)
+  - El mapa no arma un sobrevuelo con todos los tipos de objetivo: el tipo 4 es `type: object` (un punto por
+    objetivo). Para sobrevolar una línea (`path-object`) o un área hace falta que el cliente deje elegir el tipo
+    del objetivo; el planner ya trata cada grupo como un bloque ordenado
+  - Sin aviso de autonomía: ni `physics` ni `battery` del modelo traen una autonomía en minutos. Hoy no avisa si la
+    ruta no entra en la batería (`settings.battery_level` ni se mira)
+  - Sin 2-opt por dron: es la mejora barata si el vecino más cercano se queda corto
+  - Nunca se voló una misión real con él (solo `missionValidator` sobre 5 interfaces); falta una en SITL
+
+- [ ] **MAVLink podría mover el gimbal por waypoint, como `psdk`**
+  - `psdk` ofrece solo `mode_gimbal` FREE (lo que hace WaypointV2); `mavlink` podría hacer lo mismo con
+    `DO_MOUNT_CONTROL`. Hoy el perfil `mavlink` no tiene `mode_gimbal` y Smart-Flies lo omite
 
 - [ ] **eve: el asistente delega en el planner sandbox viejo** (eve repo)
   - Delega en `subagents/planner_sandbox` (emite `route[]`, sin dependencias); el que emite `tasks[]`
@@ -488,8 +498,6 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
 
 ## BAJO — Limpieza
 
-- [ ] **Borrar `localPlanning`**: código muerto con `uav_15` y home hardcodeados (`server/models/planning.js:213`,
-  `server/controllers/planning.js:51`, sin llamadores)
 - [ ] **Recortar `docs/decisions/mavlink.md` y `mqtt.md`**: las secciones de diseño de F1–F6 (MAVLink) y "Contrato
   MQTT" / "Pieza 3" (MQTT) repiten `server/CLAUDE.md`. Conservar decisiones, mediciones, hallazgos, el diseño del
   lado dron y las anclas que cita el código (`› Resultados F0`, `› F0`, `› F4`)

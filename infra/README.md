@@ -56,9 +56,13 @@ Se elige ROS 1 o ROS 2 con el archivo de compose (`compose.ros1.yaml` / `compose
 
 ### Planner (`muavgcs:planner`)
 
+> El GCS también trae un planner interno (`builtin`, vegetación y sobrevuelo): no se levanta, ya corre dentro del
+> server. Smart-Flies es el externo, para torres, líneas y lidar.
+
 Es **Smart-Flies-MUAVPlanner** (Flask), el planner al que el GCS le pide misiones (`/mission_request`,
-`/get_plan`; `PLANNING_SERVER=true`, `PLANNING_HOST=http://127.0.0.1:8004` en `server/.env`). Es el submódulo
-hermano de `llm_planner_gcs`:
+`/get_plan`; se registra en `server/config/planning/planners.yaml`, con `url: http://127.0.0.1:8004`; otra URL → una
+copia del archivo y `PLANNERS_FILE=<copia>` en `server/.env`). Es el submódulo hermano de `llm_planner_gcs`. El
+server lo chequea al arrancar (`/status`) y, si no responde, lo reintenta cada 30 s:
 
 ```bash
 cd ../Smart-Flies-MUAVPlanner && docker build -t muavgcs:planner .   # escucha en 8080, compose lo expone en 8004
@@ -85,7 +89,7 @@ Se combinan con `-f`. `compose.base.yaml` va siempre primero.
 | `compose.base.yaml` | `node` (`node:20`), `VideoServer` (mediamtx) | 4000, host | Siempre |
 | `compose.ros1.yaml` | `RosBridge` (Noetic) | 9090 (host) | UAVs con ROS 1 |
 | `compose.ros2.yaml` | `RosBridge` (Humble/Jazzy) | 9090 (host) | UAVs con ROS 2 |
-| `compose.planner.yaml` | `Planner` (Smart-Flies) | 8004 | `PLANNING_SERVER=true` |
+| `compose.planner.yaml` | `Planner` (Smart-Flies) | 8004 | `server/config/planning/planners.yaml` |
 | `compose.mcp.yaml` | `MCP` | 3001 (host) | `MCP_ENABLE=true` + LLM |
 | `compose.map.yaml` | `MapServer` (OSM), `glyphServer` | 8080, 8484 | Mapa offline |
 | `compose.mqtt.yaml` | `Mosquitto` | 1883 (host, solo localhost) | `MQTT_CONNECTION=true` |

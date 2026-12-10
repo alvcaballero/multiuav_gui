@@ -1,4 +1,6 @@
 import { planningModel } from '../models/planning.js';
+import { plannersRegistry } from '../models/planners/plannersRegistry.js';
+import { planRunner } from '../models/planners/planRunner.js';
 
 export class planningController {
   static async getTypes(req, res) {
@@ -30,25 +32,21 @@ export class planningController {
     }
   }
 
-  static getConfigParam(obj) {
-    return planningModel.getParam(obj);
-  }
   static async getConfigBases() {
     return await planningModel.getBases();
   }
   static async getBasesSettings() {
     return await planningModel.getBasesSettings();
   }
-  static getCaseTypes() {
-    return planningModel.getTypes();
+  static getMissionType(id) {
+    return planningModel.getMissionType(id);
   }
-  static async PlanningRequest(req) {
-    return await planningModel.PlanningRequest(req);
+  /** The planner a mission request goes to, among the ones that plan `missionType` (throws PlannerError). */
+  static selectPlanner(requestedId, missionType) {
+    return plannersRegistry.select(requestedId, missionType);
   }
-  static async fetchPlanning(req) {
-    return await planningModel.fetchPlanning(req);
-  }
-  static async localPlanning(req) {
-    return await planningModel.localPlanning(req);
+  /** Sends the request to `planner` and waits for its plan; `onResult(plan | null, opts)` is called once. */
+  static startPlanning(job) {
+    return planRunner.start(job);
   }
 }

@@ -6,7 +6,7 @@ import { planningController } from '../../controllers/planning.js';
 import { filesController } from '../../controllers/files.js';
 import { eventsController } from '../../controllers/events.js';
 import { commandsController } from '../../controllers/commands.js';
-import { readDataFile, sleep, withRetry } from '../../common/utils.js';
+import { sleep, withRetry } from '../../common/utils.js';
 import sequelize from '../../common/sequelize.js';
 import { Op } from 'sequelize';
 import { eventBus, EVENTS } from '../../common/eventBus.js';
@@ -27,7 +27,12 @@ import { taskScheduler } from './taskScheduler.js';
 import { CommandType } from '../../config/commandTypes.js';
 import { commandsModel } from '../commands/commands.js';
 import { deviceModelsModel } from '../deviceModels/deviceModels.js';
-import { requirementMismatch, requirementsOf } from '../planningRequirements.js';
+import { requirementsOf } from '../planningRequirements.js';
+import { deviceMismatch, leanMissionProfile } from '../planners/plannerSupport.js';
+import { categoryModel } from '../category.js';
+
+// Why requestMission refused a request the caller can fix, besides the PLANNER_ERROR codes of the planners registry.
+export const REQUEST_ERROR = Object.freeze({ UNKNOWN_MISSION_TYPE: 'UNKNOWN_MISSION_TYPE' });
 
 // Plans are stored as received, tagged with their format: consumers (client RuteConvert)
 // parse route[] as '3' and tasks[] as '4'.
@@ -43,7 +48,8 @@ const withFormatVersion = (missionData) => ({
  * @property {string} initTime
  * @property {string} FinishTime
  * @property {Array<number>} uav
- * @property {object} request - mission request (ExtApp or planning UI) that originated it
+ * @property {object} request - mission request (ExtApp or planning UI) that originated it, plus `planner`: the id
+ *   of the planner it went to
  * @property {object} mission - mission planning
  * @property {Array<object>} results
  */
@@ -271,17 +277,25 @@ export class missionModel {
     logger.info(`Mission ${missionId} finished status=${status} (failedTasks=${failed.length})`);
   }
 
-  static async decodeMissionRequest({ id, name, objetivo, locations, meteo }) {
+  /**
+   * The request the planner gets: the devices that can fly this mission type WITH this planner (both must agree:
+   * what the mission type needs of a device and what the planner needs of it) and, for each, what it is and which
+   * mission keys it can carry.
+   * @param {object} args
+   * @param {object} args.missionType the entry of config/planning/config.yaml (`planningController.getMissionType`)
+   * @param {{ id: string, manifest?: object }} args.planner the planner it goes to (`planningController.selectPlanner`)
+   */
+  static async decodeMissionRequest({ id, name, locations, meteo, missionType, planner }) {
     let missionRequest = {};
     missionRequest.id = id;
     missionRequest.name = name ? name : 'automatic';
     missionRequest.locations = locations;
-    missionRequest.case = planningController.getCaseTypes()[objetivo].case;
+    missionRequest.case = missionType.case;
     missionRequest.meteo = meteo;
 
     let devices = await devicesController.getAllDevices();
     // get settings of the requested objective
-    let param = planningController.getConfigParam(objetivo);
+    let param = missionType.data;
     const requirements = requirementsOf(param);
     let auxconfig = {};
     Object.keys(param['settings']).forEach((key1) => {
@@ -307,11 +321,11 @@ export class missionModel {
         logger.info(`device ${myDevice?.name ?? 'unknown'} is not online, skipped`);
         continue;
       }
-      // verify the device can fly this mission type (its vehicle type and capabilities)
+      // verify the device can fly this mission type with this planner (its vehicle type and capabilities)
       const vehicle = deviceModelsModel.planningProfileOf(myDevice);
-      const mismatch = requirementMismatch(requirements, vehicle);
+      const mismatch = deviceMismatch({ vehicle, missionRequirements: requirements, planner, missionType });
       if (mismatch) {
-        logger.info(`device ${myDevice.name} cannot fly this mission type: ${mismatch}, skipped`);
+        logger.info(`device ${myDevice.name} cannot fly this mission with planner ${planner.id}: ${mismatch}, skipped`);
         continue;
       }
       // filter devices are free
@@ -333,6 +347,12 @@ export class missionModel {
       // Not the obstacle sensors: Smart-Flies is a high-level planner, it does not avoid obstacles.
       const { obstacle_sensor: _obstacleSensor, ...vehicleForPlanner } = vehicle;
       config.vehicle = vehicleForPlanner;
+      // What its mission may carry (its interface ∩ its vehicle): a plan with any other key is refused by
+      // missionValidator, so the planner writes only these. Absent when the interface has no profile.
+      const missionProfile = leanMissionProfile(
+        categoryModel.missionProfile(myDevice.category, deviceModelsModel.missionRestrictionOf(myDevice))
+      );
+      if (missionProfile) config.missionProfile = missionProfile;
       // The external planner expects exactly [latitude, longitude, id] (see
       // server/test/api/json/missionRequest*.json) — build it explicitly
       // instead of Object.values(), whose order/length depends on the shape
@@ -364,7 +384,10 @@ export class missionModel {
   // It is NOT our primary key: we create the Mission first (its PK autoincrements),
   // then drive the planner and address ExtApp callbacks using the internal PK, while
   // externalId is persisted on the row so we can translate back to ExtApp later.
-  static async requestMission({ id: rawExternalId, name, objetivo, locations, meteo }) {
+  // `planner` (optional) is the id of the planner that must plan it (planners.yaml); without it, the default one.
+  // A refusal that the caller can fix (unknown mission type, planner unknown / down / not planning this type) comes
+  // back as `{ status: 'ERROR', error: { code, message } }`: the controller answers it with an HTTP error.
+  static async requestMission({ id: rawExternalId, name, objetivo, locations, meteo, planner: plannerId }) {
     logger.info('requestMission');
 
     // Normalize the external id to a number at the boundary. The column is INTEGER but
@@ -392,9 +415,33 @@ export class missionModel {
       }
     }
 
+    // Which planner plans it, decided first: with none available there is nothing to build a request for.
+    const refuse = async (code, errorMessage) => {
+      logger.warn(`requestMission: ${errorMessage}`);
+      await this.createMission({ externalId, name, status: MISSION_STATUS.CANCELLED, request: null, errorMessage });
+      return { response: null, status: 'ERROR', error: { code, message: errorMessage } };
+    };
+    const missionType = planningController.getMissionType(objetivo);
+    if (!missionType) return refuse(REQUEST_ERROR.UNKNOWN_MISSION_TYPE, `Tipo de misión desconocido: '${objetivo}'`);
+    let planner;
+    try {
+      planner = planningController.selectPlanner(plannerId, missionType);
+    } catch (err) {
+      return refuse(err.code, err.message);
+    }
+    // What is kept of the request says which planner planned it (the planner itself is not told: it is not its business).
+    const persisted = (request) => ({ ...request, planner: planner.id });
+
     // decodeMissionRequest tags missionRequest with the EXTERNAL id only for logging/planner body
     // parity; it's overwritten with the internal PK below before we drive planning.
-    let missionRequest = await this.decodeMissionRequest({ id: externalId, name, objetivo, locations, meteo });
+    let missionRequest = await this.decodeMissionRequest({
+      id: externalId,
+      name,
+      locations,
+      meteo,
+      missionType,
+      planner,
+    });
     if (missionRequest == null) {
       logger.warn('missionRequest is null');
       await this.createMission({
@@ -413,7 +460,7 @@ export class missionModel {
         externalId,
         name,
         status: MISSION_STATUS.CANCELLED,
-        request: missionRequest,
+        request: persisted(missionRequest),
         errorMessage: 'No hay dispositivos disponibles para ejecutar esta misión',
       });
       return { response: missionRequest, status: 'ERROR' };
@@ -421,18 +468,17 @@ export class missionModel {
 
     // Create the mission FIRST so we have the internal PK. The planner is polled by
     // this PK and initMission() addresses the row by it — externalId stays on the row.
-    const mission = await this.createMission({ externalId, name, request: missionRequest });
+    const mission = await this.createMission({ externalId, name, request: persisted(missionRequest) });
     const missionId = mission.id;
     missionRequest.id = missionId;
 
-    const isPlanning = false;
-    if (isPlanning) {
-      let fileMission = readDataFile(`../config/mission/mission_1.yaml`);
-      await this.initMission(missionId, { ...fileMission, id: missionId });
-      return { response: missionRequest, status: 'OK' };
-    }
-
-    planningController.PlanningRequest({ id: missionId, missionRequest });
+    // Detached: the plan arrives later (or never) and initMission owns what happens to the mission then.
+    planningController.startPlanning({
+      id: missionId,
+      planner,
+      missionRequest,
+      onResult: (plan, opts) => this.initMission(missionId, plan, opts),
+    });
 
     eventsController.addEvent({
       type: 'info',
@@ -451,16 +497,18 @@ export class missionModel {
    * so the persisted errorMessage reflects the real cause.
    * @param {number} missionId
    * @param {object|null} mission - planner result, or null when the wait timed out
-   * @param {{ timedOut?: boolean }} [opts]
+   * @param {{ timedOut?: boolean, errorMessage?: string }} [opts] why there is no plan, when the planner said
    */
-  static async initMission(missionId, mission, { timedOut = false } = {}) {
+  static async initMission(missionId, mission, { timedOut = false, errorMessage: reason = null } = {}) {
     logger.info('===== initMission =====');
     logger.debug(`initMission data: ${JSON.stringify(mission)}`);
     const hasPlan = (mission?.route?.length ?? 0) > 0 || (mission?.tasks?.length ?? 0) > 0;
     if (!hasPlan) {
-      const errorMessage = timedOut
-        ? 'El planificador no respondió en el tiempo esperado'
-        : 'El planificador no devolvió tareas válidas para esta misión';
+      const errorMessage =
+        reason ??
+        (timedOut
+          ? 'El planificador no respondió en el tiempo esperado'
+          : 'El planificador no devolvió tareas válidas para esta misión');
       await this.editMission({
         id: missionId,
         status: MISSION_STATUS.ERROR,
