@@ -10,14 +10,13 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 
 ## CRÍTICO — Seguridad de vuelo
 
-- [ ] **No armar sobre una misión que PX4 marcó inválida** (Server)
-  - Hoy el GCS arma, PX4 rechaza el modo (`TEMPORARILY_REJECTED`) y desarma solo
-  - El dato existe: `mission_result.valid` por MAVLink. Esperarlo después de la carga y no comandar si es inválida
-
-- [ ] **No dejar borrar un device que está volando** (Client)
-  - `client/src/components/devices/StatusCard.jsx:117-135`: el botón de borrar está pegado a los demás, sin texto
-    ni tooltip; `RemoveDialog` (`:394`) es una confirmación genérica que no mira `armState` / `flightPhase`
-  - Moverlo a un menú y bloquearlo (o doble confirmación) si el dron está armado o en vuelo; etiquetar las acciones
+- [ ] **Probar en SITL / navegador lo de "misión inválida" y "no borrar volando"** (Server + Client)
+  - La carga de una misión a PX4 espera el veredicto (`MISSION_CURRENT.mission_state`, `MavlinkServer._awaitMissionVerdict`)
+    y falla si es `NO_MISSION`: probado solo con un enlace falso (`test-mavlink.js`). Con PX4 SITL: cargar una misión
+    que PX4 rechaza al juzgarla (VTOL sin aterrizaje final, `MIS_TKO_LAND_REQ=2`) y ver que la carga falla con el
+    motivo; que una válida pase sin demora; y cuánto tarda en un PX4 real (hoy espera hasta 5 s si no contesta)
+  - `DELETE /devices/:id` da 409 con el device armado o en vuelo (probado con stubs, `test-device-delete-guard.js`) y
+    `StatusCard` lo deshabilita en el menú "More": sin probar en el navegador
 
 - [ ] **Probar KillMotors en SITL** (Server)
   - `COMPONENT_ARM_DISARM` 21196 (`server/models/commands/mavlinkCommand.js:68`) nunca se probó en vuelo, en
@@ -45,6 +44,20 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     `v1`, `px4_ros2`); sin el perfil fallaban MAVLink, `v1` y `px4_ros2` en un dron sin gimbal
   - Un dron MAVLink o `v1` con gimbal pasaría hoy a Smart-Flies si cumple el manifiesto (camera + gimbal): conviene
     una misión real sobre uno de ellos
+  - Para probarlo sin volar: `POST /api/missions/preview` (o "Plan (preview)" en la página de planning) corre el
+    camino completo y devuelve el plan con lo que dice el validador, sin crear misión ni mandar nada a un dron
+
+- [ ] **Página de planning: lo que quedó tras la revisión** (`client/src/pages/PlanningPage.jsx`, `components/planning/`)
+  - El modo de fin de misión no se elige: `decodeMissionRequest` fija `landing_mode = 2` (aterrizar). Si hace falta
+    otro (volver a casa, quedarse en vuelo), es un setting del tipo de misión en `config.yaml`, y `BaseSettings`
+    solo dibuja campos numéricos (un `select` necesita desplegable)
+  - La pestaña Planning tiene un bloque "Meteo" inerte (valores fijos `12`, no se envían; el server usa `meteo = []`):
+    conectarlo o quitarlo
+  - "Plan (preview)" deja la petición HTTP abierta hasta que el planner contesta (hasta su `timeoutS`, 120 s): con un
+    proxy o un planner lento conviene que sea asíncrono (id + consulta)
+  - El `SwipeConfirm` de "Plan and fly" dice "Slide to Command Mission" (texto de la carga manual): darle texto propio
+  - Enviar el plan visto en el preview sigue siendo el paso manual del editor (Load + Command); falta un botón "enviar
+    este plan" si se quiere sin pasar por el editor
 
 - [ ] **Planner interno (`builtin`): lo que le falta** (`models/planners/builtin/`)
   - El mapa no arma un sobrevuelo con todos los tipos de objetivo: el tipo 4 es `type: object` (un punto por
@@ -53,7 +66,8 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
   - Sin aviso de autonomía: ni `physics` ni `battery` del modelo traen una autonomía en minutos. Hoy no avisa si la
     ruta no entra en la batería (`settings.battery_level` ni se mira)
   - Sin 2-opt por dron: es la mejora barata si el vecino más cercano se queda corto
-  - Nunca se voló una misión real con él (solo `missionValidator` sobre 5 interfaces); falta una en SITL
+  - Nunca se voló una misión real con él (solo `missionValidator` sobre 5 interfaces); falta una en SITL, que
+    confirme también el último waypoint sobre la base (a la altura de trabajo, no a la de despegue: decidido así)
 
 - [ ] **Planners: callback del planner y cancelación** (`models/planners/`, `docs/decisions/planner-api.md` › Protocolo `v1`)
   - Hoy el GCS pregunta cada 10 s (`planRunner`) y cancelar una misión que se está planificando solo deja de
@@ -95,6 +109,52 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
   - `server/models/collision/collisionDetector.js` ignora `depends_on`: dos tareas secuenciales dan un falso
     conflicto entre UAVs
   - Colisión 2D/3D según el dominio; el desvío vertical (`detourGenerator`) solo para vehículos aéreos
+  - SIN VERIFICAR, posible falso negativo: `validateMissionCollission` (`collisionDetector.js:575,597`) itera
+    `mission.route`, pero `controllers/mission.js:202` acepta `tasks[]`. Si no hay conversión previa, una misión en
+    `tasks[]` pasa sin chequeo UAV-UAV. Probar con un test antes de tocar nada
+  - Solo corre cuando alguien llama al endpoint de validación (el planner LLM); una misión manual no se chequea al
+    lanzarla
+
+- [ ] **Gate de energía antes de ejecutar** (Server)
+  - Hoy `batteryLevel` solo viaja al planner externo como `settings.battery_level` (`server/models/mission/mission.js:346-349`);
+    `missionValidator.js` no valida energía: nadie comprueba que la misión alcance con la batería actual
+  - Falta un modelo de consumo por vehículo (device model) y un check en el validador: estimar energía por ruta
+    (distancia, velocidad, altura) contra `batteryLevel` más reserva de retorno a base
+  - **Decisión:** dos chequeos en `missionValidator.js`, ambos ERROR que bloquea el lanzamiento:
+    (1) umbral mínimo de batería para despegar, configurable por device model; (2) modelo de energía por ruta con los
+    datos físicos del device model + reserva de retorno a base. Los dos se pueden omitir tras una confirmación
+    explícita del usuario (flag en el request de lanzar, no un setting global; el LLM nunca lo manda solo)
+  - Orden: (1) primero, no depende de nada; (2) después de "Verificar los datos físicos de los device models"
+    (un dato falso estima mal sin avisar)
+
+- [ ] **Reservas espacio-tiempo entre UAVs (desconflicto 4D)** (Server)
+  - Hoy `findInterRouteCollisions` solo detecta cruces con tiempos estimados a velocidad nominal y `detourGenerator`
+    desvía en el espacio. No hay reservas de celdas/tramos por ventana de tiempo ni resolución por retardo o espera
+  - Depende de "Colisiones respetando el grafo de tareas": los tiempos tienen que contar `depends_on`
+
+- [ ] **Emitir `battery_low` y `connection_lost`** (Server)
+  - Existen en `EVENT_TYPE` (`server/schemas/zod/events.js:8-9`) pero ningún componente los produce. Las señales ya
+    están: `batteryLevel` en `positionReducers.js`, ONLINE/OFFLINE en `devices.js`, `failsafe` en telemetría
+    (`msgDecode.js:159,403`), `telemetryWatchdog` stale/missing
+  - Umbral de batería por device model (hoy hay dos hardcodeados distintos en el cliente, ver "Semáforo de estado")
+
+- [ ] **El scheduler no reacciona a un UAV caído ni a batería baja** (Server)
+  - `taskScheduler.js` y `missionExecutionSM.js` no miran OFFLINE ni heartbeat: el OFFLINE solo rechaza al INICIAR
+    la misión (`mission.js:306`). Una tarea de un dron que se cae queda activa hasta que venza algo
+  - Con los eventos de arriba, definir qué hace el scheduler: pausar tareas dependientes, marcar ERROR, avisar al planner
+  - **Decisión: contener y avisar, sin replanificar solo.** Al llegar `connection_lost` o `battery_low`: (1) la tarea
+    activa del dron pasa a ERROR con el motivo; (2) las tareas que dependen de ella (`depends_on`) quedan bloqueadas,
+    no SKIPPED, para poder reanudarlas; (3) se notifica al chat/LLM con el evento. Decidir la replanificación queda
+    en un humano o en el LLM (ver "Replanificación determinista"). No tocar las tareas de otros drones
+
+- [ ] **Replanificación determinista en el server** (Server)
+  - La reparación vive en el prompt de `planner.md` (CONFLICT RESOLUTION: loop validar→reparar, lote de 6, escalera
+    de rungs) y solo cubre colisiones ANTES de ejecutar. No hay replanificación en vuelo ante un evento
+  - Un reparador en código (reasignar tareas de un UAV caído, insertar retorno por batería) que el LLM solo invoque
+  - **Decisión:** el reparador vive en el server del GCS (`server/models/collision/`, junto a `detourGenerator`) y se
+    expone como tool al LLM por MCP (`mcp_server`). No va en el mcp_server: duplicaría la geometría de
+    `collisionDetector`. Al entrar, `planner.md` se achica (§CONFLICT RESOLUTION pasa a "llamá la tool"); sincronizar
+    `plannerFast.md`. Nunca reasigna ni dropea un target sin avisar (invariante R.4)
 
 - [ ] **`MissionTask` con hora de inicio real**
   - `initTime` es la creación (`server/schemas/database/missionTask.model.js:57`): los reportes (eventos,
@@ -209,6 +269,11 @@ eve tiene su propio plan activo: `docs/plans/eve.md`.
 - [ ] **Métricas de latencia y errores** (P3)
   - Solo se miden tokens (`ChatUsage`). Guardar `latencyMs` por request, duración y estado por tool
     (`chat.js:565-599`), errores por tipo
+
+- [ ] **Versión del prompt en el registro de corridas** (P3)
+  - Ni `Chat`, `ChatUsage` ni `Mission` guardan qué prompt (`planner.md`, `default.md`…) ni qué versión lo generó:
+    no hay forma de comparar corridas entre cambios de prompt. Guardar nombre del agente + hash del prompt (o commit)
+    por turno y copiarlo a la misión que produce
 
 - [ ] **Tool loop y subagentes fire-and-forget** (P3)
   - No sobreviven a un reinicio (las aprobaciones sí, por la DB). Evaluar una cola persistente (sin exigir Redis)
@@ -473,6 +538,9 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
 
 ## Pruebas en SITL / hardware
 
+- [ ] **Latencia y escalabilidad en SITL**: nada la mide hoy (`hostPingMonitor` es salud de enlace, no latencia de
+  comandos/planificación). Medir con N = 1, 2, 4, 8… UAVs: latencia comando→ack, telemetría→cliente, carga de misión y
+  tiempo de planificación; y consumo del server (CPU, eventos WS). Guardar las corridas en un formato comparable
 - [ ] **PX4 SITL — gimbal**: yaw absoluto (YAW_LOCK) con `MNT_DO_STAB=0`; signos del cuaternión y qué yaw reporta
   según los flags (`msgDecode.js:231-257`); gimbal manager v2 por MAVLink (nunca volado)
 - [ ] **PX4 SITL — pausa/resume** (`pause_resume.mjs px4`; en ArduCopter está verificado)
