@@ -57,7 +57,10 @@ function loadAgent(filename) {
     description: meta.description ?? '',
     capability: meta.capability ?? 'low',
     // Tool-loop cap for this agent; null = the default of chat.js (by capability).
-    maxIterations: Number.isInteger(Number(meta.maxIterations)) && Number(meta.maxIterations) > 0 ? Number(meta.maxIterations) : null,
+    maxIterations:
+      Number.isInteger(Number(meta.maxIterations)) && Number(meta.maxIterations) > 0
+        ? Number(meta.maxIterations)
+        : null,
     systemPrompt: body,
     allowedTools: meta.allowedTools ?? null,
     suggestions: meta.suggestions ?? [],
@@ -82,7 +85,7 @@ const userAgents = {
 
 export { agents, userAgents };
 
-export const DEFAULT_AGENT = 'agv';
+export const DEFAULT_AGENT = 'default';
 
 /**
  * What the client needs to show the agents a user can pick. The starter prompts live in each
