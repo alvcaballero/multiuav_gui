@@ -285,13 +285,10 @@ eve tiene su propio plan activo: `docs/plans/eve.md`.
 
 Decisiones y diseño del lado dron: `docs/decisions/mqtt.md`.
 
-- [ ] **Presencia LWT al estado del device**
-  - `MqttServer` guarda `muav/<device>/status` (`server/models/mqtt/MqttServer.js:128`), pero `getPresence` solo
-    lo usan los tests: un dron MQTT caído no se ve hasta que vence el timeout de posiciones
-
-- [ ] **`_getDevice` cachea el resultado, no la promesa**
-  - `MqttServer.js:202`: cada paquete que llega con la primera consulta en vuelo lanza otra. Copiar el patrón de
-    `MavlinkServer`
+- [ ] **Probar la presencia LWT con un broker y un dron MQTT reales**
+  - Un `offline` retenido marca el device OFFLINE al instante (`DeviceHealthMonitor.setPresence`) y solo una posición
+    posterior o un `online` lo levanta: probado con un cliente falso. Falta ver que mosquitto publique el last will al
+    matar el bridge del dron y que el chip del cliente cambie sin esperar el timeout
 
 - [ ] **Gimbal PX4 por MQTT: el NaN llega como null** (Server + dron)
   - `MqttServer.js:85` serializa con `JSON.stringify`: `param3/4 = NaN` (`vehicleCommand.js:188`) llega `null` y
@@ -310,8 +307,10 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
   - Serie sin implementar (`links.js:29` lo rechaza) hasta tener las radios. Con ella: `UPLOAD_STEP_MS = 1500`
     fijo (`MavlinkServer.js:61`) dará timeouts por SiK (~1-2 KB/s); SiK multipunto; `serialport` en el Dockerfile
 
-- [ ] **Documentar que un vehículo no puede estar dado de alta por ROS 2 y MAVLink a la vez**
-  - Sus comandos competirían. Agregarlo a `server/CLAUDE.md` › MAVLink Protocol
+- [ ] **Detectar en runtime un vehículo dado de alta por ROS 2 y por MAVLink a la vez**
+  - Documentado en `server/CLAUDE.md` › MAVLink Protocol; en el alta no se puede rechazar (un device ROS no guarda
+    `systemId`). En runtime sí: el `system_id` de `VehicleStatus` de un device `px4_ros2` contra el `systemId` de los
+    devices MAVLink online → warning una vez (`_warnOnce`)
 
 ---
 
