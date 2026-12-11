@@ -458,9 +458,6 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
 
 ## Tests
 
-- [ ] **`test-definition-resolver.js` falla**
-  - Subtest "nacelle … nacelle_heading_deg=240" (expected true): depende del archivo guardado del aerogenerador
-
 - [ ] **`test-mcp-client.js` no es un test**
   - Necesita un MCP vivo en `:3001` y hace `process.exit`. Inestable conocido aparte: `test-raw-tap.js:161`
     (`ageMs >= 20` tras `sleep(20)`, el timer dispara 1–2 ms antes)
