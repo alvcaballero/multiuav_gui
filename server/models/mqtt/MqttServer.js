@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import mqtt from 'mqtt';
 import { devicesController } from '../../controllers/devices.js';
+import { deviceHealthMonitor } from '../devices.js';
 import { positionsController } from '../../controllers/positions.js';
 import { categoryModel } from '../category.js';
 import { deviceModelsModel } from '../deviceModels/deviceModels.js';
@@ -15,6 +16,9 @@ import { SUBSCRIPTIONS, parseTopic, requestTopic } from './mqttTopics.js';
 // as a timeout. A call never stays pending past it.
 const DEFAULT_TIMEOUT_MS = 8000;
 const DEVICE_CACHE_TTL_MS = 30000;
+// A miss is cached briefly: a device created while its drone is already publishing must show up in
+// seconds, not after the 30 s of a hit.
+const DEVICE_MISS_TTL_MS = 3000;
 
 // PX4 fills invalid fields with NaN and some JSON serializers emit it as a bare token,
 // which JSON.parse rejects — dropping the whole message for one bad field. Retry with
@@ -44,13 +48,17 @@ export class MqttServer {
     this.devices = deps.devices ?? devicesController;
     this.positions = deps.positions ?? positionsController;
     this.categories = deps.categories ?? categoryModel;
+    this.health = deps.health ?? deviceHealthMonitor;
     this.pending = new Map(); // id -> { resolve, timer, device, type }
     this.presence = new Map(); // device name -> 'online' | 'offline'
-    this._devices = new Map(); // device name -> { device, at }
+    this._devices = new Map(); // device name -> { promise, at, miss }
 
     this.client = connect(url, { clientId: 'muav-gcs', clean: true, reconnectPeriod: 2000 });
     this.client.on('connect', () => this._onConnect());
-    this.client.on('message', (topic, payload) => this._onMessage(topic, payload));
+    // _onMessage is async: a failed device lookup must not become an unhandled rejection.
+    this.client.on('message', (topic, payload) =>
+      this._onMessage(topic, payload).catch((err) => logger.error(`MqttServer: handling ${topic}: ${err.message}`))
+    );
     this.client.on('error', (err) => logger.error(`MqttServer error: ${err.message}`));
     this.client.on('close', () => this._failAllPending('broker connection closed'));
     logger.info(`MqttServer connecting to ${url}`);
@@ -129,6 +137,7 @@ export class MqttServer {
       const state = payload.toString().trim();
       this.presence.set(parsed.device, state);
       logger.info(`MqttServer: ${parsed.device} is ${state}`);
+      await this._applyPresence(parsed.device, state);
       return;
     }
 
@@ -198,16 +207,36 @@ export class MqttServer {
     }
   }
 
-  // Telemetry arrives at tens of Hz per drone: cache the name -> device lookup.
-  async _getDevice(name) {
+  // Telemetry arrives at tens of Hz per drone: cache the name -> device lookup. The PROMISE is
+  // cached, not its result: otherwise every message that arrives while the first query is in
+  // flight starts another one (same as MavlinkServer). A miss is cached briefly, so an unknown
+  // device warns once per window instead of once per message; a failed query is not cached.
+  _getDevice(name) {
     const hit = this._devices.get(name);
-    if (hit && Date.now() - hit.at < DEVICE_CACHE_TTL_MS) return hit.device;
-    const device = await this.devices.getByName(name);
-    if (!device) {
-      logger.warn(`MqttServer: message from unknown device "${name}"`);
-      return null;
-    }
-    this._devices.set(name, { device, at: Date.now() });
-    return device;
+    if (hit && Date.now() - hit.at < (hit.miss ? DEVICE_MISS_TTL_MS : DEVICE_CACHE_TTL_MS)) return hit.promise;
+    const entry = { at: Date.now(), miss: false };
+    entry.promise = this.devices.getByName(name).then(
+      (device) => {
+        if (!device) {
+          entry.miss = true;
+          logger.warn(`MqttServer: message from unknown device "${name}"`);
+        }
+        return device ?? null;
+      },
+      (err) => {
+        this._devices.delete(name);
+        throw err;
+      }
+    );
+    this._devices.set(name, entry);
+    return entry.promise;
+  }
+
+  // The broker publishes the drone's last will when its bridge dies: the device is OFFLINE now, not
+  // DEVICE_TIMEOUT_MS after its last position. `online` only lifts that hold (see setPresence).
+  async _applyPresence(deviceName, state) {
+    if (state !== 'online' && state !== 'offline') return;
+    const device = await this._getDevice(deviceName);
+    if (device) await this.health.setPresence(device.id, state === 'online');
   }
 }

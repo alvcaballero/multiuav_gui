@@ -28,21 +28,32 @@ const CATEGORY = {
   services: { command_mission: { name: '/start', messageType: 'std_srvs/SetBool' } },
 };
 
-function setup({ timeoutMs = 50, category = CATEGORY } = {}) {
+function setup({ timeoutMs = 50, category = CATEGORY, getByName } = {}) {
   const client = new FakeClient();
   const updates = [];
+  const lookups = []; // device names asked to the registry
+  const presenceCalls = []; // what reached the device health monitor
   const server = new MqttServer('mqtt://test', {
     connect: () => client,
     timeoutMs,
     deps: {
-      devices: { getDevice: async () => DEVICE, getByName: async (n) => (n === 'uav1' ? DEVICE : null) },
+      devices: {
+        getDevice: async () => DEVICE,
+        getByName:
+          getByName ??
+          (async (n) => {
+            lookups.push(n);
+            return n === 'uav1' ? DEVICE : null;
+          }),
+      },
       positions: { updatePosition: (p) => updates.push(p) },
       categories: { getCategory: () => category },
+      health: { setPresence: async (id, online) => presenceCalls.push({ id, online }) },
     },
   });
   const droneSays = (topic, body) =>
     client.emit('message', topic, Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)));
-  return { client, server, updates, droneSays };
+  return { client, server, updates, droneSays, lookups, presenceCalls };
 }
 
 const call = (server) => server.sendCommand({ uav_id: 7, type: 'command_mission', attributes: { data: true } });
@@ -88,6 +99,81 @@ describe('MqttServer: connection', () => {
     await tick();
     assert.equal(server.getPresence('uav1'), 'online');
     assert.equal(server.getPresence('ghost'), 'unknown');
+  });
+
+  // The broker publishes the drone's last will when its bridge dies: the device must go OFFLINE then,
+  // not DEVICE_TIMEOUT_MS after its last position.
+  test('the last will reaches the device health monitor; `online` lifts the hold', async () => {
+    const { droneSays, presenceCalls } = setup();
+    droneSays('muav/uav1/status', 'offline');
+    await tick();
+    droneSays('muav/uav1/status', 'online');
+    await tick();
+    assert.deepEqual(presenceCalls, [
+      { id: 7, online: false },
+      { id: 7, online: true },
+    ]);
+  });
+
+  test('a status of a device the registry does not know, or a payload that is not a state, changes nothing', async () => {
+    const { droneSays, presenceCalls, server } = setup();
+    droneSays('muav/ghost/status', 'offline');
+    droneSays('muav/uav1/status', 'rebooting');
+    await tick();
+    assert.deepEqual(presenceCalls, []);
+    assert.equal(server.getPresence('uav1'), 'rebooting', 'the raw value is still remembered');
+  });
+});
+
+describe('MqttServer: device lookup cache', () => {
+  const position = { header: { seq: 3 }, latitude: 37.1, longitude: -5.9, altitude: 10 };
+
+  // Seen as a cost: every message that arrived while the first query was in flight started another.
+  test('messages that arrive while the first lookup is in flight share it', async () => {
+    let calls = 0;
+    let release;
+    const gate = new Promise((r) => (release = r));
+    const { droneSays, updates } = setup({
+      getByName: async () => {
+        calls++;
+        await gate;
+        return DEVICE;
+      },
+    });
+    for (let i = 0; i < 5; i++) droneSays('muav/uav1/pub/position', position);
+    await tick();
+    release();
+    await tick();
+    await tick();
+    assert.equal(calls, 1);
+    assert.equal(updates.length, 5, 'every message still gets through');
+  });
+
+  test('an unknown device is looked up once per window, not once per message', async () => {
+    const { droneSays, lookups } = setup();
+    for (let i = 0; i < 4; i++) droneSays('muav/ghost/pub/position', position);
+    await tick();
+    await tick();
+    assert.deepEqual(lookups, ['ghost']);
+  });
+
+  test('a failed lookup is not cached and does not crash: the next message asks again', async () => {
+    let calls = 0;
+    const { droneSays, updates } = setup({
+      getByName: async () => {
+        if (++calls === 1) throw new Error('db down');
+        return DEVICE;
+      },
+    });
+    droneSays('muav/uav1/pub/position', position);
+    await tick();
+    await tick();
+    assert.equal(updates.length, 0);
+    droneSays('muav/uav1/pub/position', position);
+    await tick();
+    await tick();
+    assert.equal(calls, 2);
+    assert.equal(updates.length, 1);
   });
 });
 

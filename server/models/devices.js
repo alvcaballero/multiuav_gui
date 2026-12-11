@@ -9,6 +9,7 @@ import sequelize, { Op } from '../common/sequelize.js';
 import { cameraModel } from './camera.js';
 import { positionsController } from '../controllers/positions.js';
 import { logger } from '../common/logger.js';
+import { eventBus, EVENTS } from '../common/eventBus.js';
 import { readDataFile } from '../common/utils.js';
 import { DEVICE_STATUS } from '../config/status.js';
 import { telemetryWatchdog } from './inspect/telemetryWatchdog.js';
@@ -43,8 +44,21 @@ const protocols = Object.freeze({
   MAVLINK: 'mavlink',
 });
 
+/**
+ * Whether the last position of a device may mark it ONLINE. A device whose transport said it is gone
+ * (MQTT's last will) stays OFFLINE until it sends something NEWER than that moment: its last position
+ * is still recent for DEVICE_TIMEOUT_MS, and without this the periodic update would flip it back.
+ * @param {{ deviceTime: string|number|Date }} update - the device's last position
+ * @param {number|undefined} offlineSince - ms when the transport reported it offline, if it did
+ */
+export function mayMarkOnline(update, offlineSince) {
+  if (offlineSince === undefined) return true;
+  return new Date(update.deviceTime).getTime() > offlineSince;
+}
+
 class DeviceHealthMonitor {
   constructor() {
+    this._offlineSince = new Map(); // deviceId -> ms: the transport said it is gone (setPresence)
     this._updateTimer = setInterval(() => this._updateDeviceTime(), DEVICE_UPDATE_INTERVAL_MS);
     this._checkTimer = setInterval(() => this._checkDeviceOnline(), DEVICE_CHECK_INTERVAL_MS);
     logger.info('DeviceHealthMonitor started');
@@ -65,7 +79,12 @@ class DeviceHealthMonitor {
     const limitDate = new Date(Date.now() - DEVICE_TIMEOUT_MS);
     try {
       const updates = await positionsController.getLastPositions();
-      const validUpdates = updates.filter((update) => new Date(update.deviceTime) > limitDate);
+      const validUpdates = updates.filter((update) => {
+        if (!(new Date(update.deviceTime) > limitDate)) return false;
+        if (!mayMarkOnline(update, this._offlineSince.get(update.deviceId))) return false;
+        this._offlineSince.delete(update.deviceId); // it spoke after the last will: it is back
+        return true;
+      });
 
       if (validUpdates.length > 0) {
         const transaction = await sequelize.transaction();
@@ -86,6 +105,28 @@ class DeviceHealthMonitor {
       }
     } catch (error) {
       logger.error('Error en updateDeviceTime:', error);
+    }
+  }
+
+  /**
+   * What a transport knows about a device that its position timeout does not: MQTT's retained
+   * `status` (the broker publishes the last will the moment the bridge's connection dies, instead of
+   * DEVICE_TIMEOUT_MS later). `online: false` marks it OFFLINE at once and re-broadcasts it;
+   * `online: true` only lifts the hold, ONLINE still comes with its next position.
+   * @param {number} deviceId
+   * @param {boolean} online
+   */
+  async setPresence(deviceId, online, now = Date.now()) {
+    if (online) {
+      this._offlineSince.delete(deviceId);
+      return;
+    }
+    this._offlineSince.set(deviceId, now);
+    try {
+      await sequelize.models.Device.update({ status: DEVICE_STATUS.OFFLINE }, { where: { id: deviceId, deletedAt: null } });
+      eventBus.emitSafe(EVENTS.DEVICE_UPDATED, await DevicesModel.getAll(deviceId));
+    } catch (error) {
+      logger.error(`Error al marcar el dispositivo ${deviceId} offline:`, error);
     }
   }
 
