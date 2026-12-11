@@ -9,7 +9,7 @@ import { manifestProblems, plannerMismatch } from './plannerSupport.js';
 import { deviceModelsModel } from '../deviceModels/deviceModels.js';
 import { VEHICLE_TYPE } from '../../config/status.js';
 
-// The planners the GCS can ask for a mission (config/planning/planners.yaml, docs/plans/planner-api.md).
+// The planners the GCS can ask for a mission (config/planning/planners.yaml, docs/decisions/planner-api.md).
 // Each one is checked at boot and enabled only if it answers; a planner that is down never stops the
 // server, it is looked at again every RETRY_MS.
 

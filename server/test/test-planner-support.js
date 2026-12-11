@@ -15,7 +15,7 @@ import { categoryModel } from '../models/category.js';
 import { VEHICLE_TYPE } from '../config/status.js';
 
 // What a planner can plan against what a mission type asks, and what a device's mission may carry
-// (docs/plans/planner-api.md › F2).
+// (docs/decisions/planner-api.md › Fases 2).
 
 const catalogs = {
   vehicleTypes: Object.values(VEHICLE_TYPE),

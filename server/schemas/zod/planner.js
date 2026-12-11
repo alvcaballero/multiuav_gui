@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 // Shape of config/planning/planners.yaml: the planners the GCS can ask for a mission
-// (docs/plans/planner-api.md). Strict like the interfaces and device models: a typo is an error, not a
+// (docs/decisions/planner-api.md). Strict like the interfaces and device models: a typo is an error, not a
 // planner that quietly never matches.
 
 const key = z.string().regex(/^[A-Za-z0-9_-]+$/);

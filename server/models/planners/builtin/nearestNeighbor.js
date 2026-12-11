@@ -1,4 +1,4 @@
-// The planner that lives inside the GCS (docs/plans/planner-api.md › 4): a greedy nearest-neighbour, no solver.
+// The planner that lives inside the GCS (docs/decisions/planner-api.md › Fases 4): a greedy nearest-neighbour, no solver.
 // Pure: `planNearestNeighbor(request) → { tasks, warnings }`, tested with data. The adapter around it
 // (adapters/builtin.js) gives it the same submit/poll face as an HTTP planner.
 //

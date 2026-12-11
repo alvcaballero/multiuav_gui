@@ -1,4 +1,4 @@
-# Planners the GCS can ask for a mission (docs/plans/planner-api.md). The server checks each one at boot
+# Planners the GCS can ask for a mission (docs/decisions/planner-api.md). The server checks each one at boot
 # and enables only those that answer; one that is down does not stop the server, it is retried every 30 s.
 #
 # To use another file (a local copy with other URLs): PLANNERS_FILE=/path/to/planners.yaml in server/.env

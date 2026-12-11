@@ -1,6 +1,6 @@
 import { requirementMismatch } from '../planningRequirements.js';
 
-// What a planner can plan, against what a mission type asks (docs/plans/planner-api.md). Pure: the registry
+// What a planner can plan, against what a mission type asks (docs/decisions/planner-api.md). Pure: the registry
 // selects with it, decodeMissionRequest filters devices with it, the boot checks the manifests with it.
 
 /** @typedef {{ id?: number, name?: string, case: number, type?: string }} MissionTypeInfo */

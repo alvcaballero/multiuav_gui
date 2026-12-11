@@ -22,7 +22,7 @@ import { deviceModelsModel } from '../models/deviceModels/deviceModels.js';
 import { categoryModel } from '../models/category.js';
 import { VEHICLE_TYPE } from '../config/status.js';
 
-// The planner inside the GCS (docs/plans/planner-api.md › F4): nearest neighbour, vegetation and overfly.
+// The planner inside the GCS (docs/decisions/planner-api.md › Fases 4): nearest neighbour, vegetation and overfly.
 
 // A line of targets going east, from the base. 0.001° of longitude at this latitude is ~89 m.
 const BASE = [37.0, -6.0, 'base'];

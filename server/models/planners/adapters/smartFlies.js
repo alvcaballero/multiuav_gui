@@ -5,7 +5,7 @@
 //   check()          → { ok, reason? }                      is it up
 //   submit(request)  → { warnings: string[] }               throws if the planner refuses the request
 //   poll(id)         → { status: 'running' | 'done' | 'failed', plan?, error? }   never throws
-// (docs/plans/planner-api.md)
+// (docs/decisions/planner-api.md)
 
 const CHECK_TIMEOUT_MS = 3000;
 

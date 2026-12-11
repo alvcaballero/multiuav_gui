@@ -10,7 +10,7 @@ import { eventsController } from '../controllers/events.js';
 import { MISSION_STATUS } from '../config/status.js';
 
 // The planner of a mission request: `GET /api/planners`, `planner` in `POST /api/missions/requests`, and the id of
-// the planner kept with the mission (docs/plans/planner-api.md › F3).
+// the planner kept with the mission (docs/decisions/planner-api.md › Fases 3).
 
 const manifest = (cases) => ({ cases });
 const planner = (id, extra = {}) => ({

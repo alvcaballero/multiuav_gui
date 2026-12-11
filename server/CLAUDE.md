@@ -374,7 +374,7 @@ systems: `GET /missions/routes` (MCP `resources.ts`) and `POST /missions/sendTas
 false inter-UAV conflicts); `MissionTask.initTime` is the creation time, not the start
 time, so per-task report windows (events, flown track) of two tasks on one device overlap.
 
-**Mission planners** (`models/planners/`; test `test/test-planners.js`; plan in progress: `docs/plans/planner-api.md`).
+**Mission planners** (`models/planners/`; test `test/test-planners.js`; decisions: `docs/decisions/planner-api.md`).
 The planners the GCS can ask for a mission are in `config/planning/planners.yaml` (zod `schemas/zod/planner.js`,
 strict; an invalid file enables NO planner and says why). `plannersRegistry` checks each one at boot
 (`adapter.check()`, 3 s) and enables the ones that answer; one that is down never stops the server and is looked at

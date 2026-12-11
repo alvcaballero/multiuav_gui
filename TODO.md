@@ -55,6 +55,16 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
   - Sin 2-opt por dron: es la mejora barata si el vecino más cercano se queda corto
   - Nunca se voló una misión real con él (solo `missionValidator` sobre 5 interfaces); falta una en SITL
 
+- [ ] **Planners: callback del planner y cancelación** (`models/planners/`, `docs/decisions/planner-api.md` › Protocolo `v1`)
+  - Hoy el GCS pregunta cada 10 s (`planRunner`) y cancelar una misión que se está planificando solo deja de
+    esperar: el planner sigue calculando. Falta que el planner avise cuando termina (callback) y un `DELETE` que
+    le diga que pare
+  - Hacerlo cuando aparezca un planner lento (minutos) o que deba avisar por su cuenta: con Smart-Flies y el
+    `builtin` el polling alcanza
+  - El protocolo `v1` (planner que se describe solo: `/v1/manifest`, `/v1/plans`) está diseñado y sin implementar;
+    entra con el primer planner que lo hable. Siguen sin decidir si un planner externo puede registrar tipos de
+    misión propios y si el `builtin` puede volver a otra base que la de salida
+
 - [ ] **MAVLink podría mover el gimbal por waypoint, como `psdk`**
   - `psdk` ofrece solo `mode_gimbal` FREE (lo que hace WaypointV2); `mavlink` podría hacer lo mismo con
     `DO_MOUNT_CONTROL`. Hoy el perfil `mavlink` no tiene `mode_gimbal` y Smart-Flies lo omite

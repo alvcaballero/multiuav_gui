@@ -10,7 +10,7 @@ import {
 import { createSmartFliesAdapter } from '../models/planners/adapters/smartFlies.js';
 import { createPlanRunner } from '../models/planners/planRunner.js';
 
-// The planners the GCS can ask for a mission (docs/plans/planner-api.md): the file that registers them, the
+// The planners the GCS can ask for a mission (docs/decisions/planner-api.md): the file that registers them, the
 // registry that enables the ones that answer, the Smart-Flies adapter and the runner that waits for a plan.
 
 const quiet = { debug() {}, info() {}, warn() {}, error() {} };
