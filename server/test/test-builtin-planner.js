@@ -49,8 +49,10 @@ const request = (overrides = {}) => ({
   devices: [drone('uav_1')],
   ...overrides,
 });
-const visited = (task) =>
-  task.wp.filter((w) => w.notes !== 'takeoff' && w.notes !== 'climb to the working height').map((w) => w.notes);
+const NOT_TARGETS = ['takeoff', 'climb to the working height', 'return to base'];
+const visited = (task) => task.wp.filter((w) => !NOT_TARGETS.includes(w.notes)).map((w) => w.notes);
+// The last target: the route ends over the base, after it.
+const lastTarget = (task) => task.wp.filter((w) => !NOT_TARGETS.includes(w.notes)).at(-1);
 
 describe('planNearestNeighbor', () => {
   test('one drone visits the targets nearest first, not in the order they came', () => {
@@ -102,6 +104,21 @@ describe('planNearestNeighbor', () => {
     assert.deepEqual(tasks[0].depends_on, []);
   });
 
+  test('the route ends over the base, at the working height, with no action: it comes down where it took off', () => {
+    for (const [mission, height] of [
+      [{ locations: [group('a', at(2)), group('b', at(5))] }, 30],
+      [{ case: 1, locations: [group('p', at(2))] }, 25],
+    ]) {
+      const { tasks } = planNearestNeighbor(request(mission));
+      const [takeoff] = tasks[0].wp;
+      const back = tasks[0].wp.at(-1);
+      assert.equal(back.notes, 'return to base');
+      assert.deepEqual(back.pos, [takeoff.pos[0], takeoff.pos[1], height]);
+      assert.equal(back.action, undefined, 'no photo or gimbal on the way back');
+      assert.notEqual(lastTarget(tasks[0]), back);
+    }
+  });
+
   test('vegetation flies at vertical_offset and shoots down at every point, with what the profile offers', () => {
     const profile = {
       params: { mode_landing: { type: 'select', default: 0, options: [0, 1, 2] } },
@@ -111,7 +128,7 @@ describe('planNearestNeighbor', () => {
     const { tasks } = planNearestNeighbor(
       request({ case: 1, locations: [group('p', at(2))], devices: [drone('a', { missionProfile: profile })] })
     );
-    const target = tasks[0].wp.at(-1);
+    const target = lastTarget(tasks[0]);
     assert.equal(target.pos[2], 25);
     assert.deepEqual(target.action, { gimbal: -90, photo: true });
     assert.equal(tasks[0].action, 'INSPECT');
@@ -137,7 +154,7 @@ describe('planNearestNeighbor', () => {
       { mode_yaw: 3, idle_vel: 10 },
       'no mode_landing / max_vel: the profile has no such key'
     );
-    assert.equal(task.wp.at(-1).speed, undefined, 'no wp speed: the profile has none');
+    assert.equal(lastTarget(task).speed, undefined, 'no wp speed: the profile has none');
     assert.ok(
       warnings.some((w) => /mode_yaw 0 is not offered, sent 3/.test(w)),
       warnings.join('|')
@@ -151,8 +168,8 @@ describe('planNearestNeighbor', () => {
   test('a device with no profile gets no params, no actions and no speed', () => {
     const { tasks } = planNearestNeighbor(request({ case: 1, locations: [group('p', at(2))] }));
     assert.deepEqual(tasks[0].params, {});
-    assert.equal(tasks[0].wp.at(-1).action, undefined);
-    assert.equal(tasks[0].wp.at(-1).speed, undefined);
+    assert.equal(lastTarget(tasks[0]).action, undefined);
+    assert.equal(lastTarget(tasks[0]).speed, undefined);
   });
 
   test('a device with no base is skipped with a warning, one with a base still plans', () => {

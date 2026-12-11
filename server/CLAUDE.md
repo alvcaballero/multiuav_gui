@@ -428,7 +428,8 @@ test `test/test-builtin-planner.js`). Inside the GCS, so it never needs a proces
 `BUILTIN_MANIFEST` in code (the file cannot declare it). It plans vegetation (`case 1`, `point`, camera) and overfly
 (`case 4`, the mission type id 4 of `config.yaml`) with `planNearestNeighbor(request) → { tasks, warnings }`, pure and
 greedy: the drone that has flown the least takes the nearest block; every group of `locations` is a block (the
-vertices of a line are not split). One task per drone (`takeoff` → climb → targets; the end is `mode_landing`),
+vertices of a line are not split). One task per drone (`takeoff` → climb → targets → a `return to base` waypoint over the base at the working height; what it does there is
+`mode_landing`, landing by default),
 geodetic relative heights, and only keys of the device's `missionProfile` (an option not offered → its default, a
 number → its range, each one a warning). It does not avoid collisions, optimise the order or the energy; it
 takes at most `MAX_TARGETS` (500). It plans inside `submit` and `poll` hands the plan over once; `planRunner` polls

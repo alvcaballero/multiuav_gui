@@ -28,6 +28,7 @@ const CASES = {
 
 const DEFAULT_HEIGHT_M = 30;
 const DEFAULT_TAKEOFF_M = 5;
+const RETURN_NOTE = 'return to base';
 const GIMBAL_DOWN_DEG = -90;
 const METERS_PER_DEGREE = 111195;
 
@@ -200,6 +201,10 @@ function taskOf({ drone, mode, request, warnings, number }) {
       });
     }
   }
+
+  // The route ends over the base: what the drone does there is `mode_landing` (landing, by default), so it comes
+  // down on its base instead of wherever the last target was.
+  wp.push({ type: 'waypoint', pos: [base.lat, base.lon, height], notes: RETURN_NOTE });
 
   return {
     task_id: `T${number}`,
