@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useThree } from '@react-three/fiber';
 import { useModelLoader } from '../models/ModelLoader.jsx';
+import { applyJoints } from '../models/applyJoints.js';
 import GeometryWireframe, { FALLBACK_GEOMETRY } from '../models/GeometryWireframe.jsx';
 import { useSelector } from 'react-redux';
 import { LatLon2XYZ } from '../core/convertion';
@@ -51,6 +52,9 @@ const Marker = ({ item, onPick, showBoundingBox }) => {
   if (clone) {
     clone.position.set(...item.pos);
     clone.rotation.set(0, headingToRotationY(heading), 0);
+    // The item's state as joint angles, resolved by the server from the type's
+    // definition (planning getDefault): the GLB takes the pose the planner uses.
+    applyJoints(clone, item.joints);
   }
 
   // Dispose the clone when it's replaced or the marker unmounts.
@@ -68,10 +72,10 @@ const Marker = ({ item, onPick, showBoundingBox }) => {
     };
   }, [clone]);
 
-  // Tell R3F to draw a frame whenever the model, position, or heading change.
+  // Tell R3F to draw a frame whenever the model, position, heading or joints change.
   useEffect(() => {
     if (clone) invalidate();
-  }, [clone, item.pos, heading, invalidate]);
+  }, [clone, item.pos, heading, item.joints, invalidate]);
 
   if (!clone) return null;
 

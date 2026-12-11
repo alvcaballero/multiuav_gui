@@ -5,6 +5,7 @@ import { OrbitControls, Bounds, Html } from '@react-three/drei';
 import useModelLoader from '../scene3d/models/ModelLoader.jsx';
 import DefinitionModelTree from '../scene3d/models/DefinitionModelTree.jsx';
 import GeometryWireframe from '../scene3d/models/GeometryWireframe.jsx';
+import { applyJoints, missingJointNodes } from '../scene3d/models/applyJoints.js';
 import ItemParametersFields from '../common/components/ItemParametersFields.jsx';
 
 const SceneReferences = () => (
@@ -40,11 +41,15 @@ const SceneReferences = () => (
   </group>
 );
 
-const GlbModel = ({ typeId }) => {
-  const { model } = useModelLoader(typeId);
-  const clone = useMemo(() => (model ? model.scene.clone() : null), [model]);
+// The GLB posed with the same resolved joints as the YAML wireframe, so both
+// move together with the preview parameters (see applyJoints.js for the
+// node-naming convention the GLB has to follow).
+const GlbModel = ({ gltf, links }) => {
+  const clone = useMemo(() => (gltf ? gltf.scene.clone() : null), [gltf]);
 
   if (!clone) return null;
+  // Idempotent and cheap (a handful of nodes): safe to run on every render.
+  applyJoints(clone, links);
   return <primitive object={clone} />;
 };
 
@@ -54,9 +59,9 @@ const GlbModel = ({ typeId }) => {
 //
 // Without a GLB (no `model3d` uploaded yet) there's nothing to share a frame
 // with — just show the YAML-derived model on its own, fit to itself.
-const CompareScene = ({ typeId, model, hasGlb, geometry, visibleLayers }) => (
+const CompareScene = ({ gltf, model, hasGlb, geometry, visibleLayers }) => (
   <Bounds fit clip observe margin={1.3}>
-    {hasGlb && visibleLayers.glb && <GlbModel typeId={typeId} />}
+    {hasGlb && visibleLayers.glb && <GlbModel gltf={gltf} links={model.links} />}
     {visibleLayers.yaml && <DefinitionModelTree model={model} />}
     {geometry && visibleLayers.geometry && (
       <GeometryWireframe geometry={geometry} color="#2563eb" />
@@ -86,6 +91,8 @@ const TypeYamlCompareViewer = ({ item, yamlContent }) => {
   const requestSequenceRef = useRef(0);
 
   const hasGlb = Boolean(item?.model3d);
+  const { model: gltf } = useModelLoader(hasGlb ? item.id : null);
+  const unarticulatedLinks = model && gltf ? missingJointNodes(gltf.scene, model.links) : [];
   const canCompare = Boolean(yamlContent);
   const numericParameterDefs = useMemo(
     () => (item.attributes?.parameterDefs || []).filter((def) => def.dataType === 'number'),
@@ -227,6 +234,12 @@ const TypeYamlCompareViewer = ({ item, yamlContent }) => {
               label="Geometría por defecto (azul)"
             />
           </Box>
+          {hasGlb && unarticulatedLinks.length > 0 && (
+            <Typography variant="body2" color="warning.main">
+              The GLB has no node named after these articulated links, so they do not follow the
+              parameters: {unarticulatedLinks.join(', ')}.
+            </Typography>
+          )}
           <Box
             sx={{
               height: 360,
@@ -242,7 +255,7 @@ const TypeYamlCompareViewer = ({ item, yamlContent }) => {
               <directionalLight position={[-5, 3, -5]} intensity={0.5} />
               <SceneReferences />
               <CompareScene
-                typeId={item.id}
+                gltf={gltf}
                 model={model}
                 hasGlb={hasGlb}
                 geometry={item.attributes?.geometry}
