@@ -5,5 +5,7 @@ firmware: [ custom ]
 interfaces: [ usv_ros2 ]
 capabilities:
   autonomous_mission: standard
+  # Simulated camera (/<id>/camera/image/compressed): enable it on the device.
+  camera_stream: optional
 label: 'BlueROV2 Heavy usv_aerosub (Gazebo)'
 icon: default

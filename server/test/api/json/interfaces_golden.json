@@ -26,6 +26,10 @@
       "heading": {
         "name": "/heading",
         "messageType": "std_msgs/Float64"
+      },
+      "camera": {
+        "name": "/camera/image/compressed",
+        "messageType": "sensor_msgs/CompressedImage"
       }
     },
     "services": {
@@ -52,6 +56,10 @@
       "heading": {
         "name": "/heading",
         "messageType": "std_msgs/Float64"
+      },
+      "camera": {
+        "name": "/camera/image/compressed",
+        "messageType": "sensor_msgs/CompressedImage"
       }
     },
     "services": {
