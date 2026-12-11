@@ -411,6 +411,17 @@ the type). The id is kept in `Mission.request.planner`, not sent to the planner.
 (`requestErrorStatus`: 400 `UNKNOWN_MISSION_TYPE` / `UNKNOWN`, 422 `UNSUPPORTED`, 503 `DISABLED` / `NO_PLANNER`);
 the mission is also stored `cancelled` with the reason. `requestErrorStatus` is a function because
 `controllers/mission.js` and `models/mission/mission.js` import each other. Test: `test/test-planners-api.js`.
+`GET /api/planners?missionType=<id>` adds `supports` and `unsupportedReason` to each one (the picker greys it out;
+the client never reimplements the manifest rules). Both `POST /missions/requests` and `/missions/preview` take an
+optional `assignments` (`[{ device: { id }, base: { id, latitude, longitude }, settings }]`): the pairs the operator has
+on screen, instead of the saved ones (`getBasesSettings`); the settings of an assignment win over the mission type's
+defaults, and only keys the type knows get through. **`POST /missions/preview`** (`missionModel.previewMission`) is the
+same road as a request (planner choice, candidate devices, `missionProfile`) but waits for the plan (up to the planner's
+`timeoutS`) and returns `{ planner, plan, problems }` (the validator's, `{ level, message }`; a plan it refuses still
+comes back so it can be seen): no Mission, no MissionPlan, nothing sent to a device. It plans under an id of its own
+(≥ 2e9, `PREVIEW_ID_BASE`) since the planner keys its results by it. Refusals: 400 `UNKNOWN_MISSION_TYPE`/`UNKNOWN`,
+422 `UNSUPPORTED`/`NO_BASES`/`NO_DEVICES`, 502 `PLANNING_FAILED`, 503 `DISABLED`/`NO_PLANNER`, 504 `PLANNING_TIMEOUT`.
+The browser never calls a planner: the GCS is the bridge.
 
 **The built-in planner** (`protocol: builtin`, `models/planners/builtin/nearestNeighbor.js` + `adapters/builtin.js`;
 test `test/test-builtin-planner.js`). Inside the GCS, so it never needs a process: no `url`, and its manifest is

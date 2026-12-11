@@ -22,7 +22,7 @@ import {
   TASK_FAILED_STATUS,
 } from '../../config/status.js';
 import { normalizeMission, missionForTask, TASK_GRAPH_VERSION } from './taskGraph.js';
-import { assertMissionValid, missionProblems } from './missionValidator.js';
+import { assertMissionValid, missionProblems, formatProblem } from './missionValidator.js';
 import { taskScheduler } from './taskScheduler.js';
 import { CommandType } from '../../config/commandTypes.js';
 import { commandsModel } from '../commands/commands.js';
@@ -32,7 +32,28 @@ import { deviceMismatch, leanMissionProfile } from '../planners/plannerSupport.j
 import { categoryModel } from '../category.js';
 
 // Why requestMission refused a request the caller can fix, besides the PLANNER_ERROR codes of the planners registry.
-export const REQUEST_ERROR = Object.freeze({ UNKNOWN_MISSION_TYPE: 'UNKNOWN_MISSION_TYPE' });
+export const REQUEST_ERROR = Object.freeze({
+  UNKNOWN_MISSION_TYPE: 'UNKNOWN_MISSION_TYPE',
+  // Only for previewMission, which answers with an error instead of storing a cancelled mission:
+  NO_BASES: 'NO_BASES', // no base assigned to a device
+  NO_DEVICES: 'NO_DEVICES', // none of them can fly this mission with this planner (offline, busy, unable)
+  PLANNING_FAILED: 'PLANNING_FAILED', // the planner refused the request, failed, or gave nothing usable
+  PLANNING_TIMEOUT: 'PLANNING_TIMEOUT', // the planner did not answer in its `timeoutS`
+});
+
+/** A request previewMission refuses; `code` is a REQUEST_ERROR or a PLANNER_ERROR (see controllers/mission.js). */
+export class MissionRequestError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = 'MissionRequestError';
+    this.code = code;
+  }
+}
+
+// A preview is planned under an id of its own, far from the primary keys of the missions: the planner keys its
+// results by it, and a preview has no row.
+const PREVIEW_ID_BASE = 2_000_000_000;
+let previewSeq = 0;
 
 // Plans are stored as received, tagged with their format: consumers (client RuteConvert)
 // parse route[] as '3' and tasks[] as '4'.
@@ -284,8 +305,10 @@ export class missionModel {
    * @param {object} args
    * @param {object} args.missionType the entry of config/planning/config.yaml (`planningController.getMissionType`)
    * @param {{ id: string, manifest?: object }} args.planner the planner it goes to (`planningController.selectPlanner`)
+   * @param {object[]} [args.assignments] the device ↔ base pairs to plan with, `{ devices: { id }, base: { id,
+   *   latitude, longitude }, settings }` (what `getBasesSettings` returns). Without them, the ones saved.
    */
-  static async decodeMissionRequest({ id, name, locations, meteo, missionType, planner }) {
+  static async decodeMissionRequest({ id, name, locations, meteo, missionType, planner, assignments }) {
     let missionRequest = {};
     missionRequest.id = id;
     missionRequest.name = name ? name : 'automatic';
@@ -303,7 +326,7 @@ export class missionModel {
     });
     logger.debug(`param devices: ${JSON.stringify(param['devices'])}`);
 
-    let baseSettings = await planningController.getBasesSettings();
+    let baseSettings = assignments ?? (await planningController.getBasesSettings());
     if (!baseSettings || baseSettings.length === 0) {
       logger.warn('no base assignments found');
       return null;
@@ -313,8 +336,11 @@ export class missionModel {
       logger.debug(`bases setting: ${JSON.stringify(setting)}`);
       let config = { settings: {} };
       let myDevice = Object.values(devices).find((device) => device.id == setting.devices.id);
+      // The settings of this assignment (the operator's) over the defaults of the mission type; only keys the
+      // mission type knows, so a stale key saved with the assignment never reaches the planner.
+      const own = setting.settings && typeof setting.settings === 'object' ? setting.settings : {};
       for (const value of Object.keys(auxconfig)) {
-        value !== 'base' ? (config.settings[value] = auxconfig[value]) : null;
+        value !== 'base' ? (config.settings[value] = own[value] ?? auxconfig[value]) : null;
       }
       // filter devices are online
       if (myDevice == null || myDevice.status === DEVICE_STATUS.OFFLINE) {
@@ -387,7 +413,16 @@ export class missionModel {
   // `planner` (optional) is the id of the planner that must plan it (planners.yaml); without it, the default one.
   // A refusal that the caller can fix (unknown mission type, planner unknown / down / not planning this type) comes
   // back as `{ status: 'ERROR', error: { code, message } }`: the controller answers it with an HTTP error.
-  static async requestMission({ id: rawExternalId, name, objetivo, locations, meteo, planner: plannerId }) {
+  // `assignments` (optional, see decodeMissionRequest): the device ↔ base pairs to plan with instead of the saved ones.
+  static async requestMission({
+    id: rawExternalId,
+    name,
+    objetivo,
+    locations,
+    meteo,
+    planner: plannerId,
+    assignments,
+  }) {
     logger.info('requestMission');
 
     // Normalize the external id to a number at the boundary. The column is INTEGER but
@@ -441,6 +476,7 @@ export class missionModel {
       meteo,
       missionType,
       planner,
+      assignments,
     });
     if (missionRequest == null) {
       logger.warn('missionRequest is null');
@@ -487,6 +523,73 @@ export class missionModel {
     });
 
     return { response: missionRequest, status: 'OK' };
+  }
+
+  /**
+   * Plans a mission request and gives the plan back, WITHOUT creating a mission or sending anything to a device:
+   * for the operator to look at it (and then send it by the manual flow). It takes the same road as
+   * `requestMission` (planner choice, candidate devices, `missionProfile`), so what is shown is what would be
+   * planned. It waits for the planner (up to its `timeoutS`) and answers with `{ planner, plan, problems }`:
+   * `problems` are what missionValidator says about the plan (`level` error | warning), the plan is returned
+   * either way so a refused one can still be seen.
+   * @throws {MissionRequestError|import('../planners/plannersRegistry.js').PlannerError}
+   */
+  static async previewMission({ name, objetivo, locations, planner: plannerId, assignments }) {
+    const missionType = planningController.getMissionType(objetivo);
+    if (!missionType) {
+      throw new MissionRequestError(REQUEST_ERROR.UNKNOWN_MISSION_TYPE, `Tipo de misión desconocido: '${objetivo}'`);
+    }
+    const planner = planningController.selectPlanner(plannerId, missionType);
+    previewSeq = (previewSeq + 1) % 1_000_000;
+    const previewId = PREVIEW_ID_BASE + previewSeq;
+
+    const missionRequest = await this.decodeMissionRequest({
+      id: previewId,
+      name,
+      locations,
+      meteo: [],
+      missionType,
+      planner,
+      assignments,
+    });
+    if (missionRequest == null) {
+      throw new MissionRequestError(REQUEST_ERROR.NO_BASES, 'No hay ningún dispositivo asignado a una base');
+    }
+    if (missionRequest.devices.length === 0) {
+      throw new MissionRequestError(
+        REQUEST_ERROR.NO_DEVICES,
+        `Ningún dispositivo asignado puede volar esta misión con el planificador ${planner.id} (offline, ocupado o sin lo que pide)`
+      );
+    }
+
+    const { plan, opts } = await new Promise((resolve) => {
+      planningController.startPlanning({
+        id: previewId,
+        planner,
+        missionRequest,
+        onResult: (result, resultOpts) => resolve({ plan: result, opts: resultOpts ?? {} }),
+      });
+    });
+    const hasPlan = (plan?.tasks?.length ?? 0) > 0 || (plan?.route?.length ?? 0) > 0;
+    if (!hasPlan) {
+      if (opts.timedOut) {
+        throw new MissionRequestError(
+          REQUEST_ERROR.PLANNING_TIMEOUT,
+          `El planificador ${planner.id} no respondió en ${planner.timeoutS} s`
+        );
+      }
+      throw new MissionRequestError(
+        REQUEST_ERROR.PLANNING_FAILED,
+        opts.errorMessage ?? `El planificador ${planner.id} no devolvió tareas válidas para esta misión`
+      );
+    }
+
+    const { problems } = await missionProblems(plan, (deviceName) => devicesController.getByName(deviceName));
+    return {
+      planner: planner.id,
+      plan: withFormatVersion(plan),
+      problems: problems.map((problem) => ({ level: problem.level, message: formatProblem(problem) })),
+    };
   }
 
   /**

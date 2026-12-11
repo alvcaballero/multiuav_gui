@@ -10,6 +10,8 @@ export const createMissionRouter = () => {
   // Deprecated alias: the MCP server (resources.ts) still reads here. Remove once it uses /tasks.
   missionRouter.get('/routes', missionController.getTasks);
   missionRouter.post('/requests', missionController.requestMission);
+  // The same request, planned and returned: no mission, nothing sent to a device.
+  missionRouter.post('/preview', missionController.previewMission);
   // Deprecated alias: the external ExtApp still posts here. Remove once it uses /requests.
   missionRouter.post('/sendTask', missionController.requestMission);
   missionRouter.post('/showXYZ', missionController.showMissionXYZ);

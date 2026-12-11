@@ -22,7 +22,17 @@ const requestErrorStatus = (code) =>
     [PLANNER_ERROR.UNSUPPORTED]: 422,
     [PLANNER_ERROR.DISABLED]: 503,
     [PLANNER_ERROR.NO_PLANNER]: 503,
+    [REQUEST_ERROR.NO_BASES]: 422,
+    [REQUEST_ERROR.NO_DEVICES]: 422,
+    [REQUEST_ERROR.PLANNING_FAILED]: 502,
+    [REQUEST_ERROR.PLANNING_TIMEOUT]: 504,
   })[code] ?? 500;
+
+// The `assignments` of a request body (`[{ device: { id }, base: { id, latitude, longitude }, settings }]`: the
+// device ↔ base pairs of the planning page, saved or not) in the shape decodeMissionRequest reads
+// (`getBasesSettings`: `devices`, not `device`). undefined = the saved ones.
+const assignmentsOf = (assignments) =>
+  assignments?.map(({ device, base, settings }) => ({ devices: device, base, settings }));
 
 /**
  * Build a single unambiguous reason string for the OVERALL verdict, combining
@@ -69,6 +79,41 @@ class missionController {
     const { id, missionId, deviceId, status } = req.query;
     res.json(await missionModel.getTasks({ id, missionId, deviceId, status }));
   };
+  // Plans a mission request and returns the plan, with no mission created and nothing sent to a device (the
+  // operator looks at it first). Body: the one of `requestMission` plus `assignments` (optional, `[{ device: { id },
+  // base: { id, latitude, longitude }, settings }]`: the pairs of the planning page, saved or not; without them, the
+  // saved ones). Waits for the planner. 200 { planner, plan, problems }; a refusal is `{ error, code }`.
+  static previewMission = async (req, res) => {
+    const { objetivo, name, planner, assignments } = req.body ?? {};
+    const locations = req.body?.locations ?? req.body?.loc;
+    if (planner != null && (typeof planner !== 'string' || planner === '')) {
+      return res
+        .status(400)
+        .json({ error: "'planner' must be the id of a planner (a string)", code: 'INVALID_PLANNER' });
+    }
+    if (!Array.isArray(locations)) {
+      return res.status(400).json({ error: "'locations' must be a list", code: 'INVALID_LOCATIONS' });
+    }
+    if (assignments != null && !Array.isArray(assignments)) {
+      return res.status(400).json({ error: "'assignments' must be a list", code: 'INVALID_ASSIGNMENTS' });
+    }
+    try {
+      const result = await missionModel.previewMission({
+        name,
+        objetivo,
+        locations,
+        planner,
+        assignments: assignmentsOf(assignments),
+      });
+      res.json(result);
+    } catch (error) {
+      if (error.code) {
+        return res.status(requestErrorStatus(error.code)).json({ error: error.message, code: error.code });
+      }
+      logger.error(`Error in previewMission: ${error.message}`);
+      res.status(500).json({ error: error.message || 'Failed to plan the mission.' });
+    }
+  };
   static requestMission = async (req, res) => {
     logger.info(`requestMission: ${JSON.stringify(req.body)}`);
     let id = req.body.id || req.body.mission_id;
@@ -80,6 +125,11 @@ class missionController {
       return res
         .status(400)
         .json({ error: "'planner' must be the id of a planner (a string)", code: 'INVALID_PLANNER' });
+    }
+    // Optional: the device ↔ base pairs to plan with (the page's, saved or not). Without them, the saved ones.
+    const assignments = req.body.assignments;
+    if (assignments != null && !Array.isArray(assignments)) {
+      return res.status(400).json({ error: "'assignments' must be a list", code: 'INVALID_ASSIGNMENTS' });
     }
     let locations = req.body.locations || req.body.loc;
     let meteo = []; // req.body.meteo;
@@ -98,7 +148,15 @@ class missionController {
       }
     }
     logger.debug(`requestMission id=${id}`);
-    const result = await missionModel.requestMission({ id, name, objetivo, locations, meteo, planner });
+    const result = await missionModel.requestMission({
+      id,
+      name,
+      objetivo,
+      locations,
+      meteo,
+      planner,
+      assignments: assignmentsOf(assignments),
+    });
     if (result?.error) {
       return res
         .status(requestErrorStatus(result.error.code))
