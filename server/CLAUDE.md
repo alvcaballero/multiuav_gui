@@ -192,7 +192,8 @@ Location: `server/schemas/database/`
 | Geofence          | Geofence polygons                                       |
 | Chat              | LLM chat session                                        |
 | ChatMessage       | Individual chat turn (user/assistant/tool)              |
-| ChatUsage         | Per-request/turn/chat LLM token usage                   |
+| ChatUsage         | Per-request/turn/chat LLM token usage, latency, prompt hash |
+| ChatToolRun       | One row per tool call the legacy chat dispatched (duration, status, error type) |
 | ElementType       | Inspection element type catalog (icon + 3D model)       |
 | ElementGroup      | Group of inspection items (e.g. one wind turbine)       |
 | ElementItem       | Individual inspection viewpoint within a group          |
@@ -999,11 +1000,24 @@ Not implemented yet: text streaming (deltas), activity after a page reload, free
 **MCP Reconnection System:**
 The MCP client implements automatic reconnection:
 
-- Detects disconnections from server restart or network issues
+- Detects disconnections from server restart or network issues (`isConnectionError`: codes and messages of a dropped link only — a tool answering "session not found" or the SDK's own `-32001` timeout is an answer, not a dead link)
 - Exponential backoff: 2s, 4s, 8s, 16s, 32s (configurable)
 - Max 5 reconnection attempts (configurable)
-- Retries failed tool executions after successful reconnection
+- **The boot connects with `connectWithRetry`**: an MCP server that is not up yet is retried in the background instead of leaving the chat without tools until a restart
+- **`executeTool` retries ONCE** after a reconnect (`attempt`): `connect()` resets the attempts counter on success, so the counter never stopped a server that accepts the connection and drops the call. A tool in `TOOL_APPROVAL_REQUIRED` goes with `retry: false`: the link may have died AFTER the server ran it and the approval covers one execution
+- `mcpClient.state` is `ready` | `degraded` (down, still trying) | `failed` (attempts spent). `MessageOrchestrator.status()` gives `{ llm, mcp }`; the 503 of `POST /chat` carries it. A turn that starts without the tool server (`_warnIfNoToolServer`) tells the operator (`emitAssistantNotice`, `status: 'warning'`, not persisted) and calls `recover()`, which gives a `failed` client a new round in the background
+- A handler whose `initialize()` fails is created again with backoff (5 s → 60 s) instead of leaving `llmHandler` null
 - Manual reconnect/reset via `mcpClient.reconnect()` and `mcpClient.resetReconnectAttempts()`
+
+**Deadlines and the chat's run record** (`chat.js`, `runRecord.js`, `chatHistoryManager.js`):
+
+- One request to the provider is bounded by `LLM_REQUEST_TIMEOUT_MS` (default 5 min; the OpenAI-compatible handler keeps its own, longer one) and a whole turn — every request and tool of its loop — by `CHAT_TURN_DEADLINE_MS` (default 10 min, `0` = none). The deadline is a cancellation with a reason: it aborts the same signal Stop uses, the existing cleanup closes the open tool calls and drops the session, and the lock is released by the usual path (`_registerTurn`). A turn parked on an approval has released already, so waiting for a person never trips it
+- `addMessage` throws when a **tool item** (`function_call`, `tool_call`, `function_call_output`) cannot be stored, so the turn fails; for plain text it only logs. Shown but not stored, a tool call leaves the history with a call nobody answered after a restart and providers reject that
+- `allowedTools` (`allowedTools.js`): `{mode: 'all'|'none'|'restricted', tools}` in code; what is STORED (agent frontmatter, `Chat.metadata`, a parked approval's `resumeContext`) stays `null` = nothing said, `[]` = none, a list. A bare `null` passed to `TurnContext.build` means "no override" (the agent's list); to force every tool pass `allTools()`. A name the MCP server does not offer is a warning
+- Each LLM request stores `latencyMs` and `promptHash` in `ChatUsage` (first 12 hex of the sha256 of the system prompt the chat SENT: the one stored in the conversation, which wins over a later edit of the `.md`); each tool call stores a `ChatToolRun` row (`status` ok | error | denied | cancelled, `durationMs`, `errorType` connection | timeout | tool | denied | cancelled). Both come back in `GET /chats/:id/usage` (`requests[].latencyMs`, `tools[]`)
+- When a subagent's result carries a `missionPlanId`, `injectSubAgentResponse` stamps the plan (`MissionPlan.provenance`: `{ chatId, turnId, agent, promptHash }`, the newest request of that chat); a Mission reaches it through `planId`
+- Every line of a turn's requests and tools goes through `chatLogger.child({ chatId, turnId })`: the console shows the ids short, the log file whole
+- Deleting a chat for good also deletes its `ChatToolApproval` and `ChatToolRun` (no FK; an orphan pending approval would be resumed into a chat that is gone). `ChatInputAudit` stays on purpose
 
 ## Important Patterns and Conventions
 
@@ -1241,6 +1255,7 @@ curl -X POST http://localhost:4000/api/markers/types/custom_1712345678/model \
 - `TOOL_APPROVAL_TTL_MS` / `TOOL_APPROVAL_SWEEP_INTERVAL_MS`: how long an approval stays answerable (default 5 min) and how often expired ones are swept (default 30s)
 - `MCP_ENABLE`: Enable/disable MCP server integration (default false)
 - `MCP_TOOL_TIMEOUT_MS`: how long one MCP tool call may run (default 330000). The SDK's own default is 60 s, which cut `wait_seconds` (max 300 s) with `-32001 Request timed out`; keep it above the longest tool
+- `LLM_REQUEST_TIMEOUT_MS`: one provider request (OpenAI, Anthropic, Gemini; default 300000) / `CHAT_TURN_DEADLINE_MS`: the whole turn, tool loop included (default 600000, `0` = no deadline)
 - `MCP_CONFIG`: JSON configuration for MCP transport (`{"transport":"stdio","url":"http://localhost:3000/mcp"}`)
 - `PLANNERS_FILE`: the planners the GCS can ask for a mission (default `config/planning/planners.yaml`, see Mission planners). `PLANNING_SERVER` / `PLANNING_HOST` are NOT read any more (a warning at boot if set). NOT `mip_planner`, which only `llm_mission_evaluator` uses
 - `PROCESS_THERMAL_IMG`: enable thermal image post-processing pipeline

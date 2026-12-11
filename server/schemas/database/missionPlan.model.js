@@ -21,6 +21,13 @@ const MissionPlanSchema = {
     type: DataTypes.STRING,
     defaultValue: 'manual',
   },
+  provenance: {
+    type: DataTypes.JSON,
+    allowNull: true,
+    comment:
+      'Who produced it when an LLM did: { chatId, turnId, agent, promptHash } (the ChatUsage row of that request). ' +
+      'A Mission reaches it through planId. Null for a plan nobody generated',
+  },
   createdAt: {
     allowNull: false,
     type: DataTypes.DATE,

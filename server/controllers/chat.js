@@ -44,8 +44,9 @@ export class chatController {
     }
 
     if (!MessageOrchestrator.isReady()) {
+      // 503, not 500: nothing broke in this request, the service is not up (yet): a client may retry.
       logger.error('LLM Provider not initialized.');
-      return res.status(500).json({ error: 'AI service not ready.' });
+      return res.status(503).json({ error: 'AI service not ready.', status: MessageOrchestrator.status() });
     }
 
     try {

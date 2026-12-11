@@ -1,6 +1,7 @@
 import { chatLogger } from '../../common/logger.js';
 import { resolveAgentForChat } from './agents/index.js';
 import { ChatHistoryManager } from './chatHistoryManager.js';
+import { describeAllowedTools } from './allowedTools.js';
 
 /**
  * Builds the system prompt sent to the provider as instructions.
@@ -48,7 +49,8 @@ export class TurnContext {
    *
    * @param {string} chatId
    * @param {object} options
-   * @param {Array<string>|null} [options.allowedTools] - Overrides the agent's tool list
+   * @param {{mode: string, tools?: string[]}|Array<string>|null} [options.allowedTools] - Overrides the
+   *   agent's tool list (see `allowedTools.js`)
    * @param {Function} options.getTools - (allowedTools) => Array, provider tool resolver
    * @param {object} options.llmHandler - Active LLM handler (for ensureSession)
    * @returns {Promise<TurnContext>}
@@ -57,8 +59,10 @@ export class TurnContext {
     const persistence = ChatHistoryManager.getSessionPersistence();
 
     const agent = await resolveAgentForChat(chatId);
+    // Nothing passed = the agent's own list. To override it with every tool, pass `allTools()`: a
+    // bare `null` means "nothing said" here, never "all".
     const allowedTools = optionsAllowedTools ?? agent.allowedTools;
-    chatLogger.debug(`Using agent '${agent.name}' with tools: ${allowedTools ? allowedTools.join(', ') : 'all'}`);
+    chatLogger.debug(`Using agent '${agent.name}' with tools: ${describeAllowedTools(allowedTools)}`);
 
     const tools = getTools(allowedTools);
     signal?.throwIfAborted();

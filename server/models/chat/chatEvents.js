@@ -26,6 +26,23 @@ export function emitAssistantError(chatId, content) {
 }
 
 /**
+ * Tells the operator something about this turn that is not a failure of it (e.g. it runs without
+ * tools). Same shape as an error but `status: 'warning'`; not persisted, so a reload does not show
+ * it again.
+ *
+ * @param {string} chatId
+ * @param {string} content
+ */
+export function emitAssistantNotice(chatId, content) {
+  eventBus.emitSafe(EVENTS.CHAT_ASSISTANT_MESSAGE, {
+    chatId,
+    from: 'assistant',
+    timestamp: new Date().toISOString(),
+    message: { role: 'assistant', content, type: 'text', status: 'warning' },
+  });
+}
+
+/**
  * Emits a chat item to clients for every sender the UI renders on the assistant
  * side of the conversation. `subagent` is included: those messages arrive in the
  * user turn protocol-wise, but they are produced by the system, not typed by the

@@ -31,7 +31,10 @@ function setup(t) {
       output: JSON.stringify(await execute(call.name, {})),
     }),
   };
-  Object.assign(legacyDeps, { llmHandler: handler, mcpClient: { executeTool: async () => ({ ok: true }) } });
+  Object.assign(legacyDeps, {
+    llmHandler: handler,
+    mcpClient: { executeTool: async () => ({ ok: true }), isReady: () => true },
+  });
   t.mock.method(TurnContext, 'build', async () => ({ agent: { name: 'test' }, tools: [] }));
   t.mock.method(ChatHistoryManager, 'loadHistory', async () => [...history]);
   t.mock.method(ChatHistoryManager, 'addMessage', async (chatId, from, message) => {

@@ -139,6 +139,19 @@ const _mcpToolTimeout = Number(process.env.MCP_TOOL_TIMEOUT_MS);
 export const MCPToolTimeoutMs =
   Number.isFinite(_mcpToolTimeout) && _mcpToolTimeout > 0 ? _mcpToolTimeout : MCP_TOOL_TIMEOUT_DEFAULT_MS;
 
+// A hung provider used to hold the chat's lock forever: OpenAI, Anthropic and Gemini ran on their SDK's
+// default (10 min and up). `LLM_REQUEST_TIMEOUT_MS` bounds ONE request (5 min: a reasoning model at
+// high effort takes minutes without streaming), `CHAT_TURN_DEADLINE_MS` the whole turn (every request
+// + tool of its loop; 0 = no deadline). The OpenAI-compatible handler keeps its own, longer timeout:
+// a local model may take minutes to read a prompt.
+const positiveMs = (name, fallback, { allowZero = false } = {}) => {
+  const value = Number(process.env[name]);
+  if (!Number.isFinite(value) || value < 0 || (value === 0 && !allowZero)) return fallback;
+  return value;
+};
+export const LLMRequestTimeoutMs = positiveMs('LLM_REQUEST_TIMEOUT_MS', 300_000);
+export const ChatTurnDeadlineMs = positiveMs('CHAT_TURN_DEADLINE_MS', 600_000, { allowZero: true });
+
 // Tools the chat agent may not execute without an explicit human approval.
 // Default-deny would be safer but breaks every read-only tool, so this is an
 // explicit list of the tools that move a real aircraft.

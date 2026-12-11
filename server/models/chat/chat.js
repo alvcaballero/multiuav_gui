@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { MCPclient } from './mcpClient.js';
+import { MCPclient, MCP_STATE } from './mcpClient.js';
+import { selectTools, normalizeAllowedTools } from './allowedTools.js';
+import { promptHashOf, classifyToolError, toolResultError } from './runRecord.js';
 import { LLMFactory } from './handlers/llmFactory.js';
 import { chatLogger } from '../../common/logger.js';
-import { EveDefaultAgent, LLM, MCPenable, TOOL_APPROVAL_ENFORCE } from '../../config/config.js';
+import { ChatTurnDeadlineMs, EveDefaultAgent, LLM, MCPenable, TOOL_APPROVAL_ENFORCE } from '../../config/config.js';
 import {
   requiresApproval,
   assertApprovedInputMatches,
@@ -13,6 +15,7 @@ import { TurnContext } from './turnContext.js';
 import { ChatHistoryManager } from './chatHistoryManager.js';
 import {
   emitAssistantError,
+  emitAssistantNotice,
   emitAssistantMessage,
   emitChatBusy,
   emitToolApprovalRequested,
@@ -78,6 +81,10 @@ export const legacyDeps = {
   },
 };
 
+// Every line of one turn carries its chat and turn ids (the console shows them short, the log file whole),
+// so the requests and tool calls of a single answer can be pulled out of an interleaved log.
+const turnLogger = (chatId, turnId) => (turnId ? chatLogger.child({ chatId, turnId }) : chatLogger.child({ chatId }));
+
 const maxIterations = 25; // Prevenir loops infinitos
 const maxIterations_planner = 18; // Prevenir loops infinitos
 
@@ -98,28 +105,37 @@ const cancelledToolResult = (call) => ({
   output: JSON.stringify({ code: 'chat_cancelled', error: 'Processing stopped by the operator.' }),
 });
 
+// A handler whose `initialize()` fails (provider down at boot, bad network) is created again with
+// this backoff instead of leaving the chat dead until a restart.
+const LLM_RETRY_DELAYS_MS = [5_000, 15_000, 30_000, 60_000];
+
 export class MessageOrchestrator {
-  static initializeLLMProvider(provider, apiKey, options = {}) {
+  static initializeLLMProvider(provider, apiKey, options = {}, attempt = 0) {
     if (LLM && !llmHandler) {
       const { model = '', ...handlerOptions } = options;
-      llmHandler = LLMFactory.createHandler(provider, apiKey, model || undefined, handlerOptions);
-      llmHandler
+      const handler = LLMFactory.createHandler(provider, apiKey, model || undefined, handlerOptions);
+      llmHandler = handler;
+      handler
         .initialize()
         .then(() => {
           chatLogger.info('LLM Handler initialized successfully.');
         })
         .catch((error) => {
           chatLogger.error('Error initializing LLM Handler:', error);
-          llmHandler = null;
+          if (llmHandler === handler) llmHandler = null;
+          const delay = LLM_RETRY_DELAYS_MS[Math.min(attempt, LLM_RETRY_DELAYS_MS.length - 1)];
+          chatLogger.warn(`LLM Handler will be created again in ${delay / 1000}s (attempt ${attempt + 1})`);
+          setTimeout(() => this.initializeLLMProvider(provider, apiKey, options, attempt + 1), delay).unref();
         });
       chatLogger.info('LLM Provider initialized:', { provider });
     }
     if (MCPenable && !mcpClient) {
       mcpClient = new MCPclient();
       mcpClient
-        .connect()
-        .then(() => {
-          chatLogger.info('MCP Client connected successfully.');
+        .connectWithRetry()
+        .then((connected) => {
+          if (connected) chatLogger.info('MCP Client connected successfully.');
+          else chatLogger.error('MCP Client could not connect; the chat runs without tools until it recovers');
         })
         .catch((error) => {
           chatLogger.error('Error connecting MCP Client:', error);
@@ -136,6 +152,17 @@ export class MessageOrchestrator {
 
   static isReady() {
     return llmHandler !== null && llmHandler !== undefined && llmHandler.initialized === true;
+  }
+
+  /**
+   * What is up, for the 503 and the header: the LLM (`ready` | `starting` | `failed`) and the tool
+   * server (`disabled` | `ready` | `degraded` | `failed`). A chat with the LLM up and the tools down
+   * still answers (without tools, and says so); one without the LLM cannot.
+   */
+  static status() {
+    const llm = !LLM ? 'disabled' : this.isReady() ? 'ready' : llmHandler ? 'starting' : 'failed';
+    const mcp = !MCPenable ? 'disabled' : mcpClient ? mcpClient.state : MCP_STATE.DEGRADED;
+    return { llm, mcp };
   }
 
   /**
@@ -201,7 +228,7 @@ export class MessageOrchestrator {
     }
   }
 
-  static _registerTurn(chatId, unlock) {
+  static _registerTurn(chatId, unlock, deadlineMs = ChatTurnDeadlineMs) {
     const controller = new AbortController();
     let finish;
     const done = new Promise((resolve) => {
@@ -209,9 +236,25 @@ export class MessageOrchestrator {
     });
     const turn = { controller, done };
     activeTurns.set(chatId, turn);
+
+    // A provider or a tool that never answers would hold the chat's lock for ever. The deadline is a
+    // cancellation with a reason: the same signal that Stop uses reaches every request and tool, and the
+    // existing cleanup closes the open tool calls and drops the session. A turn parked on an approval
+    // has already released (and cleared this), so waiting for a person never trips it.
+    let timer = null;
+    if (deadlineMs > 0) {
+      timer = setTimeout(() => {
+        chatLogger.error(`[${chatId}] Turn exceeded its deadline (${deadlineMs / 1000}s): aborting it`);
+        emitAssistantError(chatId, `The turn took longer than ${Math.round(deadlineMs / 60000) || 1} min and was stopped.`);
+        controller.abort(new Error('turn deadline exceeded'));
+      }, deadlineMs);
+      timer.unref();
+    }
+
     return {
       signal: controller.signal,
       release: () => {
+        clearTimeout(timer);
         if (activeTurns.get(chatId) === turn) activeTurns.delete(chatId);
         unlock();
         finish();
@@ -349,6 +392,7 @@ export class MessageOrchestrator {
       });
 
       signal?.throwIfAborted();
+      this._warnIfNoToolServer(chatId, ctx);
       const result = await this._runTurn(chatId, turnInput, ctx, {
         turnId,
         phase: 'initial',
@@ -376,6 +420,22 @@ export class MessageOrchestrator {
 
       throw error;
     }
+  }
+
+  /**
+   * A turn that should have tools but the tool server is down would answer as if it had none, and
+   * the operator would think the model is simply being unhelpful. Says so, and starts bringing the
+   * server back in the background for the next turn.
+   */
+  static _warnIfNoToolServer(chatId, ctx) {
+    if (!MCPenable || !mcpClient || mcpClient.isReady()) return;
+    if (normalizeAllowedTools(ctx.allowedTools).mode === 'none') return;
+    chatLogger.warn(`[${chatId}] Turn runs without tools: MCP server is ${mcpClient.state}`);
+    emitAssistantNotice(
+      chatId,
+      'The tool server (MCP) is not connected: this answer cannot read the fleet or send commands. Reconnecting in the background.'
+    );
+    mcpClient.recover();
   }
 
   /**
@@ -420,12 +480,14 @@ export class MessageOrchestrator {
       providerInput.items = [...providerInput.items, forceFinishItem()];
     }
 
+    const startedAt = performance.now();
     const result = await llmHandler.processMessage(providerInput, ctx.tools, history, {
       sessionId: ctx.sessionId,
       instructions: ctx.systemInstructions,
       agent: ctx.agent,
       signal,
     });
+    const latencyMs = performance.now() - startedAt;
     signal?.throwIfAborted();
 
     const { output, responseId } = await this._persistTurnResult(chatId, result, ctx, {
@@ -433,6 +495,7 @@ export class MessageOrchestrator {
       phase,
       iteration,
       signal,
+      latencyMs,
     });
 
     const hasToolCalls = output.some((res) => res.type === 'function_call' || res.type === 'tool_call');
@@ -524,7 +587,7 @@ export class MessageOrchestrator {
       signal?.throwIfAborted();
       if (parked) return;
 
-      const results = await this.executeToolCalls(output, chatId, { signal });
+      const results = await this.executeToolCalls(output, chatId, { signal, turnId });
 
       await this._runTurn(
         chatId,
@@ -678,9 +741,13 @@ export class MessageOrchestrator {
    *
    * @returns {Promise<{output: Array, responseId: string}>}
    */
-  static async _persistTurnResult(chatId, result, ctx, { turnId, phase, iteration, signal }) {
+  static async _persistTurnResult(chatId, result, ctx, { turnId, phase, iteration, signal, latencyMs = null }) {
     const { output, responseId, model, sessionCleared, usage } = result;
-    chatLogger.info(`✓ Parsed ${output.length} output parts from LLM response`);
+    const log = turnLogger(chatId, turnId);
+    log.info(
+      `✓ Parsed ${output.length} output parts from LLM response` +
+        (latencyMs == null ? '' : ` (${Math.round(latencyMs)} ms, ${phase} #${iteration})`)
+    );
 
     await ChatHistoryManager.recordUsage({
       chatId,
@@ -692,6 +759,8 @@ export class MessageOrchestrator {
       agent: ctx.agent.name,
       phase,
       iteration,
+      promptHash: promptHashOf(ctx.systemInstructions),
+      latencyMs,
     });
 
     // Let the handler recover from session errors (e.g., recreate expired conversation)
@@ -723,8 +792,10 @@ export class MessageOrchestrator {
    * @param {string} chatId
    * @param {object} [options]
    * @param {Map<string, object>} [options.approvals] - Frozen approvals by call_id
+   * @param {string} [options.turnId] - ties the log lines and the `ChatToolRun` rows to their turn
    */
-  static async executeToolCalls(toolCalls, chatId, { approvals = null, signal } = {}) {
+  static async executeToolCalls(toolCalls, chatId, { approvals = null, signal, turnId = null } = {}) {
+    const log = turnLogger(chatId, turnId);
     const results = [];
     const contextParams = getContextParams(chatId);
     const hasContext = Object.keys(contextParams).length > 0;
@@ -748,16 +819,46 @@ export class MessageOrchestrator {
         let denial = null;
 
         const result = await llmHandler.handleToolCall(call, async (name, args) => {
-          signal?.throwIfAborted();
-          // Fixed context params win over whatever the LLM passes, so it can't
-          // override a subagent's injected context even if it hallucinates the same key.
-          const input = approval ? args : hasContext ? { ...args, ...contextParams } : args;
+          // How it ended and how long it took: one `ChatToolRun` row per call, whatever the outcome
+          // (a refused or cancelled call is a row too: the count of refusals is a number worth having).
+          const startedAt = performance.now();
+          const run = { status: 'ok', errorType: null, errorMessage: null };
+          try {
+            signal?.throwIfAborted();
+            // Fixed context params win over whatever the LLM passes, so it can't
+            // override a subagent's injected context even if it hallucinates the same key.
+            const input = approval ? args : hasContext ? { ...args, ...contextParams } : args;
 
-          denial = await this._denyUnapprovedToolCall({ callId: toolCall.call_id, name, input, approval });
-          if (denial) throw new Error(denial.message);
+            denial = await this._denyUnapprovedToolCall({ callId: toolCall.call_id, name, input, approval });
+            if (denial) throw new Error(denial.message);
 
-          signal?.throwIfAborted();
-          return await mcpClient.executeTool(name, input, { signal });
+            signal?.throwIfAborted();
+            // A tool that moves an aircraft is not retried after a reconnect: the link may have died
+            // AFTER the server ran it, and the approval covers one execution.
+            const output = await mcpClient.executeTool(name, input, { signal, retry: !requiresApproval(name) });
+            const toolError = toolResultError(output);
+            if (toolError) Object.assign(run, { status: 'error', errorType: 'tool', errorMessage: toolError });
+            return output;
+          } catch (error) {
+            const refused = denial || error instanceof ToolApprovalRequiredError;
+            const errorType = refused ? 'denied' : classifyToolError(error, signal);
+            const status = refused ? 'denied' : errorType === 'cancelled' ? 'cancelled' : 'error';
+            Object.assign(run, { status, errorType, errorMessage: error.message });
+            throw error;
+          } finally {
+            const durationMs = performance.now() - startedAt;
+            const line = `tool ${name} ${run.status} in ${Math.round(durationMs)} ms`;
+            if (run.status === 'ok') log.info(line);
+            else log.warn(`${line}${run.errorType ? ` (${run.errorType})` : ''}`);
+            await ChatHistoryManager.recordToolRun({
+              chatId,
+              turnId,
+              callId: toolCall.call_id,
+              toolName: name,
+              durationMs,
+              ...run,
+            });
+          }
         });
 
         // A refused call never ran. The result item goes to the provider verbatim (and is
@@ -977,7 +1078,7 @@ export class MessageOrchestrator {
       });
 
       const approvals = new Map(current.map((row) => [row.callId, row]));
-      const results = await this.executeToolCalls(resumeContext.toolCalls, chatId, { approvals, signal });
+      const results = await this.executeToolCalls(resumeContext.toolCalls, chatId, { approvals, signal, turnId });
 
       chatLogger.info(`[ToolApproval] Resuming turn ${turnId} on chat ${chatId}`);
 
@@ -1006,7 +1107,8 @@ export class MessageOrchestrator {
   /**
    * Obtiene las herramientas en el formato correcto para el proveedor actual
    * Filtra las herramientas basándose en allowedTools si se especifica
-   * @param {Array<string>|null} allowedTools - Lista de herramientas permitidas (null = todas)
+   * @param {{mode: string, tools?: string[]}|Array<string>|null} allowedTools - ver `allowedTools.js`
+   *   (el formato guardado: nada = todas, [] = ninguna, lista = esas)
    * @returns {Array} Lista de herramientas (filtradas si corresponde)
    */
   static getToolsForProvider(allowedTools = null) {
@@ -1015,28 +1117,19 @@ export class MessageOrchestrator {
       return [];
     }
 
-    const tools = mcpClient.getTools();
+    const available = mcpClient.getTools();
 
-    if (!tools || tools.length === 0) {
+    if (!available || available.length === 0) {
       chatLogger.debug('No MCP tools available');
       return [];
     }
 
-    // Si allowedTools es null o undefined, devolver todas las herramientas
-    if (allowedTools === null || allowedTools === undefined) {
-      return tools;
+    const { tools, unknown } = selectTools(available, allowedTools);
+    if (unknown.length > 0) {
+      chatLogger.warn(`allowedTools names a tool the MCP server does not offer: ${unknown.join(', ')}`);
     }
-
-    // Si allowedTools es un array vacío, no devolver herramientas (forzar respuesta de texto)
-    if (Array.isArray(allowedTools) && allowedTools.length === 0) {
-      chatLogger.debug('No tools allowed (empty allowedTools array)');
-      return [];
-    }
-
-    // Filtrar herramientas basándose en allowedTools
-    const filteredTools = tools.filter((tool) => allowedTools.includes(tool.name));
-    chatLogger.debug(`Filtered tools: ${filteredTools.map((t) => t.name).join(', ')} (from ${tools.length} total)`);
-    return filteredTools;
+    chatLogger.debug(`Tools for the turn: ${tools.map((t) => t.name).join(', ')} (from ${available.length} total)`);
+    return tools;
   }
 
   /**

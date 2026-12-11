@@ -230,50 +230,24 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 
 eve tiene su propio plan activo: `docs/plans/eve.md`.
 
-- [ ] **MCP caído deja el chat sin tools y sin aviso** (P1)
-  - `MessageOrchestrator.initializeLLMProvider` (`server/models/chat/chat.js:86-95`) solo loguea si
-    `mcpClient.connect()` falla; `getToolsForProvider` (`:818`) devuelve `[]`, así que `executeTool` (el único que
-    reconecta) nunca se llama. Un LLM que falla deja `llmHandler=null` (`:80-83`) y nadie reintenta
-  - Retry con backoff, estado `ready|degraded|failed` en `isReady()`, avisar cuando un turno corre sin tools,
-    503 en `controllers/chat.js:46-49`
+- [ ] **Probar el chat contra un MCP y un proveedor reales que fallan** (P1)
+  - Con fakes: el MCP que no está al arrancar se reintenta con backoff, un turno sin tools avisa, `executeTool`
+    reintenta una vez, el deadline del turno (`CHAT_TURN_DEADLINE_MS`, 10 min) libera el lock. Sin probar: apagar el
+    `mcp_server` en caliente, el `timeout` de los SDK (`LLM_REQUEST_TIMEOUT_MS`, 5 min: `timeout` en OpenAI y
+    Anthropic, `httpOptions.timeout` en Gemini) contra la API real, y que un planner de 18 iteraciones entre en los
+    10 min
 
-- [ ] **`mcpClient.executeTool`: reintento recursivo sin cota** (P1)
-  - `server/models/chat/mcpClient.js:277` se llama a sí mismo tras reconectar y `connect()` resetea
-    `reconnectAttempts` (`:83`): el límite de 5 nunca corta. `includes('session')` (`:264`) toma por error de
-    conexión cualquier mensaje que diga "session"
-  - Parámetro `attempt` (un reintento tras reconectar) y match estricto de errores de conexión
-
-- [ ] **Sin deadline por turno: un LLM colgado bloquea el chat** (P1)
-  - El lock del chat dura toda la recursión (`chat.js:307`, `:319`). Solo `openaiCompatibleHandler.js:95` tiene
-    timeout (8 min); OpenAI, Anthropic y Gemini usan el default del SDK. Los subagentes no tienen deadline
+- [ ] **Subagentes sin deadline ni TTL** (P1)
+  - El deadline del turno (`_registerTurn`) corta cada turno de un subagente, pero el subagente vive en el registro
+    en memoria (`subAgentRegistry`) sin vencer: uno colgado queda `running` para siempre
     (`subAgentManager.js:95`, `:145`)
-  - `timeout` en cada cliente SDK, deadline por turno (AbortSignal) que libere el lock, TTL de subagentes
 
-- [ ] **`addMessage` traga fallos de persistencia** (P2)
-  - `server/models/chat/chatHistoryManager.js:144-148` loguea y devuelve el ítem, que se emite como guardado; tras
-    un reinicio desaparece y puede dejar `function_call` huérfanos. Para `function_call*`, fallar el turno
-
-- [ ] **`allowedTools`: tres estados y sin validación** (P2)
-  - `chat.js:830-844` distingue `null`/`undefined`/`[]`; `turnContext.js:60` (`??`) hace que un `null` explícito
-    caiga al perfil del agente; un nombre mal escrito filtra en silencio. Tipo explícito
-    `{mode: 'all'|'none'|'restricted', tools}` y aviso si un nombre no existe
-
-- [ ] **Borrar un chat deja `ChatToolApproval` huérfanos** (P2)
-  - `chatHistoryManager.js:243-247` borra ChatMessage, ChatUsage y Chat, no las aprobaciones (sin FK). Decidir si
-    se borran; `ChatInputAudit` sobrevive a propósito
-
-- [ ] **Correlación de logs por turno** (P2)
-  - `turnId` (`chat.js:214`) solo llega a usage. Pasar `{chatId, turnId}` a `executeToolCalls` / `executeTool`
-    (o un child logger por turno)
-
-- [ ] **Métricas de latencia y errores** (P3)
-  - Solo se miden tokens (`ChatUsage`). Guardar `latencyMs` por request, duración y estado por tool
-    (`chat.js:565-599`), errores por tipo
-
-- [ ] **Versión del prompt en el registro de corridas** (P3)
-  - Ni `Chat`, `ChatUsage` ni `Mission` guardan qué prompt (`planner.md`, `default.md`…) ni qué versión lo generó:
-    no hay forma de comparar corridas entre cambios de prompt. Guardar nombre del agente + hash del prompt (o commit)
-    por turno y copiarlo a la misión que produce
+- [ ] **Registro de corridas: lo que falta** (P3)
+  - Guardado: `latencyMs` y `promptHash` por request (`ChatUsage`), duración, estado y tipo de error por tool
+    (`ChatToolRun`, en `GET /chats/:id/usage`), agente + prompt de la corrida que guardó un plan
+    (`MissionPlan.provenance`, vía el `inject` del subagente)
+  - Falta: sellar un plan que NO pasa por `inject` (`POST /missions/plans` directo); guardar los
+    errores del proveedor LLM por tipo (hoy solo los de tools); mostrarlo en el cliente
 
 - [ ] **Tool loop y subagentes fire-and-forget** (P3)
   - No sobreviven a un reinicio (las aprobaciones sí, por la DB). Evaluar una cola persistente (sin exigir Redis)

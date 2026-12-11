@@ -129,6 +129,10 @@ const migrations = [
   // catec and fuvex were one stack with two names (external_telemetry); catec's threat detection is a
   // capability of its device model now. Idempotent: no row matches the second time.
   `UPDATE Devices SET category = 'external_telemetry' WHERE category IN ('catec', 'fuvex')`,
+  // chat run record: latency per LLM request, which prompt ran it, and which LLM run made a plan.
+  `ALTER TABLE ChatUsage ADD COLUMN latencyMs INTEGER DEFAULT NULL`,
+  `ALTER TABLE ChatUsage ADD COLUMN promptHash TEXT DEFAULT NULL`,
+  `ALTER TABLE MissionPlan ADD COLUMN provenance JSON DEFAULT NULL`,
 ];
 
 for (const sql of migrations) {

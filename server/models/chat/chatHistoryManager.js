@@ -3,6 +3,11 @@ import { Op } from 'sequelize';
 import { chatLogger } from '../../common/logger.js';
 import { projectMessage } from './messageProjection.js';
 
+const TOOL_ITEM_TYPES = new Set(['function_call', 'tool_call', 'function_call_output']);
+
+/** A tool call or its result: the items a provider needs to find in pairs when it replays the history. */
+export const isToolItem = (message) => TOOL_ITEM_TYPES.has(message?.type);
+
 export class ChatHistoryManager {
   /** The delegated brief exists only in Eve. One reader per chat and a stable marker make replay safe. */
   static async saveEveChildBrief(chatId, content) {
@@ -27,7 +32,7 @@ export class ChatHistoryManager {
    * Records the token usage of ONE LLM request.
    *
    * Never throws: token accounting must not be able to break a conversation.
-   * Failures are logged and swallowed, same policy as addMessage.
+   * Failures are logged and swallowed (addMessage does the same for text, not for tool items).
    *
    * @param {object} entry
    * @param {string} entry.chatId
@@ -39,6 +44,8 @@ export class ChatHistoryManager {
    * @param {string} [entry.agent]
    * @param {string} [entry.phase] - 'initial' | 'tool_loop'
    * @param {number} [entry.iteration]
+   * @param {string} [entry.promptHash] - which system prompt ran it (see `promptHashOf`)
+   * @param {number} [entry.latencyMs] - wall time of the provider request
    */
   static async recordUsage({
     chatId,
@@ -50,8 +57,11 @@ export class ChatHistoryManager {
     agent = null,
     phase = null,
     iteration = 0,
+    promptHash = null,
+    latencyMs = null,
   }) {
-    if (!usage) return null;
+    // A provider that reports no usage still has a latency worth keeping.
+    if (!usage && latencyMs == null) return null;
     try {
       const row = await sequelize.models.ChatUsage.create({
         chatId,
@@ -62,21 +72,95 @@ export class ChatHistoryManager {
         agent,
         phase,
         iteration,
-        inputTokens: usage.input,
-        cachedTokens: usage.cached,
-        outputTokens: usage.output,
-        reasoningTokens: usage.reasoning,
-        totalTokens: usage.total,
-        raw: usage.raw ?? null,
+        promptHash,
+        latencyMs: latencyMs == null ? null : Math.round(latencyMs),
+        inputTokens: usage?.input,
+        cachedTokens: usage?.cached,
+        outputTokens: usage?.output,
+        reasoningTokens: usage?.reasoning,
+        totalTokens: usage?.total,
+        raw: usage?.raw ?? null,
         timestamp: new Date(),
       });
       chatLogger.debug(
         `[usage] chat=${chatId} turn=${turnId} it=${iteration} ${phase} | ` +
-          `in=${usage.input} (cached=${usage.cached}) out=${usage.output} (reasoning=${usage.reasoning}) total=${usage.total}`
+          `in=${usage?.input} (cached=${usage?.cached}) out=${usage?.output} (reasoning=${usage?.reasoning}) ` +
+          `total=${usage?.total} latency=${latencyMs ?? '-'}ms`
       );
       return row;
     } catch (error) {
       chatLogger.error('Error recording token usage:', error);
+      return null;
+    }
+  }
+
+  /**
+   * Records how ONE tool call ended. Never throws, like `recordUsage`: measuring must not break a turn.
+   * @param {object} entry - `ChatToolRun` columns
+   */
+  static async recordToolRun({
+    chatId,
+    turnId = null,
+    callId = null,
+    toolName,
+    status,
+    durationMs = null,
+    errorType = null,
+    errorMessage = null,
+  }) {
+    try {
+      return await sequelize.models.ChatToolRun.create({
+        chatId,
+        turnId,
+        callId,
+        toolName,
+        status,
+        durationMs: durationMs == null ? null : Math.round(durationMs),
+        errorType,
+        errorMessage: errorMessage ? String(errorMessage).slice(0, 2000) : null,
+        timestamp: new Date(),
+      });
+    } catch (error) {
+      chatLogger.error('Error recording tool run:', error);
+      return null;
+    }
+  }
+
+  /**
+   * Marks a plan with the LLM run that made it (`MissionPlan.provenance`), so runs can be compared
+   * across prompt changes: a Mission reaches it through `planId`. Never throws.
+   * @param {number} planId
+   * @param {string} chatId - the chat whose tool call saved the plan
+   * @returns {Promise<?object>} what was stamped, null when there is nothing to say
+   */
+  static async stampPlanProvenance(planId, chatId) {
+    try {
+      const info = await this.getLatestRunInfo(chatId);
+      if (!info || !Number.isInteger(Number(planId))) return null;
+      const [updated] = await sequelize.models.MissionPlan.update({ provenance: info }, { where: { id: Number(planId) } });
+      return updated ? info : null;
+    } catch (error) {
+      chatLogger.error('Error stamping plan provenance:', error);
+      return null;
+    }
+  }
+
+  /**
+   * What the LLM run that is producing a plan used: the newest request of a chat. Called when the plan
+   * is saved, so it is the request whose tool call made it.
+   * @returns {Promise<?{chatId: string, turnId: string, agent: ?string, promptHash: ?string}>}
+   */
+  static async getLatestRunInfo(chatId) {
+    try {
+      const row = await sequelize.models.ChatUsage.findOne({
+        where: { chatId },
+        order: [['id', 'DESC']],
+        raw: true,
+      });
+      if (!row) return null;
+      return { chatId, turnId: row.turnId, agent: row.agent, promptHash: row.promptHash };
+    } catch (error) {
+      chatLogger.error('Error reading the latest run info:', error);
       return null;
     }
   }
@@ -89,12 +173,19 @@ export class ChatHistoryManager {
    *  - turns: one entry per user message (a turn spans up to 25 requests).
    *  - totals: the whole chat.
    * @param {string} chatId
-   * @returns {Promise<{totals: object, turns: Array, requests: Array}>}
+   *  - tools: ONE ENTRY PER TOOL CALL (duration, status, kind of error), to tell a slow tool from a
+   *    slow provider. `latencyMs` of the requests is the provider's wall time only.
+   * @returns {Promise<{totals: object, turns: Array, requests: Array, tools: Array}>}
    */
   static async getUsageForChat(chatId) {
-    const empty = { input: 0, cached: 0, output: 0, reasoning: 0, total: 0, requests: 0 };
+    const empty = { input: 0, cached: 0, output: 0, reasoning: 0, total: 0, requests: 0, latencyMs: 0 };
     try {
       const rows = await sequelize.models.ChatUsage.findAll({
+        where: { chatId },
+        order: [['timestamp', 'ASC']],
+        raw: true,
+      });
+      const toolRows = await sequelize.models.ChatToolRun.findAll({
         where: { chatId },
         order: [['timestamp', 'ASC']],
         raw: true,
@@ -112,10 +203,18 @@ export class ChatHistoryManager {
           acc.reasoning += r.reasoningTokens || 0;
           acc.total += r.totalTokens || 0;
           acc.requests += 1;
+          acc.latencyMs += r.latencyMs || 0;
         };
         add(totals);
         if (!byTurn.has(r.turnId)) {
-          byTurn.set(r.turnId, { turnId: r.turnId, model: r.model, agent: r.agent, startedAt: r.timestamp, ...empty });
+          byTurn.set(r.turnId, {
+            turnId: r.turnId,
+            model: r.model,
+            agent: r.agent,
+            promptHash: r.promptHash,
+            startedAt: r.timestamp,
+            ...empty,
+          });
         }
         add(byTurn.get(r.turnId));
 
@@ -126,20 +225,33 @@ export class ChatHistoryManager {
           provider: r.provider,
           model: r.model,
           agent: r.agent,
+          promptHash: r.promptHash,
           responseId: r.responseId,
           input: r.inputTokens || 0,
           cached: r.cachedTokens || 0,
           output: r.outputTokens || 0,
           reasoning: r.reasoningTokens || 0,
           total: r.totalTokens || 0,
+          latencyMs: r.latencyMs,
           timestamp: r.timestamp,
         });
       }
 
-      return { totals, turns: [...byTurn.values()], requests };
+      const tools = toolRows.map((t) => ({
+        turnId: t.turnId,
+        callId: t.callId,
+        name: t.toolName,
+        status: t.status,
+        durationMs: t.durationMs,
+        errorType: t.errorType,
+        errorMessage: t.errorMessage,
+        timestamp: t.timestamp,
+      }));
+
+      return { totals, turns: [...byTurn.values()], requests, tools };
     } catch (error) {
       chatLogger.error('Error reading token usage:', error);
-      return { totals: { ...empty }, turns: [], requests: [] };
+      return { totals: { ...empty }, turns: [], requests: [], tools: [] };
     }
   }
 
@@ -164,6 +276,10 @@ export class ChatHistoryManager {
       await this.saveMessage(chatId, chatItem);
     } catch (error) {
       chatLogger.error('Error persisting message:', error);
+      // A tool call or its result that is shown but not stored leaves the history with a call that
+      // has no answer (or an answer with no call) after a restart, and providers reject that. For
+      // those the turn fails; plain text is only lost from the transcript, the turn can go on.
+      if (isToolItem(message)) throw error;
     }
 
     return chatItem;
@@ -265,6 +381,11 @@ export class ChatHistoryManager {
     if (hardDelete) {
       await sequelize.models.ChatMessage.destroy({ where: { chatId } });
       await sequelize.models.ChatUsage.destroy({ where: { chatId } });
+      await sequelize.models.ChatToolRun.destroy({ where: { chatId } });
+      // No FK from the approvals: left behind they would keep a pending row the sweeper resumes into
+      // a chat that no longer exists. `ChatInputAudit` stays on purpose: it is the record of who
+      // decided what, and it outlives the conversation.
+      await sequelize.models.ChatToolApproval.destroy({ where: { chatId } });
       await sequelize.models.Chat.destroy({ where: { id: chatId } });
     } else {
       await this.updateChat(chatId, { status: 'deleted' });

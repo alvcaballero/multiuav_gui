@@ -8,6 +8,30 @@ import { logger, chatLogger } from '../../common/logger.js';
 
 import { MCPconfig, MCPToolTimeoutMs } from '../../config/config.js';
 
+/** What the chat can say about its tool server: `ready` has tools, `degraded` is trying to come back, `failed` gave up. */
+export const MCP_STATE = Object.freeze({ READY: 'ready', DEGRADED: 'degraded', FAILED: 'failed' });
+
+const CONNECTION_CODES = new Set(['ECONNREFUSED', 'ECONNRESET', 'EPIPE']);
+const CONNECTION_MESSAGES = [
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'EPIPE',
+  'Connection closed',
+  'socket hang up',
+  'No valid session ID',
+];
+
+/**
+ * Did the CALL fail because the link to the tool server is gone? Deliberately narrow: a tool that
+ * answers "session not found" about a chat session, or the SDK's own request timeout (-32001), is
+ * an answer, not a dead link, and a retry would run the tool twice.
+ */
+export function isConnectionError(error) {
+  if (CONNECTION_CODES.has(error?.code) || CONNECTION_CODES.has(error?.cause?.code)) return true;
+  const message = String(error?.message ?? '');
+  return CONNECTION_MESSAGES.some((fragment) => message.includes(fragment));
+}
+
 class MCPclient {
   constructor() {
     this.transport = null;
@@ -227,7 +251,7 @@ class MCPclient {
    * @param {Object} args - Arguments for the tool
    * @returns {Promise<any>} Execution result
    */
-  async executeTool(toolName, args = {}, { signal } = {}) {
+  async executeTool(toolName, args = {}, { signal, attempt = 0, retry = true } = {}) {
     signal?.throwIfAborted();
     if (!this.client || !this.isConnected) {
       chatLogger.warn('⚠️  MCP client not connected, attempting to reconnect...');
@@ -260,28 +284,17 @@ class MCPclient {
       signal?.throwIfAborted();
       chatLogger.error(`Error executing tool ${toolName}:`, error);
 
-      // Detect connection errors and attempt to reconnect
-      const isConnectionError =
-        error.message?.includes('ECONNREFUSED') ||
-        error.message?.includes('ECONNRESET') ||
-        error.message?.includes('EPIPE') ||
-        error.message?.includes('Connection closed') ||
-        error.message?.includes('socket hang up') ||
-        error.message?.includes('No valid session ID') ||
-        error.message?.includes('session') ||
-        error.code === 'ECONNREFUSED' ||
-        error.code === 'ECONNRESET' ||
-        error.code === 'EPIPE';
-
-      if (isConnectionError) {
+      if (isConnectionError(error)) {
         chatLogger.warn('⚠️  MCP server disconnection detected, attempting to reconnect...');
         this.isConnected = false;
 
+        // ONE retry per call. `connect()` resets the reconnect counter on success, so the counter
+        // alone never stops a server that accepts the connection and drops the call. `retry: false`
+        // is for tools that move an aircraft: the connection may have died AFTER the server ran it.
         const reconnected = await this.reconnect();
-        if (reconnected) {
-          // Retry tool execution after reconnection
+        if (reconnected && retry && attempt < 1) {
           chatLogger.info('🔄 Retrying tool execution after reconnection...');
-          return await this.executeTool(toolName, args, { signal });
+          return await this.executeTool(toolName, args, { signal, attempt: attempt + 1, retry });
         }
       }
 
@@ -295,6 +308,36 @@ class MCPclient {
    */
   isReady() {
     return this.isConnected && this.tools.length > 0;
+  }
+
+  /** `ready` | `degraded` (down, still retrying) | `failed` (retries spent, until `recover()`). */
+  get state() {
+    if (this.isReady()) return MCP_STATE.READY;
+    if (this.isReconnecting || this.reconnectAttempts < this.maxReconnectAttempts) return MCP_STATE.DEGRADED;
+    return MCP_STATE.FAILED;
+  }
+
+  /**
+   * First connection at boot: a server that is not up yet is retried with the usual backoff instead
+   * of being logged once and forgotten (the chat then ran without tools until a restart).
+   */
+  async connectWithRetry() {
+    try {
+      return await this.connect();
+    } catch (error) {
+      chatLogger.warn(`MCP server not reachable (${error.message}); retrying in the background`);
+      return this.reconnect();
+    }
+  }
+
+  /**
+   * Called when a turn starts and the tools are not there: gives a `failed` client a new round of
+   * attempts, in the background (the turn does not wait for it).
+   */
+  recover() {
+    if (this.isReady() || this.isReconnecting) return;
+    if (this.state === MCP_STATE.FAILED) this.resetReconnectAttempts();
+    this.reconnect().catch((error) => chatLogger.error('MCP recovery failed:', error.message));
   }
 
   async getPrompt(name, args) {

@@ -137,6 +137,9 @@ export class SubAgentManager {
 
     updateSubAgentStatus(chatId, 'done');
 
+    // The plan this run saved remembers which agent and prompt made it (see MissionPlan.provenance).
+    if (payload?.missionPlanId != null) await ChatHistoryManager.stampPlanProvenance(payload.missionPlanId, chatId);
+
     // Goes through the public entry point on purpose: this arrives asynchronously
     // from outside (MCP over HTTP), so it must take the parent chat's lock and
     // queue behind whatever turn is running instead of writing over it.

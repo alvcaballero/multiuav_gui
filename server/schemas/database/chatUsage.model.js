@@ -60,6 +60,18 @@ const ChatUsageSchema = {
     defaultValue: 0,
     comment: '0 for the initial call, 1..N for each tool loop iteration',
   },
+  promptHash: {
+    type: DataTypes.STRING,
+    allowNull: true,
+    comment:
+      'First 12 hex of the sha256 of the system prompt the request ran with (the one STORED in the chat, not the current .md): ' +
+      'two runs with the same agent name but different prompts are told apart',
+  },
+  latencyMs: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+    comment: 'Wall time of the provider request (what the operator waited), retries included',
+  },
   inputTokens: {
     type: DataTypes.INTEGER,
     allowNull: true,

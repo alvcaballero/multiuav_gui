@@ -70,7 +70,20 @@ const createLogger = ({ label = null, color = chalk.blue, level = null, filename
     winston.format.timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }),
     winston.format.errors({ stack: true }),
     winston.format.printf(
-      ({ timestamp, level: lvl, message, stack, label: msgLabel, deviceId, deviceName, topic, nodeId, ...meta }) => {
+      ({
+        timestamp,
+        level: lvl,
+        message,
+        stack,
+        label: msgLabel,
+        deviceId,
+        deviceName,
+        topic,
+        nodeId,
+        chatId,
+        turnId,
+        ...meta
+      }) => {
         const colorizedLevel = colorizeLevel[lvl] ? colorizeLevel[lvl](lvl.toUpperCase()) : lvl.toUpperCase();
         const colorizedTimestamp = chalk.gray(timestamp);
         const colorizedMessage = lvl === 'error' ? chalk.red(message) : message;
@@ -85,6 +98,11 @@ const createLogger = ({ label = null, color = chalk.blue, level = null, filename
         if (deviceId || deviceName) contextInfo += chalk.green(`[${deviceName || deviceId}] `);
         if (nodeId) contextInfo += chalk.green(`[${nodeId}] `);
         if (topic) contextInfo += chalk.blue(`[${topic}] `);
+        // chat turn (logger.child({ chatId, turnId })): the console shows the short form, the file keeps the full ids
+        if (chatId) {
+          const turn = turnId ? `/${String(turnId).slice(0, 6)}` : '';
+          contextInfo += chalk.cyan(`[${String(chatId).slice(0, 8)}${turn}] `);
+        }
 
         let logLine = `${colorizedTimestamp} ${prefix}[${colorizedLevel}]: ${contextInfo}${colorizedMessage}`;
 
