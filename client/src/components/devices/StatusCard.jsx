@@ -23,6 +23,7 @@ import ReplayIcon from '@mui/icons-material/Replay';
 import PublishIcon from '@mui/icons-material/Publish';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import DeleteIcon from '@mui/icons-material/Delete';
+import MoreVertIcon from '@mui/icons-material/MoreVert';
 import PendingIcon from '@mui/icons-material/Pending';
 import GpsFixedIcon from '@mui/icons-material/GpsFixed';
 import GpsNotFixedIcon from '@mui/icons-material/GpsNotFixed';
@@ -36,6 +37,7 @@ import RemoveDialog from '../../common/components/RemoveDialog';
 import { devicesActions } from '../../store';
 import CommandCard from '../commands/CommandCard';
 import { CommandType } from '../../common/util/commandTypes';
+import { flightHoldReason } from '../../common/util/vehicleState';
 
 const useStyles = makeStyles()((theme, { desktopPadding }) => ({
   card: {
@@ -115,24 +117,49 @@ const StatusRow = ({ name, content }) => {
   );
 };
 
+// Every action says what it is. The span lets a disabled button keep its tooltip.
+const LabeledAction = ({ title, children }) => (
+  <Tooltip title={title}>
+    <span>{children}</span>
+  </Tooltip>
+);
+
 const MemoCardActions = React.memo(
-  ({ onOpenMenu, onSyncFiles, onOpenCommand, onEdit, onRemove, disableActions, nullposition }) => (
+  ({
+    onOpenMenu,
+    onSyncFiles,
+    onOpenCommand,
+    onEdit,
+    onOpenMore,
+    disableActions,
+    nullposition,
+  }) => (
     <CardActions disableSpacing sx={{ justifyContent: 'space-between' }}>
-      <IconButton color="secondary" onClick={onOpenMenu} disabled={nullposition}>
-        <PendingIcon />
-      </IconButton>
-      <IconButton onClick={onSyncFiles}>
-        <ReplayIcon />
-      </IconButton>
-      <IconButton onClick={onOpenCommand} disabled={disableActions}>
-        <PublishIcon />
-      </IconButton>
-      <IconButton onClick={onEdit}>
-        <OpenInNewIcon />
-      </IconButton>
-      <IconButton color="error" onClick={onRemove}>
-        <DeleteIcon />
-      </IconButton>
+      <LabeledAction title="Open in maps">
+        <IconButton color="secondary" onClick={onOpenMenu} disabled={nullposition}>
+          <PendingIcon />
+        </IconButton>
+      </LabeledAction>
+      <LabeledAction title="Sync files">
+        <IconButton onClick={onSyncFiles}>
+          <ReplayIcon />
+        </IconButton>
+      </LabeledAction>
+      <LabeledAction title="Send command">
+        <IconButton onClick={onOpenCommand} disabled={disableActions}>
+          <PublishIcon />
+        </IconButton>
+      </LabeledAction>
+      <LabeledAction title="Device page">
+        <IconButton onClick={onEdit}>
+          <OpenInNewIcon />
+        </IconButton>
+      </LabeledAction>
+      <LabeledAction title="More">
+        <IconButton onClick={onOpenMore}>
+          <MoreVertIcon />
+        </IconButton>
+      </LabeledAction>
     </CardActions>
   ),
 );
@@ -286,6 +313,7 @@ const StatusCard = ({ deviceId, position, onClose, desktopPadding = 0, is3d = fa
   const positionItems = 'speed,course,batteryLevel,gimbal,MIC_1,MIC_2,MIC_3,Metano,Alcohol,CO';
 
   const [anchorEl, setAnchorEl] = useState(null);
+  const [moreAnchor, setMoreAnchor] = useState(null);
   const [removing, setRemoving] = useState(false);
   const [openSendCommand, setOpenSendCommand] = useState(false);
   const nullPosition = !position;
@@ -298,7 +326,14 @@ const StatusCard = ({ deviceId, position, onClose, desktopPadding = 0, is3d = fa
     () => serverCommand(deviceId, CommandType.SYNC_FILES),
     [deviceId],
   );
-  const handleRemoving = () => setRemoving(true);
+  const handleOpenMore = (e) => setMoreAnchor(e.currentTarget);
+  const handleRemoving = () => {
+    setMoreAnchor(null);
+    setRemoving(true);
+  };
+  // The server refuses it too (409); here the action is disabled instead of offered to fail. An OFFLINE
+  // device sends nothing, so its last state is stale and does not block (same rule as the server).
+  const holdReason = device?.status === 'offline' ? null : flightHoldReason(position?.attributes);
   const changeMapFollow = useCallback(
     () => dispatch(devicesActions.updateFollow(!mapFollow)),
     [mapFollow, dispatch],
@@ -432,7 +467,7 @@ const StatusCard = ({ deviceId, position, onClose, desktopPadding = 0, is3d = fa
               onSyncFiles={handleSyncFiles}
               onOpenCommand={openCommand}
               onEdit={navigateToDevice}
-              onRemove={handleRemoving}
+              onOpenMore={handleOpenMore}
               disableActions={disableActions}
               nullposition={nullPosition}
             />
@@ -467,6 +502,14 @@ const StatusCard = ({ deviceId, position, onClose, desktopPadding = 0, is3d = fa
           </MenuItem>
         </Menu>
       )}
+      <Menu anchorEl={moreAnchor} open={Boolean(moreAnchor)} onClose={() => setMoreAnchor(null)}>
+        <MenuItem onClick={handleRemoving} disabled={Boolean(holdReason)}>
+          <DeleteIcon fontSize="small" color={holdReason ? 'disabled' : 'error'} sx={{ mr: 1 }} />
+          <Typography color={holdReason ? 'textDisabled' : 'error'}>
+            {holdReason ? `Remove device (${holdReason}: land and disarm first)` : 'Remove device'}
+          </Typography>
+        </MenuItem>
+      </Menu>
       {openSendCommand && <CommandCard id={deviceId} onClose={() => setOpenSendCommand(false)} />}
 
       <RemoveDialog

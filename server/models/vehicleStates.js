@@ -44,6 +44,22 @@ const PX4_MODE = {
   22: FLIGHT_MODE.TAKEOFF, // VTOL takeoff
 };
 
+/**
+ * Why a vehicle must not be removed (or otherwise "put away") right now: it is armed or off the ground.
+ * Reads the canonical axes only, never a firmware label. `null` = nothing says it is flying; UNKNOWN
+ * (no telemetry yet) makes no claim either way.
+ * @param {{ armState?: string, flightPhase?: string }} [attributes] `position.attributes`
+ * @returns {string|null}
+ */
+export function flightHoldReason(attributes) {
+  if (attributes?.armState === ARM_STATE.ARMED) return 'armed';
+  const phase = attributes?.flightPhase;
+  if (phase === FLIGHT_PHASE.TAKEOFF || phase === FLIGHT_PHASE.IN_AIR || phase === FLIGHT_PHASE.LANDING) {
+    return `in flight (${phase})`;
+  }
+  return null;
+}
+
 export const px4ArmState = (code) => PX4_ARM[code] ?? ARM_STATE.UNKNOWN;
 export const px4FlightMode = (code) => PX4_MODE[code] ?? FLIGHT_MODE.OTHER;
 

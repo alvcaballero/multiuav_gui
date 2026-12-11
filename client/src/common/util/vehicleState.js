@@ -180,6 +180,24 @@ const EVENT_LABEL = {
   [MISSION_EVENT.AVOIDING_OBSTACLE]: () => 'Avoiding an obstacle',
 };
 
+/**
+ * Why a device must not be removed right now: armed, or off the ground. Same rule as the server's
+ * `flightHoldReason` (models/vehicleStates.js), which is the one that refuses (409); this only lets
+ * the UI disable the action instead of offering one that is going to fail. `null` = nothing says it flies.
+ */
+export const flightHoldReason = (attributes) => {
+  if (attributes?.armState === ARM_STATE.ARMED) return 'armed';
+  const phase = attributes?.flightPhase;
+  if (
+    phase === FLIGHT_PHASE.TAKEOFF ||
+    phase === FLIGHT_PHASE.IN_AIR ||
+    phase === FLIGHT_PHASE.LANDING
+  ) {
+    return phaseLabel(phase)?.toLowerCase() ?? 'in flight';
+  }
+  return null;
+};
+
 export const armLabel = (armState) => ARM_LABEL[armState] ?? null;
 export const phaseLabel = (flightPhase) => PHASE_LABEL[flightPhase] ?? null;
 export const modeLabel = (flightMode) => MODE_LABEL[flightMode] ?? null;

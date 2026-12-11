@@ -4,6 +4,9 @@ import { categoryModel } from '../models/category.js';
 import { deviceModelsModel } from '../models/deviceModels/deviceModels.js';
 import { logger } from '../common/logger.js';
 import { telemetryWatchdog } from '../models/inspect/telemetryWatchdog.js';
+import { positionsModel } from '../models/positions/positions.js';
+import { flightHoldReason } from '../models/vehicleStates.js';
+import { DEVICE_STATUS } from '../config/status.js';
 
 /**
  * A MAVLink vehicle is found by its systemId, so two devices sharing one would both be ignored by
@@ -97,6 +100,17 @@ class devicesController {
   static delete = async (req, res) => {
     const { id } = req.params;
     logger.info(`Deleting device id=${id}`);
+
+    // An armed or flying vehicle is not removed: the GCS would stop watching it (subscriptions, camera,
+    // heartbeat) while it is in the air. The cached state is only trusted while the device is ONLINE:
+    // an OFFLINE one sends nothing, so what the cache says is stale and must not trap its removal.
+    const device = await DevicesModel.getById({ id });
+    if (device && device.status !== DEVICE_STATUS.OFFLINE) {
+      const reason = flightHoldReason(positionsModel.getByDeviceId(Number(id))?.attributes);
+      if (reason) {
+        return res.status(409).json({ message: `device ${device.name} is ${reason}: land and disarm it before removing it` });
+      }
+    }
 
     const result = await DevicesModel.delete({ id });
 
