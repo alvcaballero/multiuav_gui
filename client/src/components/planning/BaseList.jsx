@@ -20,6 +20,7 @@ import { useMarkerTypes } from '../../common/util/useMarkerTypes';
 import { describeGeometry } from '../../common/components/GeometryFields';
 import ItemParametersFields from '../../common/components/ItemParametersFields';
 import OrientationFields from '../../common/components/OrientationFields';
+import { baseLabel } from './baseLabel';
 
 // https://dev.to/shareef/how-to-work-with-arrays-in-reactjs-usestate-4cmi
 
@@ -172,7 +173,7 @@ const BaseList = ({
               >
                 <AccordionSummary component="div" expandIcon={<ExpandMore />}>
                   <Typography sx={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }} noWrap>
-                    {base.name || type + ' ' + index}
+                    {baseLabel(base, index, type)}
                   </Typography>
                   <IconButton
                     sx={{ py: 0, pr: 0, flexShrink: 0 }}

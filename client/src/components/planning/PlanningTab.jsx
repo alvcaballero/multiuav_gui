@@ -34,6 +34,8 @@ const PlanningTab = ({
   onUpdateObjective,
   onGetItems,
   setLocations,
+  plannerId,
+  onSelectPlanner,
 }) => {
   const { classes } = useStyles();
 
@@ -66,6 +68,23 @@ const PlanningTab = ({
         titleGetter={(it) => it.name}
         onChange={onUpdateObjective}
         getItems={onGetItems}
+      />
+      {/* The server says which planners can plan this objective and why not the others; keyed by the objective
+          because SelectField keeps its old list until the new endpoint answers. */}
+      <SelectField
+        key={missionRequest.objetivo.id}
+        fullWidth
+        label="Planner"
+        value={plannerId}
+        emptyValue=""
+        emptyTitle="Automatic (the default one that can plan it)"
+        endpoint={`/api/planners?missionType=${missionRequest.objetivo.id}`}
+        keyGetter={(it) => it.id}
+        titleGetter={(it) =>
+          it.supports ? it.label || it.id : `${it.label || it.id} — ${it.unsupportedReason}`
+        }
+        itemDisabled={(it) => !it.supports}
+        onChange={(e) => onSelectPlanner(e.target.value)}
       />
 
       <Accordion>

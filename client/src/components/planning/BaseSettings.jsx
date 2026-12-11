@@ -14,6 +14,7 @@ import {
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import MyLocationIcon from '@mui/icons-material/MyLocation';
 import SelectField from '../../common/components/SelectField';
+import { baseLabel } from './baseLabel';
 
 // https://dev.to/shareef/how-to-work-with-arrays-in-reactjs-usestate-4cmi
 
@@ -71,7 +72,6 @@ const BaseSettings = ({
 
   const modifyData = (assignmentIndex, field, objvalue) => {
     const auxData = structuredClone(data);
-    console.log(auxData);
 
     if (field === 'device') {
       // Actualizar el device
@@ -106,7 +106,7 @@ const BaseSettings = ({
                 <Box sx={{ display: 'flex', alignItems: 'center' }}>
                   <AccordionSummary expandIcon={<ExpandMore />} sx={{ flexGrow: 1, minWidth: 0 }}>
                     <Typography sx={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }} noWrap>
-                      {`${type} ${baseIndex} - ${assignment?.device?.name || 'Sin asignar'}`}
+                      {`${baseLabel(base, baseIndex, type)} · ${assignment?.device?.name || 'No device'}`}
                     </Typography>
                   </AccordionSummary>
                   <IconButton
@@ -146,9 +146,6 @@ const BaseSettings = ({
                                   keyGetter={(it) => String(it.id)}
                                   titleGetter={(it) => `${it.name} - ${it.category}`}
                                   onChange={(e, items) => {
-                                    console.log(items);
-                                    console.log(e.target.value);
-
                                     // Crear o actualizar asignación
                                     const auxData = structuredClone(data);
                                     const deviceId = e.target.value;

@@ -1,115 +1,120 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import YAML from 'yaml';
 
-import { planningToLegacy } from '../../store';
+import { missionActions, activeMissionsActions } from '../../store';
 import { useCatch } from '../../reactHelper';
 import { validateUniqueDevices, transformLocationsForAPI } from '../../common/util/planningService';
+
+// The server answers a refusal as `{ error, code }`: show its message, not the JSON.
+const readError = async (response) => {
+  try {
+    const body = await response.json();
+    return body.error ?? JSON.stringify(body);
+  } catch {
+    return `HTTP ${response.status}`;
+  }
+};
+
+const postJson = async (url, body) => {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(await readError(response));
+  return response.json();
+};
+
+// What the planner server gets from the page: the device ↔ base pairs on screen (saved or not), with their
+// settings. The server adds everything about the devices (profile, requirements) itself.
+const assignmentsOf = (missionRequest, markers) =>
+  (missionRequest.assignments || []).flatMap((assignment) => {
+    if (!assignment.device?.id) return [];
+    const base = markers.bases.find((b) => b.id === assignment.baseId);
+    if (!base) return [];
+    return [
+      {
+        device: { id: assignment.device.id },
+        base: { id: base.id, latitude: base.latitude, longitude: base.longitude },
+        settings: assignment.settings ?? {},
+      },
+    ];
+  });
+
+const requestBody = (missionRequest, markers, plannerId) => ({
+  id: missionRequest.id,
+  name: missionRequest.name,
+  objetivo: missionRequest.objetivo.id,
+  planner: plannerId || undefined, // '' = automatic: the server picks
+  locations: transformLocationsForAPI(missionRequest.loc),
+  assignments: assignmentsOf(missionRequest, markers),
+});
+
+const describeProblems = (problems) =>
+  problems.map((p) => `${p.level === 'error' ? '✖' : '⚠'} ${p.message}`).join('\n');
 
 export const usePlanningActions = ({
   missionRequest,
   markers,
-  myhostname,
+  plannerId,
   setNotification,
-  setRequestPlanning,
+  dispatch,
 }) => {
-  const fetchDevices = useCallback(async () => {
-    const response = await fetch('/api/devices');
-    if (!response.ok) throw new Error(await response.text());
-    return await response.json();
-  }, []);
+  // Planning can take as long as the planner's timeout: the buttons say so while it waits.
+  const [busy, setBusy] = useState(false);
 
-  const mapAssignmentToTaskDevice = useCallback((assignment, devices, markers) => {
-    const device = devices.find((d) => d.id === Number(assignment.device.id));
-    if (!device) return null;
-    const base = markers.bases.find((b) => b.id === assignment.baseId);
-    if (!base) return null;
-    // The external planner (mission_request, port 8004) expects exactly
-    // [latitude, longitude, id] — build it explicitly instead of
-    // Object.values(base), whose order/length depends on the object's own
-    // shape (a base can now also carry typeId/name/corners since the SQL
-    // migration, which would silently break this contract).
-    return {
-      id: device.name,
-      category: device.category,
-      settings: {
-        ...assignment.settings,
-        base: [base.latitude, base.longitude, base.id],
-        landing_mode: 2,
-      },
-    };
-  }, []);
-
-  const mapAssignmentsToDevices = useCallback(
-    (assignments, devices, markers) =>
-      assignments.flatMap((a) => {
-        if (a.device.id === '') return [];
-        const taskDevice = mapAssignmentToTaskDevice(a, devices, markers);
-        return taskDevice ? [taskDevice] : [];
-      }),
-    [mapAssignmentToTaskDevice],
-  );
-
-  const buildTaskPayload = useCallback(
-    (legacyPlanning, taskDevices) => ({
-      id: legacyPlanning.id,
-      name: legacyPlanning.name,
-      case: legacyPlanning.objetivo.case,
-      meteo: legacyPlanning.meteo,
-      locations: transformLocationsForAPI(legacyPlanning.loc),
-      devices: taskDevices,
-    }),
-    [],
-  );
-
-  const SendPlanning = useCatch(async () => {
-    setNotification('');
-    const legacyPlanning = planningToLegacy(missionRequest, markers);
-    const assignments = missionRequest.assignments || [];
-
-    const validation = validateUniqueDevices(assignments);
+  // Checks the page before asking: false when there is nothing to plan, with the reason in the notification.
+  const readyToPlan = useCallback(() => {
+    const validation = validateUniqueDevices(missionRequest.assignments || []);
     if (!validation.isValid) {
       setNotification(validation.errorMsg);
-      return null;
+      return false;
     }
-
-    if (legacyPlanning.loc.length === 0) {
-      setNotification('No elements to inspection');
-      return null;
+    if (missionRequest.loc.length === 0) {
+      setNotification('No elements to inspect');
+      return false;
     }
-
-    const devices = await fetchDevices();
-    const taskDevices = mapAssignmentsToDevices(assignments, devices, markers);
-    const taskPayload = buildTaskPayload(legacyPlanning, taskDevices);
-
-    const response = await fetch(`http://${myhostname}:8004/mission_request`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(taskPayload),
-    });
-    if (!response.ok) throw new Error(await response.text());
-
-    setRequestPlanning(0);
     return true;
+  }, [missionRequest, setNotification]);
+
+  // Plans it and shows the plan in the editor. Nothing is created and nothing is sent to a device: sending it
+  // is a separate step (the editor's own Load / Command).
+  const previewPlan = useCatch(async () => {
+    setNotification('');
+    if (!readyToPlan()) return;
+    setBusy(true);
+    try {
+      const { planner, plan, problems } = await postJson(
+        '/api/missions/preview',
+        requestBody(missionRequest, markers, plannerId),
+      );
+      dispatch(missionActions.updateMission(plan));
+      // The new plan replaces the editor's: drop any active selection.
+      dispatch(activeMissionsActions.selectMission(null));
+      const tasks = plan.tasks?.length ?? plan.route?.length ?? 0;
+      setNotification(
+        [`Planned by ${planner}: ${tasks} task${tasks === 1 ? '' : 's'}. Not sent to any device.`]
+          .concat(problems.length ? [describeProblems(problems)] : [])
+          .join('\n'),
+      );
+    } finally {
+      setBusy(false);
+    }
   });
 
-  const requestMission = useCatch(async () => {
-    const payload = {
-      id: missionRequest.id,
-      name: missionRequest.name,
-      objetivo: missionRequest.objetivo.id,
-      meteo: missionRequest.meteo,
-      locations: missionRequest.loc.map((group) => ({
-        name: group.name,
-        items: group.items.map(({ latitude, longitude }) => ({ latitude, longitude })),
-      })),
-    };
-
-    const response = await fetch('/api/missions/requests', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (!response.ok) throw new Error(await response.text());
+  // Plans it AND flies it: the server creates the mission, and the scheduler dispatches the devices.
+  const planAndFly = useCatch(async () => {
+    setNotification('');
+    if (!readyToPlan()) return;
+    setBusy(true);
+    try {
+      await postJson('/api/missions/requests', requestBody(missionRequest, markers, plannerId));
+      setNotification(
+        'Mission requested: the planner is working on it and the devices will fly it.',
+      );
+    } finally {
+      setBusy(false);
+    }
   });
 
   const SavePlanning = useCallback((value) => {
@@ -131,5 +136,5 @@ export const usePlanningActions = ({
     return await response.json();
   });
 
-  return { SendPlanning, requestMission, SavePlanning, setDefaultPlanning };
+  return { previewPlan, planAndFly, busy, SavePlanning, setDefaultPlanning };
 };

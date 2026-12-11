@@ -23,7 +23,13 @@ client/
     ├── pages/              # One file per main route; helpers live in feature subfolders
     │   ├── MainPage / MainPage3D, MissionPage / MissionPage3D, PlanningPage,
     │   │   DevicePage / DevicePage3D, CameraPage, ChatPage, Scene3DEditorPage
-    │   ├── planning/       # Hooks used only by PlanningPage (actions, redux handlers, polling)
+    │   ├── planning/       # Hooks used only by PlanningPage (actions, redux handlers). The page NEVER talks to a
+    │   │                   #   planner: `previewPlan` (POST /api/missions/preview: shows the plan in the editor, creates
+    │   │                   #   nothing, sends nothing) and `planAndFly` (POST /api/missions/requests, behind a
+    │   │                   #   SwipeConfirm: it flies) go through the GCS server, the bridge between planners. Both send
+    │   │                   #   the planner chosen in the Planning tab (`GET /api/planners?missionType=` says which can
+    │   │                   #   plan the objective and why not the others; '' = automatic) and the device ↔ base pairs ON
+    │   │                   #   SCREEN, saved or not. Its action buttons sit in a fixed footer; only the lists scroll
     │   ├── device/         # DevicePage panels (header, stage, mission, telemetry, telemetry log,
     │   │                   #   manual control) and its hooks (capabilities, commands, telemetry log, keys).
     │   │                   #   The telemetry log shows the DECODED position diffs, not raw messages

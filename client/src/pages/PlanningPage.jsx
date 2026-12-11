@@ -29,7 +29,6 @@ import PlanningTab from '../components/planning/PlanningTab';
 import SettingsTab from '../components/planning/SettingsTab';
 import { usePlanningActions } from './planning/usePlanningActions';
 import { usePlanningReduxHandlers } from './planning/usePlanningReduxHandlers';
-import { usePlanningResultPolling } from './planning/usePlanningResultPolling';
 
 // Enums para las tabs
 const TABS = {
@@ -93,8 +92,8 @@ const PlanningPage = () => {
   const [showTitles, setShowTitles] = useState(true);
   const [showLines, setShowLines] = useState(false);
   const [moveMarkers, setMoveMarkers] = useState(false);
-  const [requestPlanning, setRequestPlanning] = useState(100);
-  const myhostname = `${window.location.hostname}`;
+  // The planner chosen to plan it ('' = automatic: the server picks the default one that plans the objective)
+  const [plannerId, setPlannerId] = useState('');
 
   const markers = useSelector((state) => state.session.markers);
   const missionRequest = useSelector((state) => state.session.planning);
@@ -110,12 +109,12 @@ const PlanningPage = () => {
   const [notification, setNotification] = useState('');
   const [checked, setChecked] = useState(true);
 
-  const { SendPlanning, requestMission, SavePlanning, setDefaultPlanning } = usePlanningActions({
+  const { previewPlan, planAndFly, busy, SavePlanning, setDefaultPlanning } = usePlanningActions({
     missionRequest,
     markers,
-    myhostname,
+    plannerId,
     setNotification,
-    setRequestPlanning,
+    dispatch,
   });
 
   const {
@@ -207,7 +206,11 @@ const PlanningPage = () => {
   );
 
   const handleUpdateObjective = useCallback(
-    (e, items) => updateObjetive(items[e.target.value]),
+    (e, items) => {
+      updateObjetive(items[e.target.value]);
+      // Which planners can plan it depends on the objective: the choice does not carry over.
+      setPlannerId('');
+    },
     [updateObjetive],
   );
 
@@ -215,8 +218,6 @@ const PlanningPage = () => {
     (it) => dispatch(sessionActions.updatePlanningObjective(it)),
     [dispatch],
   );
-
-  const handleResetPolling = useCallback(() => setRequestPlanning(3), []);
 
   const handleDeleteMission = useCallback(() => {
     // future implementation
@@ -266,14 +267,6 @@ const PlanningPage = () => {
   const SelectMarkers = isInPlanningTab && missionRequest.objetivo.id !== 3;
   const CreateMarkers = isInPlanningTab && missionRequest.objetivo.id === 3;
 
-  usePlanningResultPolling({
-    requestPlanning,
-    setRequestPlanning,
-    missionRequestId: missionRequest.id,
-    myhostname,
-    dispatch,
-  });
-
   return (
     <div className={classes.root}>
       <Navbar />
@@ -313,9 +306,9 @@ const PlanningPage = () => {
               <TabContext value={tabValue}>
                 <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
                   <TabList onChange={TabHandleChange} aria-label="Planning tabs">
-                    <Tab label="Elements" value={TABS.ELEMENTS} />
+                    <Tab label="Bases & targets" value={TABS.ELEMENTS} />
                     <Tab label="Planning" value={TABS.PLANNING} />
-                    <Tab label="Settings" value={TABS.SETTINGS} />
+                    <Tab label="Assignments" value={TABS.SETTINGS} />
                   </TabList>
                 </Box>
                 <TabPanel value={TABS.ELEMENTS} sx={{ padding: 0 }}>
@@ -334,6 +327,8 @@ const PlanningPage = () => {
                     onUpdateObjective={handleUpdateObjective}
                     onGetItems={handleGetItems}
                     setLocations={setLocations}
+                    plannerId={plannerId}
+                    onSelectPlanner={setPlannerId}
                   />
                 </TabPanel>
                 <TabPanel value={TABS.SETTINGS} sx={{ padding: 0 }}>
@@ -343,9 +338,9 @@ const PlanningPage = () => {
                     notification={notification}
                     onSetBaseSettings={setBaseSettings}
                     onGoToBase={goToBase}
-                    onSendPlanning={SendPlanning}
-                    onResetPolling={handleResetPolling}
-                    onRequestMission={requestMission}
+                    busy={busy}
+                    onPreview={previewPlan}
+                    onPlanAndFly={planAndFly}
                     onSaveGlobalMarkers={handleSaveGlobalMarkers}
                   />
                 </TabPanel>
