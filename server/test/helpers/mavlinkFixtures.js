@@ -61,6 +61,13 @@ export function missionItemReached(seq) {
   return m;
 }
 
+// PX4 reports `!mission_result.valid` as NO_MISSION, even with items loaded.
+export function missionCurrent(missionState, { seq = 0, total = 8 } = {}) {
+  const m = new common.MissionCurrent();
+  Object.assign(m, { seq, total, missionState, missionMode: 0, missionId: 0, fenceId: 0, rallyPointsId: 0 });
+  return m;
+}
+
 export function statusText(severity, text, { id = 0, chunkSeq = 0 } = {}) {
   const m = new common.StatusText();
   Object.assign(m, { severity, text, id, chunkSeq });

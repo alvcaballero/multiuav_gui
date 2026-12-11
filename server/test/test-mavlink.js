@@ -24,6 +24,7 @@ import {
   missionRequestInt,
   missionAck,
   missionItemReached,
+  missionCurrent,
 } from './helpers/mavlinkFixtures.js';
 import {
   encodeMavlinkMission,
@@ -981,19 +982,28 @@ describe('missionEncodeMavlink', () => {
 
 describe('MavlinkServer: mission upload and progress', () => {
   const ENDPOINT = { block: 'services', key: 'configure_mission', msgType: MAVLINK_MISSION.PX4 };
-  const fast = { commandAttemptMs: 40, statustextGraceMs: 10, gcsLinkWaitPolls: 0, uploadStepMs: 20 };
+  // missionVerdictPolls: 0 = do not wait for PX4's verdict (the tests of the verdict set their own).
+  const fast = { commandAttemptMs: 40, statustextGraceMs: 10, gcsLinkWaitPolls: 0, uploadStepMs: 20, missionVerdictPolls: 0 };
+  const waitsVerdict = { ...fast, missionVerdictPolls: 12, missionVerdictPollMs: 5 };
+  const MS = common.MissionState;
 
-  function vehicle({ answer = true, rejectAt = null } = {}) {
-    const ctx = setup({ serverOpts: fast });
+  // `verdict`: the mission_state PX4 answers to each REQUEST_MESSAGE of MISSION_CURRENT, in order (the
+  // last one repeats). Undefined = PX4 says nothing about it (an old firmware).
+  function vehicle({ answer = true, rejectAt = null, verdict, serverOpts = fast } = {}) {
+    const ctx = setup({ serverOpts });
     ctx.feed(heartbeat(), 1);
     ctx.server.heartbeatTick(ctx.now());
     ctx.advance(1000);
     ctx.link.sent.length = 0;
     const mission = encodeMavlinkMission(task('px4_mavlink'), MAVLINK_MISSION.PX4);
     const count = mission.items.length;
+    let asked = 0;
     if (answer) {
       ctx.link.onSend = (msg) =>
         setImmediate(() => {
+          if (verdict && msg instanceof common.CommandLong && msg.command === common.MavCmd.REQUEST_MESSAGE) {
+            return ctx.feed(missionCurrent(verdict[Math.min(asked++, verdict.length - 1)]), 1);
+          }
           if (msg instanceof common.MissionCount) return ctx.feed(missionRequestInt(0), 1);
           if (!(msg instanceof common.MissionItemInt)) return;
           if (msg.seq === rejectAt) {
@@ -1085,6 +1095,58 @@ describe('MavlinkServer: mission upload and progress', () => {
     await ctx.upload();
     ctx.feed(missionItemReached(6), 1);
     assert.equal(ctx.finished.length, 1);
+  });
+
+  // PX4 ACKs the upload before the navigator judges the mission; an invalid one armed on makes PX4
+  // refuse the mode and disarm by itself. The verdict is MISSION_CURRENT.mission_state (NO_MISSION =
+  // not valid), so the task only counts as loaded once it is in.
+  describe('PX4 verdict on the mission', () => {
+    const askedForVerdict = (link) =>
+      link.sent.filter(({ msg }) => msg instanceof common.CommandLong && msg.command === common.MavCmd.REQUEST_MESSAGE);
+
+    test('a valid mission (NOT_STARTED): loaded, after asking PX4 for MISSION_CURRENT', async () => {
+      const { upload, link, server } = vehicle({ verdict: [MS.NOT_STARTED], serverOpts: waitsVerdict });
+      const r = await upload();
+      assert.equal(r.state, 'success');
+      assert.ok(server.getVehicle(1).mission);
+      // node-mavlink names the params `_param1..` (`param1` reads undefined)
+      assert.equal(askedForVerdict(link)[0].msg._param1, common.MissionCurrent.MSG_ID);
+    });
+
+    test('NO_MISSION the whole window: error, nothing loaded, wp_reached not reset', async () => {
+      const { upload, server, updates } = vehicle({ verdict: [MS.NO_MISSION], serverOpts: waitsVerdict });
+      const r = await upload();
+      assert.equal(r.state, 'error');
+      assert.match(r.msg, /marked the mission invalid/);
+      assert.equal(server.getVehicle(1).mission, null);
+      assert.ok(!updates.some((u) => u.mission_state === 'loaded'), 'a rejected mission must not look loaded');
+    });
+
+    test('the STATUSTEXT that explains it travels with the error', async () => {
+      const ctx = vehicle({ verdict: [MS.NO_MISSION], serverOpts: waitsVerdict });
+      ctx.feed(statusText(4, 'Mission rejected: takeoff altitude below home'), 1);
+      const r = await ctx.upload();
+      assert.equal(r.state, 'error');
+      assert.match(r.msg, /takeoff altitude below home/);
+    });
+
+    test('a NO_MISSION that is only the navigator not having looked yet is not an error', async () => {
+      const { upload, server } = vehicle({ verdict: [MS.NO_MISSION, MS.NOT_STARTED], serverOpts: { ...waitsVerdict, missionVerdictPolls: 30 } });
+      const r = await upload();
+      assert.equal(r.state, 'success');
+      assert.ok(server.getVehicle(1).mission);
+    });
+
+    test('a firmware that answers UNKNOWN makes no claim: loaded', async () => {
+      const { upload } = vehicle({ verdict: [MS.UNKNOWN], serverOpts: waitsVerdict });
+      assert.equal((await upload()).state, 'success');
+    });
+
+    test('silence (an old PX4 with no mission_state): unknown is not invalid, loaded', async () => {
+      const { upload, link } = vehicle({ serverOpts: waitsVerdict });
+      assert.equal((await upload()).state, 'success');
+      assert.ok(askedForVerdict(link).length >= 1, 'it did ask');
+    });
   });
 
   test('a new upload supersedes the one in progress', async () => {

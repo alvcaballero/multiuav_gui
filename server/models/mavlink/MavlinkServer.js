@@ -25,6 +25,7 @@ import {
   missionCount,
   missionItemInt,
   missionResultName,
+  commandLong,
 } from './mavlinkMessages.js';
 import { missionController } from '../../controllers/mission.js';
 import { DIALECT_AUTOPILOT } from '../commands/mavlinkCommand.js';
@@ -63,6 +64,17 @@ const UPLOAD_RETRIES = 5;
 const MAV_MISSION_ACCEPTED = 0;
 const MISSION_FINISH_HOVER = 'hover';
 const MAV_AUTOPILOT_PX4 = 12;
+
+// PX4 judges a mission AFTER it has ACKed the upload (navigator feasibility checks) and says the verdict
+// only through MISSION_CURRENT.mission_state: `!mission_result.valid` is NO_MISSION even with items loaded
+// (PX4 mavlink_mission.cpp, update_mission_state). An invalid mission that is armed on makes PX4 refuse
+// the mode and disarm by itself, so the upload only counts as loaded once the verdict is in.
+// The verdict is polled (the stream is slow and MISSION_CURRENT is not sent on a validity change) and
+// asked for with REQUEST_MESSAGE every few polls. 50 × 100 ms = 5 s.
+const MISSION_VERDICT_POLLS = 50;
+const MISSION_VERDICT_POLL_MS = 100;
+const MISSION_VERDICT_ASK_EVERY = 3;
+const MISSION_STATE = common.MissionState;
 
 const resultName = (code) => common.MavResult[code] ?? `MAV_RESULT ${code}`;
 const commandName = (code) => common.MavCmd[code] ?? `MAV_CMD ${code}`;
@@ -104,6 +116,8 @@ export class MavlinkServer extends EventEmitter {
       statustextGraceMs = STATUSTEXT_GRACE_MS,
       gcsLinkWaitPolls = GCS_LINK_WAIT_POLLS,
       uploadStepMs = UPLOAD_STEP_MS,
+      missionVerdictPolls = MISSION_VERDICT_POLLS,
+      missionVerdictPollMs = MISSION_VERDICT_POLL_MS,
       now = Date.now,
       deps = {},
     } = {}
@@ -114,6 +128,8 @@ export class MavlinkServer extends EventEmitter {
     this.statustextGraceMs = statustextGraceMs;
     this.gcsLinkWaitPolls = gcsLinkWaitPolls;
     this.uploadStepMs = uploadStepMs;
+    this.missionVerdictPolls = missionVerdictPolls;
+    this.missionVerdictPollMs = missionVerdictPollMs;
     // controllers/mission.js reaches this module through commands → gateways: resolved when a
     // mission finishes, never at load (same TDZ as the ROS gateway).
     this._missions = deps.missions;
@@ -307,6 +323,22 @@ export class MavlinkServer extends EventEmitter {
       };
       up.onAck = async (type) => {
         if (type === MAV_MISSION_ACCEPTED) {
+          // The step timer is still armed (it resends the last item): the ACK ends the upload, the
+          // verdict wait below must not be interrupted by a retry.
+          clearTimeout(up.timer);
+          const verdict = await this._awaitMissionVerdict(v, this.now());
+          if (v.upload !== up) return; // superseded while waiting: its promise is already settled
+          if (verdict === false) {
+            await sleep(this.statustextGraceMs);
+            const why = this._statusTextsSince(v, startedAt);
+            return up.finish({
+              state: 'error',
+              msg: `PX4 accepted the upload but marked the mission invalid (MISSION_STATE_NO_MISSION)${why ? ` — ${why}` : ''}`,
+            });
+          }
+          if (verdict === null && v.autopilot === MAV_AUTOPILOT_PX4) {
+            logger.warn(`MAVLink: sysid ${v.sysid} reported no mission_state after the upload: its validity is unknown, loading anyway`);
+          }
           v.mission = {
             deviceId: device.id,
             deviceName: device.name,
@@ -335,6 +367,34 @@ export class MavlinkServer extends EventEmitter {
       this._send(v, missionCount(v.sysid, items.length));
       rearm();
     });
+  }
+
+  /**
+   * The vehicle's verdict on the mission it just accepted (see MISSION_VERDICT_POLLS). PX4 only:
+   * ArduPilot validates while it receives the items, so its ACK is already the verdict.
+   * Only a MISSION_CURRENT that arrived after `since` counts (the previous mission's is stale).
+   * `NO_MISSION` is NOT conclusive at first: the navigator may not have re-checked the new mission yet,
+   * so it keeps waiting and only the end of the window turns it into "invalid".
+   * @returns {Promise<true|false|null>} valid / invalid / no verdict (not PX4, or a firmware that does
+   *   not report mission_state: UNKNOWN or silence). `null` never blocks: it is unknown, not invalid.
+   */
+  async _awaitMissionVerdict(v, since) {
+    if (v.autopilot !== MAV_AUTOPILOT_PX4) return null;
+    let sawNoMission = false;
+    for (let i = 0; i <= this.missionVerdictPolls; i++) {
+      const current = v.missionCurrent;
+      if (current && current.at >= since) {
+        if (current.state === MISSION_STATE.UNKNOWN) return null;
+        if (current.state !== MISSION_STATE.NO_MISSION) return true;
+        sawNoMission = true;
+      }
+      if (i === this.missionVerdictPolls) break;
+      if (i % MISSION_VERDICT_ASK_EVERY === 0) {
+        this._send(v, commandLong({ targetSystem: v.sysid, command: common.MavCmd.REQUEST_MESSAGE, params: [common.MissionCurrent.MSG_ID] }));
+      }
+      await sleep(this.missionVerdictPollMs);
+    }
+    return sawNoMission ? false : null;
   }
 
   _onMissionMessage(v, name, msg) {
@@ -497,6 +557,7 @@ export class MavlinkServer extends EventEmitter {
     if (clazz.MSG_NAME === 'STATUSTEXT') this._onStatusText(v, (data ??= decode(packet)));
     if (MISSION_PROTOCOL.has(clazz.MSG_NAME)) this._onMissionMessage(v, clazz.MSG_NAME, (data ??= decode(packet)));
     if (clazz.MSG_NAME === 'MISSION_ITEM_REACHED') this._onItemReached(v, (data ??= decode(packet)).seq);
+    if (clazz.MSG_NAME === 'MISSION_CURRENT') v.missionCurrent = { state: (data ??= decode(packet)).missionState, at: this.now() };
     if (clazz.MSG_NAME === 'HEARTBEAT') this._checkMissionLanded(v, data);
 
     this._ingest(sysid, clazz, packet, data).catch((err) => logger.error(`MAVLink ingest sysid ${sysid}: ${err.message}`));
@@ -534,6 +595,7 @@ export class MavlinkServer extends EventEmitter {
         statusTexts: [],
         upload: null, // the mission upload in progress
         mission: null, // the mission loaded: { deviceId, deviceName, wpSeqs, lastWpSeq, finish, reachedLast }
+        missionCurrent: null, // the last MISSION_CURRENT: { state (MISSION_STATE), at }
       };
       this.vehicles.set(sysid, v);
     }
