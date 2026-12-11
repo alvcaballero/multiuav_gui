@@ -1,7 +1,11 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { resolveDefinitionModel, DefinitionResolveError } from '../models/markers/definitionResolver.js';
+import {
+  resolveDefinitionModel,
+  resolveInstanceJoints,
+  DefinitionResolveError,
+} from '../models/markers/definitionResolver.js';
 
 // The git-tracked definition files, passed as `content` so the test exercises the
 // real stored definitions without looking their (autoincrement) type id up in a DB.
@@ -37,7 +41,7 @@ describe('resolveDefinitionModel — windTurbine (real stored file)', () => {
     assert.equal(nacelle.parent, 'tower');
     assert.equal(nacelle.joint.type, 'revolute');
     assert.deepEqual(nacelle.joint.axis, [0, 0, 1]);
-    // value = "90 - nacelle_heading_deg" = 90 - 90 = 0 deg
+    // value = "90 - nacelle_heading_deg + azim_front" = 90 - 90 + 0 = 0 deg (no instance: azim_front 0)
     assert.ok(Math.abs(nacelle.joint.angleRad) < 1e-9);
   });
 
@@ -216,5 +220,104 @@ describe('resolveDefinitionModel — missing type', () => {
   test('returns null when the type has no stored definition and no content given', () => {
     const model = resolveDefinitionModel('no_such_type_at_all');
     assert.equal(model, null);
+  });
+});
+
+// What the 3D scene poses each item's GLB with (client scene3d/models/applyJoints.js).
+describe('resolveInstanceJoints — an item state as joint angles (windTurbine)', () => {
+  const deg = (rad) => (rad * 180) / Math.PI;
+  const byName = (joints) => Object.fromEntries(joints.map((j) => [j.name, j.joint]));
+  const content = WIND_TURBINE_YAML;
+
+  test('only the moving links, with the same joint shape as resolveDefinitionModel', () => {
+    const joints = resolveInstanceJoints('windTurbine', {}, { content });
+    assert.deepEqual(joints.map((j) => j.name).sort(), ['blade_A', 'blade_B', 'blade_C', 'hub', 'nacelle']);
+    const model = resolveDefinitionModel('windTurbine', WIND_TURBINE_YAML);
+    for (const { name, joint } of joints) {
+      assert.deepEqual(joint, model.links.find((l) => l.name === name).joint);
+    }
+  });
+
+  test('the state of the item moves the joints (heading 240 → 90 - 240 = -150°)', () => {
+    const joints = byName(
+      resolveInstanceJoints(
+        'windTurbine',
+        { nacelle_heading_deg: 240, rotor_azimuth_deg: 180, blade_pitch_deg: 90 },
+        { content }
+      )
+    );
+    assert.ok(Math.abs(deg(joints.nacelle.angleRad) - -150) < 1e-9);
+    assert.deepEqual(joints.nacelle.axis, [0, 0, 1]);
+    assert.ok(Math.abs(deg(joints.hub.angleRad) - 180) < 1e-9);
+    for (const blade of ['blade_A', 'blade_B', 'blade_C']) {
+      assert.ok(Math.abs(deg(joints[blade].angleRad) - 90) < 1e-9);
+    }
+  });
+
+  test('what is not numeric state is ignored, never refused: the rest keeps the YAML default', () => {
+    const joints = byName(
+      resolveInstanceJoints(
+        'windTurbine',
+        // unknown key, string for a numeric state, the string state of the YAML, a NaN
+        { color: 3, nacelle_heading_deg: '240', operational_status: 'running', rotor_azimuth_deg: NaN },
+        { content }
+      )
+    );
+    assert.ok(Math.abs(joints.nacelle.angleRad) < 1e-9); // YAML default heading 90 → 0
+    assert.ok(Math.abs(joints.hub.angleRad) < 1e-9); // YAML default azimuth 0
+    assert.ok(Math.abs(deg(joints.blade_A.angleRad) - 2) < 1e-9); // YAML default pitch 2
+  });
+
+  test('an item without attributes gets the YAML defaults', () => {
+    assert.deepEqual(
+      resolveInstanceJoints('windTurbine', null, { content }),
+      resolveInstanceJoints('windTurbine', {}, { content })
+    );
+  });
+
+  test('a type with no stored definition → null (drawn as it is)', () => {
+    assert.equal(resolveInstanceJoints('no_such_type_at_all', { a: 1 }), null);
+  });
+
+  // The tower is rotated by azimFront (compass, clockwise = -azimFront about +z), the
+  // nacelle on top of it: compass heading of the rotor = azimFront - (joint - 90).
+  const rotorCompass = (joints, azimFront) => (((azimFront - (deg(joints.nacelle.angleRad) - 90)) % 360) + 360) % 360;
+
+  test('nacelle_heading_deg is ABSOLUTE: the rotor faces it whatever the azimFront', () => {
+    for (const azimFront of [0, 30, 135, 290]) {
+      const joints = byName(resolveInstanceJoints('windTurbine', { nacelle_heading_deg: 240 }, { azimFront, content }));
+      assert.ok(Math.abs(rotorCompass(joints, azimFront) - 240) < 1e-9, `azimFront ${azimFront}`);
+    }
+  });
+
+  test('only the nacelle reads azimFront: rotor azimuth and pitch stay relative to their link', () => {
+    const state = { nacelle_heading_deg: 240, rotor_azimuth_deg: 180, blade_pitch_deg: 90 };
+    const at0 = byName(resolveInstanceJoints('windTurbine', state, { azimFront: 0, content }));
+    const at30 = byName(resolveInstanceJoints('windTurbine', state, { azimFront: 30, content }));
+    assert.ok(Math.abs(deg(at30.nacelle.angleRad - at0.nacelle.angleRad) - 30) < 1e-9);
+    for (const name of ['hub', 'blade_A', 'blade_B', 'blade_C']) {
+      assert.deepEqual(at30[name], at0[name], name);
+    }
+  });
+
+  test('a null azimFront (column not set) counts as 0', () => {
+    assert.deepEqual(
+      resolveInstanceJoints('windTurbine', {}, { azimFront: null, content }),
+      resolveInstanceJoints('windTurbine', {}, { azimFront: 0, content })
+    );
+  });
+
+  test('the editor preview has no instance: azim_front is 0 there', () => {
+    const nacelle = resolveDefinitionModel('windTurbine', content, { nacelle_heading_deg: 240 }).links.find(
+      (l) => l.name === 'nacelle'
+    );
+    assert.ok(Math.abs(deg(nacelle.joint.angleRad) - -150) < 1e-9);
+  });
+
+  test('a definition cannot declare azim_front itself: it is reserved', () => {
+    const own = content.replace('hub_height: 80.0', 'hub_height: 80.0\n  azim_front: 12');
+    assert.notEqual(own, content);
+    assert.throws(() => resolveInstanceJoints('windTurbine', {}, { content: own }), DefinitionResolveError);
+    assert.throws(() => resolveDefinitionModel('windTurbine', own), /reserved/);
   });
 });

@@ -34,7 +34,7 @@ state:
   nacelle_heading_deg:
     value: 90
     unit: '°'
-    description: Rumbo de brújula hacia donde mira el rotor
+    description: Rumbo de brújula hacia donde mira el rotor (absoluto, 0 = norte geográfico, no depende de azimFront)
   rotor_azimuth_deg:
     value: 0
     unit: '°'
@@ -58,6 +58,15 @@ tables:
   thickness:
     stations: [0.0, 0.05, 'blade_max_chord_pos', 1.0]
     values: ['blade_root_chord', 'blade_root_chord', '0.35*blade_max_chord', '0.12*blade_tip_chord']
+
+# Vista de conjunto (look_around del planner, niveles rápido y estándar).
+# front: el eje del link que define el FRENTE del activo. El rotor mira hacia +x de la
+#        góndola, así que el frente sigue a nacelle_heading_deg, no al azimFront.
+# focus: la parte cuyo centro marca la altura y el punto mirado de la vista estándar (el buje).
+# La GCS no lo interpreta: lo lee el planner del asistente (lib/patterns.py, _overview).
+overview:
+  front: { link: nacelle, axis: [1, 0, 0] }
+  focus: hub
 
 # ---------------------------------------------------------------------
 blade_template: &blade
@@ -137,8 +146,20 @@ links:
   - name: nacelle
     class: nacelle
     parent: tower
+    # value: nacelle_heading_deg es un rumbo de brújula ABSOLUTO (norte geográfico, horario);
+    # el joint es un ángulo ENU (0 = +x = Este, antihorario sobre +z). Conversión: 90 - rumbo.
+    # Con joint = 0 el rotor mira al Este (rumbo 90): es la pose de reposo del model.glb.
+    # `+ azim_front`: el joint se mide en el marco de la torre, que ya está girado por el
+    # azimFront de la instancia; sumarlo lo descuenta y el rumbo queda absoluto con cualquier
+    # azimFront. `azim_front` es la variable reservada que ponen el resolver de la GCS y el
+    # Model de eve. El azimut del rotor y el pitch siguen siendo relativos a su link.
     joint:
-      { type: revolute, origin: { xyz: [0, 0, 'tower_height'] }, axis: [0, 0, 1], value: '90 - nacelle_heading_deg' }
+      {
+        type: revolute,
+        origin: { xyz: [0, 0, 'tower_height'] },
+        axis: [0, 0, 1],
+        value: '90 - nacelle_heading_deg + azim_front',
+      }
     semantic:
       material: carcasa GFRP
       description: Góndola. +x local apunta al rotor.

@@ -65,7 +65,7 @@ export class planningModel {
   // expect, sourcing that portion from SQL and the rest (objetivo/loc/meteo/id)
   // from the residual YAML.
   static async getDefault() {
-    const { markersbase, elements } = await markersModel.getMarkers();
+    const { markersbase, elements } = await markersModel.getMarkers({ withJoints: true });
     const assignments = await markersModel.getAssignments();
     return {
       ...initPlanning,

@@ -202,17 +202,33 @@ function applyStateOverrides(state, ns, overrides) {
   }
 }
 
-function buildNamespace(doc, overrides) {
+// The instance's own azimFront (compass, clockwise), the one variable a
+// definition can read that is not its own: the tower is already rotated by it,
+// so an ABSOLUTE heading (the wind turbine's `nacelle_heading_deg`) has to
+// subtract it — `90 - nacelle_heading_deg + azim_front`. eve's Model (lib/model.py)
+// exposes it under the same name. 0 where there is no instance (the editor preview,
+// which draws the model unrotated).
+const AZIM_FRONT = 'azim_front';
+
+function buildNamespace(doc, overrides, azimFront = 0) {
+  const state = doc.state || doc.state_defaults || {};
+  for (const block of [doc.parameters, state, doc.derived]) {
+    if (block && Object.hasOwn(block, AZIM_FRONT)) {
+      throw new DefinitionResolveError(`"${AZIM_FRONT}" is reserved: it is the instance's azimFront`, {
+        link: AZIM_FRONT,
+      });
+    }
+  }
   const ns = {};
   for (const [key, value] of Object.entries(doc.parameters || {})) {
     ns[key] = evalScalar(value, ns);
   }
-  const state = doc.state || doc.state_defaults || {};
   for (const [key, entry] of Object.entries(state)) {
     const value = entry && typeof entry === 'object' && !Array.isArray(entry) && 'value' in entry ? entry.value : entry;
     if (typeof value === 'number') ns[key] = value;
   }
   applyStateOverrides(state, ns, overrides);
+  ns[AZIM_FRONT] = Number.isFinite(azimFront) ? azimFront : 0;
   for (const [key, expr] of Object.entries(doc.derived || {})) {
     try {
       ns[key] = evalScalar(expr, ns);
@@ -327,6 +343,19 @@ function resolveLink(link, ns, resolvedTables) {
   }
 }
 
+function parseDefinition(source) {
+  try {
+    // `merge: true` — the wind turbine's blade_A/B/C links share their
+    // geometry/semantic/inspection via a YAML merge key (`<<: *blade_template`,
+    // see windTurbine's definition.yaml). Without this option the `yaml`
+    // package leaves `<<` as a literal key instead of expanding it, so
+    // `link.geometry` silently comes back undefined for every merged link.
+    return parse(source, { merge: true });
+  } catch (err) {
+    throw new DefinitionResolveError(`Invalid YAML: ${err.message}`);
+  }
+}
+
 /**
  * Resolves a type's definition file into a plain link tree, evaluating every
  * expression against `parameters`+`state`+`derived`. `content`, when given,
@@ -343,21 +372,82 @@ export function resolveDefinitionModel(id, content, overrides) {
     source = fs.readFileSync(filePath, 'utf8');
   }
 
-  let doc;
-  try {
-    // `merge: true` — the wind turbine's blade_A/B/C links share their
-    // geometry/semantic/inspection via a YAML merge key (`<<: *blade_template`,
-    // see windTurbine's definition.yaml). Without this option the `yaml`
-    // package leaves `<<` as a literal key instead of expanding it, so
-    // `link.geometry` silently comes back undefined for every merged link.
-    doc = parse(source, { merge: true });
-  } catch (err) {
-    throw new DefinitionResolveError(`Invalid YAML: ${err.message}`);
-  }
-
+  const doc = parseDefinition(source);
   const ns = buildNamespace(doc, overrides);
   const resolvedTables = resolveTables(doc, ns);
   const links = (doc.links || []).map((link) => resolveLink(link, ns, resolvedTables));
 
   return { format: doc.format ?? null, links };
+}
+
+// ─── Per-instance joints (the 3D scene) ──────────────────────────────────────
+// The scene poses each ElementItem's GLB from its own state (see the client's
+// scene3d/models/applyJoints.js). Only the joints are resolved, not the
+// geometry: the GLB already is the geometry.
+
+// Parsed stored definitions, re-read when the file changes on disk (an edit
+// from the YAML editor), so listing N items of one type parses it once.
+const storedDocs = new Map(); // filePath → { mtimeMs, doc }
+
+function loadStoredDefinition(id) {
+  const filePath = elementTypesModel.getAssetPath(id, 'definition');
+  if (!filePath) return null;
+  const { mtimeMs } = fs.statSync(filePath);
+  const cached = storedDocs.get(filePath);
+  if (cached?.mtimeMs === mtimeMs) return cached.doc;
+  const doc = parseDefinition(fs.readFileSync(filePath, 'utf8'));
+  storedDocs.set(filePath, { mtimeMs, doc });
+  return doc;
+}
+
+const stateDefault = (entry) =>
+  entry && typeof entry === 'object' && !Array.isArray(entry) && 'value' in entry ? entry.value : entry;
+
+// An item's `attributes` mix the YAML state with other per-item parameters,
+// and a state may be non-numeric (`operational_status: parked`). Only the
+// declared NUMERIC state can move a joint; anything else is ignored instead of
+// refused (the strict check of applyStateOverrides is for the editor preview,
+// where an unknown key is the author's typo). Same as eve's Model, which
+// leaves keys outside `state` aside (`ignored_state`).
+function numericStateOf(doc, attributes) {
+  const state = doc.state || doc.state_defaults || {};
+  const overrides = {};
+  for (const [key, value] of Object.entries(attributes || {})) {
+    if (!Object.hasOwn(state, key)) continue;
+    if (typeof stateDefault(state[key]) !== 'number') continue;
+    if (typeof value === 'number' && Number.isFinite(value)) overrides[key] = value;
+  }
+  return overrides;
+}
+
+/**
+ * The moving joints of one instance of a type, evaluated with that instance's
+ * state and azimFront: `[{ name, joint }]`, the same `joint` shape as
+ * resolveDefinitionModel's links. `[]` when the definition has no moving joint,
+ * `null` when the type has no definition. `content`, when given, is evaluated
+ * instead of the stored file (tests). Throws DefinitionResolveError like
+ * resolveDefinitionModel.
+ * @param {number|string} id - ElementType id
+ * @param {Object|null} attributes - the ElementItem's attributes (its state)
+ * @param {{azimFront?: number|null, content?: string}} [options] - the item's azimFront
+ *   (`azim_front` in the expressions; null → 0) and a definition YAML to use instead of the stored one
+ * @returns {Array<{name: string, joint: Object}>|null}
+ */
+export function resolveInstanceJoints(id, attributes, { azimFront, content } = {}) {
+  const doc = content === undefined ? loadStoredDefinition(id) : parseDefinition(content);
+  if (!doc) return null;
+  const ns = buildNamespace(doc, numericStateOf(doc, attributes), azimFront ?? 0);
+  return (doc.links || [])
+    .filter((link) => (link.joint?.type ?? 'fixed') !== 'fixed')
+    .map((link) => {
+      try {
+        return { name: link.name, joint: resolveJoint(link.joint, ns) };
+      } catch (err) {
+        if (err instanceof DefinitionResolveError) {
+          err.link = err.link ?? link.name;
+          throw err;
+        }
+        throw new DefinitionResolveError(err.message, { link: link.name });
+      }
+    });
 }

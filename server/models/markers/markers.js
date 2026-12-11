@@ -8,14 +8,39 @@ import { logger } from '../../common/logger.js';
 import { elementGroupsModel } from './elementGroups.js';
 import { warnUnknownParameterKeys, applyParameterDefaults } from './elementItems.js';
 import { resolveEffectiveParameterDefs } from './elementTypes.js';
+import { resolveInstanceJoints } from './definitionResolver.js';
+
+// `joints` of each item for the 3D scene (client scene3d/models/applyJoints.js):
+// its state turned into joint angles by the type's definition. A type whose
+// definition fails to resolve is reported once and its items get `null` (the
+// scene then draws them in their rest pose) — it never breaks the listing.
+function makeJointsResolver() {
+  const failedTypes = new Set();
+  return (typeId, item) => {
+    if (!typeId || failedTypes.has(typeId)) return null;
+    try {
+      return resolveInstanceJoints(typeId, item.attributes, { azimFront: item.azimFront });
+    } catch (error) {
+      failedTypes.add(typeId);
+      logger.warn('Element type definition does not resolve, its items keep their rest pose', {
+        typeId,
+        link: error.link,
+        expression: error.expression,
+        error: error.message,
+      });
+      return null;
+    }
+  };
+}
 
 // Builds one `elements[]` entry (a group + its items) in the legacy shape,
 // adding `itemId`/`groupId`/`attributes` on each item and `attributes` on the
 // group (additive — every field the client already reads is still there, in
 // the same place). `attributes` is what lets get_registered_objects
 // (mcp_server) hand the LLM structured data instead of parsing `description`
-// free text.
-function groupToLegacy(group) {
+// free text. `jointsOf`, when given, adds each item's `joints` (the 3D scene's
+// only; the LLM never gets them).
+function groupToLegacy(group, jointsOf) {
   const items = (group.items || []).map((item) => ({
     latitude: item.latitude,
     longitude: item.longitude,
@@ -26,6 +51,7 @@ function groupToLegacy(group) {
     itemId: item.id,
     groupId: group.id,
     attributes: item.attributes,
+    ...(jointsOf && { joints: jointsOf(group.typeId, item) }),
   }));
   return {
     groupId: group.id,
@@ -65,8 +91,10 @@ export const markersModel = {
   // Legacy shape: { markersbase: [...], elements: [...] }
   // `groupIds`, when given, restricts `elements` to those groups only —
   // used by get_registered_objects (mcp_server) to avoid dumping every
-  // registered group into the LLM's context at once.
-  async getMarkers({ groupIds } = {}) {
+  // registered group into the LLM's context at once. `withJoints` adds each
+  // item's resolved `joints` for the 3D scene (planningModel.getDefault, what
+  // the client loads); off for every other caller.
+  async getMarkers({ groupIds, withJoints = false } = {}) {
     const groupWhere = { deletedAt: null };
     if (Array.isArray(groupIds) && groupIds.length > 0) {
       groupWhere.id = { [Op.in]: groupIds };
@@ -78,9 +106,10 @@ export const markersModel = {
       }),
       sequelize.models.Base.findAll(),
     ]);
+    const jointsOf = withJoints ? makeJointsResolver() : undefined;
     return {
       markersbase: bases.map(baseToLegacy),
-      elements: groups.map(groupToLegacy),
+      elements: groups.map((group) => groupToLegacy(group, jointsOf)),
     };
   },
 
