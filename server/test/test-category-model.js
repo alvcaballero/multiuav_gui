@@ -30,7 +30,12 @@ describe('categoryModel writes', () => {
   });
 
   test('refuses an invalid body before writing, with the path of every problem', async () => {
-    const name = categoryModel.getAll()[0];
+    // The first one nobody extends: breaking a parent also breaks its variants, and the catalog reports each of
+    // them too, so the single expected error would become several.
+    const all = categoryModel.getAll();
+    const parents = new Set(all.map((candidate) => categoryModel.getCategoryRaw(candidate).extends));
+    const name = all.find((candidate) => !parents.has(candidate));
+    assert.ok(name, 'a category with no variants');
     const before = structuredClone(categoryModel.getCategory(name));
     const body = { subscribers: { position: { nmae: '/gps', messageType: 'sensor_msgs/NavSatFix' } } };
 
