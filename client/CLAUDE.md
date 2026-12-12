@@ -384,6 +384,8 @@ export const migrateNewFeature = (oldState) => {
 bump to its versions and fix conflicts the way it does. We stay ahead on `maplibre-gl` (6.x), `react-router-dom`
 and `@eslint-react`, and use `@vitejs/plugin-react` where traccar still has `plugin-react-swc` (Vite 8 warns SWC is no longer needed).
 Node >= 22 (`.nvmrc`): `vite-plugin-static-copy` 4 requires it. React 19's automatic runtime means no `import React`.
+To sync, use the `sync-traccar` skill (`client/.claude/skills/sync-traccar/`): the steps, what to keep, and the traps
+already hit. Where traccar-web is on this machine: `TRACCAR_WEB_DIR` in `infra/local.env`; what it is: `infra/external.md`.
 
 ### The map's worker in the production build
 

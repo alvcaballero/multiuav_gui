@@ -110,3 +110,9 @@ tipo y estructuras distintas, así que interfaces separadas no harían convivir 
 | gcs_eevee_assistant (eve) | [arpoma16/gcs_eevee_assistant](https://github.com/arpoma16/gcs_eevee_assistant), checkout hermano de `llm_planner_gcs` (no submódulo; `EVE_DIR`) | eve `0.81.1` fijo; Node 24 (`.nvmrc`; el server corre en 20) | Motor de chat alternativo (`chat.metadata.engine === 'eve'`): agentes `assistant`, `monitor`, `planner_sandbox`. `npm run dev:assistant` (`:2000`) o `dev:all` (`:3300`, un path por agente). Necesita el MCP en http (`:3001`). Plan activo: `docs/plans/eve.md`; config: `server/CLAUDE.md` › eve Agent Bridge |
 | glyphserver | [Geodan/glyphserver](https://github.com/Geodan/glyphserver) | `master` | `compose.map.yaml` (`GLYPHSERVER_DIR`) |
 | Imagen ROS bridge `muavgcs:ros1` | Dockerfile del workspace ROS 1 | — | `compose.ros1.yaml`. Lo que lleva: `guides/ros1-workspace.md` |
+
+## Referencia de código (no corre, se lee)
+
+| Pieza | Repo | Versión | Para qué |
+|---|---|---|---|
+| traccar-web | [traccar/traccar-web](https://github.com/traccar/traccar-web) | `master` (`TRACCAR_WEB_DIR`) | El cliente web sigue su `package.json`, `vite.config.js` y `eslint.config.js`, y la capa del mapa (`client/src/map/`) nació de su `src/map/`. Para sincronizar: la skill `sync-traccar` (`client/.claude/skills/`) y `client/CLAUDE.md` › Dependencies follow traccar-web |
