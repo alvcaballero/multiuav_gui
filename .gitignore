@@ -48,7 +48,9 @@ postgres_data
 
 # IDE and editor files
 .vscode/
-.claude/
+# Claude Code: local settings stay private, the skills are versioned
+**/.claude/*
+!**/.claude/skills/
 .vs/
 .idea/
 *.swp
