@@ -5,8 +5,8 @@
 ```
 client/
 ├── index.html              # Vite entry point
-├── vite.config.js          # Vite configuration
-├── package.json            # Dependencies (React 19, MUI v7, MapLibre)
+├── vite.config.js          # Vite 8 (Rolldown) configuration
+├── package.json            # Dependencies (React 19, MUI 9, MapLibre 6); Node >= 22 (.nvmrc)
 ├── eslint.config.js        # ESLint configuration
 ├── build/                  # Production build output
 ├── public/                 # Static assets
@@ -377,6 +377,27 @@ export const migrateNewFeature = (oldState) => {
 ```
 
 ## Notes
+
+### Dependencies follow traccar-web
+
+`package.json`, `vite.config.js` and `eslint.config.js` track [traccar-web](https://github.com/traccar/traccar-web):
+bump to its versions and fix conflicts the way it does. We stay ahead on `maplibre-gl` (6.x), `react-router-dom`
+and `@eslint-react`, and use `@vitejs/plugin-react` where traccar still has `plugin-react-swc` (Vite 8 warns SWC is no longer needed).
+Node >= 22 (`.nvmrc`): `vite-plugin-static-copy` 4 requires it. React 19's automatic runtime means no `import React`.
+
+### The map's worker in the production build
+
+maplibre-gl v6 starts its worker from `new URL('./maplibre-gl-worker.mjs', import.meta.url)`, a file next to the chunk
+that holds maplibre. Nothing imports it, so the bundler never emits it; without it the map loads but never draws a
+GeoJSON source, and nothing reports an error. Two separate fixes, one per mode (check both: `npm run start` and
+`npm run build && npm run preview`):
+
+- **dev**: `optimizeDeps.exclude: ['maplibre-gl']`, or the pre-bundle moves the module away from its worker.
+- **build**: `viteStaticCopy` copies `maplibre-gl-worker.mjs` and `maplibre-gl-shared.mjs` into `assets/` with
+  `rename: { stripBase: true }` (without it the plugin keeps `node_modules/…` in the path), and `mjs` is in the PWA
+  precache so the map also starts offline. After a build, an old service worker can serve the previous one: hard reload.
+
+`build/` is in `.gitignore`: `fd`/`eza` need `-I` to list it.
 
 ### `SwipeConfirm` scope — not a chat/agent confirmation gate
 

@@ -12,7 +12,7 @@ MultiUAV-GUI is a Ground Control Station (GCS) for commanding and monitoring het
 
 | Directory | Purpose                                                     | Local Docs         |
 | --------- | ----------------------------------------------------------- | ------------------ |
-| `client/` | Web UI (React 19/Vite/MUI v7)                               | `client/CLAUDE.md` |
+| `client/` | Web UI (React 19/Vite 8/MUI 9)                             | `client/CLAUDE.md` |
 | `server/` | Backend server                                              | `server/CLAUDE.md` |
 | `infra/`  | Cómo LEVANTARLO: compose, tmuxinator, `setup.sh`, guías     | `infra/README.md`  |
 | `docs/`   | Decisiones, planes, referencia para personas, imágenes      | ver abajo          |
