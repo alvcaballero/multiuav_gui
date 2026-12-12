@@ -1,16 +1,25 @@
 import { Fragment, memo, useState, useMemo } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import {
+  Area,
   CartesianGrid,
+  ComposedChart,
   Line,
   Legend,
-  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
-import { FormControl, InputLabel, Select, Box, MenuItem, CircularProgress } from '@mui/material';
+import {
+  FormControl,
+  InputLabel,
+  Select,
+  Box,
+  MenuItem,
+  CircularProgress,
+  useTheme,
+} from '@mui/material';
 import { routeColor, routeColorKey } from '../../common/util/styles/routeColors';
 import { makeStyles } from 'tss-react/mui';
 import { missionActions } from '../../store';
@@ -82,8 +91,8 @@ const CustomTooltip = ({ active, payload, label }) => {
           </div>
           <div className={classes.tooltipRoute} style={{ color: item.color }}>
             {item.uavheight
-              ? `Terreno: ${item.elevation} m - UAV: ${item.uavheight} m`
-              : `Terreno: ${item.elevation} m`}
+              ? `Terreno: ${item.terrain_elevation} m - UAV: ${item.uavheight} m`
+              : `Terreno: ${item.terrain_elevation} m`}
           </div>
         </Fragment>
       ))}
@@ -141,6 +150,7 @@ const applyAltitudeDelta = (elevProfile, currentWaypoints, profileCoordinates) =
 // re-render doesn't re-run the elevation-profile effect/recharts diff on every tick.
 const MissionElevation = memo(({ active = true }) => {
   const { classes } = useStyles();
+  const theme = useTheme();
   const dispatch = useDispatch();
   const [selectRT, setSelectRT] = useState(-1);
   const [loading, setLoading] = useState(false);
@@ -158,10 +168,10 @@ const MissionElevation = memo(({ active = true }) => {
   const chartData = useMemo(() => selectedItems.flatMap((item) => item.data), [selectedItems]);
 
   const { minValue, maxValue, range } = useMemo(() => {
-    const elevations = chartData.map((p) => Number(p.elevation));
+    const terrainElevations = chartData.map((p) => Number(p.terrain_elevation));
     const uavHeights = chartData.map((p) => (p.uavheight ? Number(p.uavheight) : 0));
 
-    const min = elevations.length > 0 ? Math.min(...elevations) : 0;
+    const min = terrainElevations.length > 0 ? Math.min(...terrainElevations) : 0;
     const max = uavHeights.length > 0 ? Math.max(...uavHeights) : 0;
     const span = max - min || 10;
 
@@ -246,7 +256,7 @@ const MissionElevation = memo(({ active = true }) => {
       {active && (
         <div className={classes.chart}>
           <ResponsiveContainer>
-            <LineChart data={chartData} margin={{ top: 10, right: 40, left: 0, bottom: 10 }}>
+            <ComposedChart data={chartData} margin={{ top: 10, right: 40, left: 0, bottom: 10 }}>
               <XAxis dataKey="length" type="number" domain={['dataMin', 'dataMax']} />
               <YAxis
                 type="number"
@@ -258,13 +268,18 @@ const MissionElevation = memo(({ active = true }) => {
               <Legend />
               {selectedItems.map((item, idx) => (
                 <Fragment key={`route-${idx}`}>
-                  <Line
+                  <Area
                     type="monotone"
-                    dataKey="elevation"
+                    dataKey="terrain_elevation"
                     data={item.data}
                     name={item.name}
                     stroke={item.color}
-                    activeDot={{ r: 8 }}
+                    strokeOpacity={0.4}
+                    strokeWidth={1}
+                    fill={item.color}
+                    fillOpacity={0.18}
+                    baseValue="dataMin"
+                    activeDot={{ r: 4 }}
                   />
                   <Line
                     connectNulls
@@ -272,11 +287,23 @@ const MissionElevation = memo(({ active = true }) => {
                     data={item.data}
                     name={`${item.name}-v`}
                     stroke={item.color}
-                    strokeDasharray="5 5"
+                    strokeWidth={2.5}
+                    dot={{
+                      r: 4,
+                      fill: item.color,
+                      stroke: theme.palette.background.paper,
+                      strokeWidth: 1.5,
+                    }}
+                    activeDot={{
+                      r: 6,
+                      fill: item.color,
+                      stroke: theme.palette.background.paper,
+                      strokeWidth: 2,
+                    }}
                   />
                 </Fragment>
               ))}
-            </LineChart>
+            </ComposedChart>
           </ResponsiveContainer>
           {chartData.length === 0 && (
             <div className={classes.chartOverlay}>Sin datos de elevación</div>

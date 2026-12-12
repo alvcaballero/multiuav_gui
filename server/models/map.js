@@ -224,7 +224,7 @@ export class mapModel {
         const point = routeData[pointIndex];
 
         // Añadir datos de elevación del terreno
-        point.elevation = Number(elevationResult.elevation).toFixed(1);
+        point.terrain_elevation = Number(Number(elevationResult.elevation).toFixed(1));
         point.lat = Number(elevationResult.location.lat);
         point.lng = Number(elevationResult.location.lng);
         point.rt = routeIndex;
