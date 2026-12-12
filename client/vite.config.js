@@ -27,27 +27,26 @@ export default defineConfig(({ mode }) => ({
   build: {
     outDir: 'build',
     target: 'es2022',
-    rollupOptions: {
+    // Vite 8 bundles with Rolldown: `manualChunks` is deprecated in favour of `codeSplitting.groups`.
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (/node_modules\/(react|react-dom|react-redux|@reduxjs)\//.test(id)) {
-            return 'vendor-react';
-          }
-          if (/node_modules\/(@mui|@emotion|tss-react)\//.test(id)) {
-            return 'vendor-mui';
-          }
-          if (
-            /node_modules\/(maplibre-gl|@maplibre|@mapbox\/mapbox-gl-draw|@mapbox\/mapbox-gl-rtl-text)\//.test(
-              id,
-            )
-          ) {
-            return 'vendor-map';
-          }
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor-react',
+              test: /node_modules\/(react|react-dom|react-redux|@reduxjs)\//,
+            },
+            { name: 'vendor-mui', test: /node_modules\/(@mui|@emotion|tss-react)\// },
+            {
+              name: 'vendor-map',
+              test: /node_modules\/(maplibre-gl|@maplibre|@mapbox\/mapbox-gl-draw|@mapbox\/mapbox-gl-rtl-text)\//,
+            },
+          ],
         },
       },
     },
   },
-  esbuild: {
+  oxc: {
     target: 'es2022',
   },
   optimizeDeps: {
@@ -57,9 +56,6 @@ export default defineConfig(({ mode }) => ({
     // and every GeoJSON source stays unprocessed — data present, nothing ever rendered.
     // Serving the package from its own directory keeps the worker URL resolvable.
     exclude: ['maplibre-gl'],
-    esbuildOptions: {
-      target: 'es2022',
-    },
   },
   plugins: [
     svgr(),
@@ -69,7 +65,8 @@ export default defineConfig(({ mode }) => ({
       workbox: {
         navigateFallbackDenylist: [/^\/api/],
         maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
-        globPatterns: ['**/*.{js,css,html,woff,woff2,mp3}'],
+        // `mjs`: maplibre's worker, so the map also starts offline
+        globPatterns: ['**/*.{js,mjs,css,html,woff,woff2,mp3}'],
       },
       manifest: {
         name: 'Drone Control Panel',
@@ -93,6 +90,20 @@ export default defineConfig(({ mode }) => ({
     viteStaticCopy({
       targets: [
         { src: 'node_modules/@mapbox/mapbox-gl-rtl-text/dist/mapbox-gl-rtl-text.js', dest: '' },
+        // maplibre-gl v6 starts its worker from `new URL('./maplibre-gl-worker.mjs', import.meta.url)`,
+        // i.e. next to the chunk that holds maplibre (`assets/`). Nothing imports that file statically,
+        // so the bundler never emits it: without these copies the production build loads the map but
+        // never processes a GeoJSON source (nothing is drawn, no error). The worker imports
+        // `./maplibre-gl-shared.mjs`, so both travel together. `optimizeDeps.exclude` only covers dev.
+        {
+          src: [
+            'node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs',
+            'node_modules/maplibre-gl/dist/maplibre-gl-shared.mjs',
+          ],
+          dest: 'assets',
+          // without this the plugin keeps the folders: assets/node_modules/maplibre-gl/dist/…
+          rename: { stripBase: true },
+        },
       ],
     }),
   ],
