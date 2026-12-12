@@ -1,5 +1,3 @@
-import React from 'react';
-
 const SEGMENTS = 24;
 export const WIRE_COLOR = '#ff9800'; // default shared with GeometryWireframe —
 // wireframe + orange visually marks this as the YAML-derived approximation,

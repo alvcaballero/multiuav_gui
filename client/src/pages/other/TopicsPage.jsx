@@ -1,4 +1,3 @@
-import React from 'react';
 import SquareMove from './SquareMove';
 import { Divider } from '@mui/material';
 const TopicsPage = () => {

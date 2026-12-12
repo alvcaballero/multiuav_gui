@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Box, Button, Checkbox, FormControlLabel, Typography } from '@mui/material';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls, Bounds, Html } from '@react-three/drei';

@@ -57,7 +57,8 @@ export const useDeviceCapabilities = (device) => {
     gimbal: types.has(CommandType.GIMBAL),
     // Same rule as the server's subscription: the unit has `obstacle_sensing` (model + its switches), so
     // a slot the category declares but this device never subscribes does not show an empty widget
-    obstacle: Boolean(device?.capabilities?.includes('obstacle_sensing')) && 'obstacle_info' in subscribers,
+    obstacle:
+      Boolean(device?.capabilities?.includes('obstacle_sensing')) && 'obstacle_info' in subscribers,
     // The device has the lidar (the server's verdict: model + the unit's switches) AND its interface
     // can stream the cloud (an on-demand slot)
     lidar: Boolean(device?.capabilities?.includes('lidar_3d')) && 'lidar_3d_points' in subscribers,

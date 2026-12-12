@@ -1,4 +1,3 @@
-import React from 'react';
 import { List, ListItemButton, ListItemIcon, ListItemText } from '@mui/material';
 import BuildIcon from '@mui/icons-material/Build';
 import SmartphoneIcon from '@mui/icons-material/Smartphone';

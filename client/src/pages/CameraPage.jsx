@@ -1,4 +1,4 @@
-import React, { Fragment, useState } from 'react';
+import { Fragment, useState } from 'react';
 import Navbar from '../components/layout/Navbar';
 import { Menu } from '../components/layout/Menu';
 import MainToolbar from '../components/layout/MainToolbar';

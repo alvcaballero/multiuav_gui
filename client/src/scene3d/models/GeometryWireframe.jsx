@@ -1,4 +1,3 @@
-import React from 'react';
 import { WIRE_COLOR } from './definitionPrimitives';
 
 export const FALLBACK_GEOMETRY = {

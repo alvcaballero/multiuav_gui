@@ -1,4 +1,3 @@
-import React from 'react';
 import { IconButton, Toolbar, Typography, Switch } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import SaveAltIcon from '@mui/icons-material/SaveAlt';

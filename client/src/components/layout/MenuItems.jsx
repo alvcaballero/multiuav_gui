@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 
 import { Button, Menu, MenuItem, Fade } from '@mui/material';
 import UploadButtons from '../../common/components/uploadButton';

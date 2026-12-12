@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback } from 'react';
 import { useDispatch, connect } from 'react-redux';
 import { useAsyncTask } from './reactHelper';
 import alarm from './resources/alarm.mp3';

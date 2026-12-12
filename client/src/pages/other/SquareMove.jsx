@@ -1,5 +1,5 @@
 // SquareMove.js
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { makeStyles } from 'tss-react/mui';
 
 import { mapIconKey, mapIcons, frontIcons } from '../../map/core/preloadImages';

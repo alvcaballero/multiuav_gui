@@ -103,7 +103,7 @@ export const parseKmlElements = (kmlText, towerTypeId) => {
  * @returns {{ mission: Object, name: string } | null} null si el formato no es soportado
  */
 export const parseMissionFile = ({ name, data }) => {
-  let cleanName = name;
+  let cleanName;
   let mission;
 
   if (name.endsWith('.yaml') || name.endsWith('.yml')) {

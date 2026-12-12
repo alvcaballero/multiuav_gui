@@ -1,4 +1,3 @@
-import React from 'react';
 import { Grid, Typography } from '@mui/material';
 
 const MISSION_ITEMS = 'id,initTime,endTime,status';

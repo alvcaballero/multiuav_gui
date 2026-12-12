@@ -1,4 +1,3 @@
-import React from 'react';
 import { TextField, MenuItem, FormControlLabel, Checkbox, Grid, Typography } from '@mui/material';
 
 const toNumber = (raw) => {

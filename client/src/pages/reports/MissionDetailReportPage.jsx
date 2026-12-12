@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import { useSelector } from 'react-redux';
 import { useNavigate, useParams } from 'react-router-dom';
 
@@ -185,7 +185,7 @@ const MissionDetailReportPage = () => {
       throw Error(await response.text());
     }
     const response2 = await fetch(`/api/missions/tasks?missionId=${id}`);
-    let mytasks = [];
+    let mytasks;
     if (response2.ok) {
       mytasks = await response2.json();
       setTasks(mytasks);
