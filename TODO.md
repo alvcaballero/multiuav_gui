@@ -415,10 +415,42 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
   - `client/src/scene3d/core/MapTileGround.jsx:81-100` (7x7) y `MapVectorGround.jsx` (5x5) cargan una grilla fija
     alrededor de `scene3d.origin`: pasados ~2.6 km el dron vuela sobre el vacío
 
+- [ ] **Elevación del terreno en el mapa y en el 3D, y ver lo que está bajo el agua** (Client + Server)
+  - Mapa MapLibre: hoy es plano. No hay fuente `raster-dem`, ni `setTerrain`, ni hillshade (`client/src/map/core/`,
+    estilo en `martinStyle.js`). Falta una fuente de elevación (DEM) y activar el relieve en 3D con el pitch
+  - Vista 3D (`scene3d/`): el suelo es plano (`MapTileGround.jsx`, `MapVectorGround.jsx`) y el agua un plano con
+    textura (`R3FCanvas.jsx`, `textures.js`). Falta darle relieve a la malla con el mismo DEM, y que los
+    waypoints, las rutas y los devices se asienten sobre el terreno (hoy la altura es relativa a un plano)
+  - Bajo el agua: el plano de agua tapa todo. Para el UUV y los elementos sumergidos hace falta agua translúcida (o
+    un corte) y batimetría para el fondo; los devices con `pos[2]` negativo hoy quedarían ocultos
+  - Decidir de dónde sale el DEM y la batimetría: el servidor ya calcula `terrain_elevation` para el perfil de la
+    misión; reusar esa fuente, o una de teselas servida por el server (hay modo offline). La batimetría es otro
+    dato distinto del DEM terrestre
+  - Hacerlo junto con "Suelo 3D que siga a la cámara" (la grilla de teselas) y "Consolidar la conversión geo↔XYZ"
+    (la altitud pasa a depender del terreno)
+
 - [ ] **Consolidar la conversión geo↔XYZ**
   - Helpers inversos locales en `client/src/pages/Scene3DEditorPage.jsx:50-75` y `:619-622` → a
     `client/src/scene3d/core/convertion.js`. Revisar los `MercatorCoordinate` directos de `MapMissions3D.js` y
     `MapMarkers3D.js` (ojo: unos usan Z relativa y otros absoluta)
+
+- [ ] **Modelos 3D propios para los genéricos de cada tipo** (Client + Server)
+  - `generic_multirotor`, `generic_fixed_wing`, `generic_vtol`, `generic_flapping_wing` y `generic_ugv`
+    (`server/config/devices/device_models/`) usan `model3d: dji_M300` como placeholder: un ala fija, un vtol o un
+    rover sin modelo propio se dibuja como un multirotor en la vista 3D. Solo `generic_usv` tiene el suyo
+    (`tug_boat_aerosub`)
+  - Falta un GLB por tipo (carpeta `generic_<tipo>/model.glb`) y apuntar el `model3d` ahí. Con licencia que permita
+    redistribuirlo en el repo; si no, va a `server/data/device-models/`
+
+- [ ] **Iconos del mapa por tipo de vehículo: pulirlos** (`client/src/map/core/preloadImages.js`)
+  - `rover.svg` (ugv) es un dibujo simple hecho de relleno; falta uno de diseño
+  - Sin verificar en el navegador: el vtol (viewBox cuadrado nuevo), el rover y un device de cada tipo en el mapa
+
+- [ ] **Alta de device models desde la UI**
+  - Hoy un modelo propio (privado o no) se copia a mano a `server/data/device-models/<key>/` y hay que reiniciar el
+    server para que lo lea. Falta subir el `model.yaml` y el GLB desde la UI y recargar el catálogo sin reiniciar
+  - Los devices ya creados guardan su `deviceModel` en la DB: al aparecer un modelo nuevo no se reasignan solos
+    (un device creado con el genérico sigue dibujando el genérico hasta que se le cambie el modelo)
 
 - [ ] **Persistir el origen 3D**
   - `client/src/store/session.js:31` arranca siempre en Sevilla y `updateScene3dOrigin` (`:105`) no persiste.
