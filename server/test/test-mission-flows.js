@@ -106,6 +106,30 @@ describe('manual flow', () => {
     assert.ok(await until(async () => (await missionModel.getMissionValue(missionId)).status === M.COMPLETED));
   });
 
+  test('a task is stamped with its real start the first time it is commanded, not with the graph creation', async () => {
+    const { missionId } = await missionModel.loadMissionManual(maritime());
+    const created = (await byKey(missionId)).T2.initTime.getTime();
+    await new Promise((r) => setTimeout(r, 15));
+
+    // not commanded yet: untouched by other updates
+    await missionModel.editTask({ id: (await byKey(missionId)).T2.id, currentWp: 1 });
+    assert.equal((await byKey(missionId)).T2.initTime.getTime(), created);
+
+    const id = (await byKey(missionId)).T2.id;
+    await missionModel.editTask({ id, status: T.COMMANDED });
+    const started = (await byKey(missionId)).T2.initTime.getTime();
+    assert.ok(started > created, 'restamped when commanded');
+
+    // later updates (and the same status again) keep it; an explicit one wins
+    await new Promise((r) => setTimeout(r, 15));
+    await missionModel.editTask({ id, status: T.COMMANDED });
+    await missionModel.editTask({ id, status: T.RUNNING });
+    assert.equal((await byKey(missionId)).T2.initTime.getTime(), started);
+    const explicit = new Date('2026-01-01T00:00:00Z');
+    await missionModel.editTask({ id, initTime: explicit });
+    assert.equal((await byKey(missionId)).T2.initTime.getTime(), explicit.getTime());
+  });
+
   test('a repeated command does not touch a running mission', async () => {
     const { missionId } = await missionModel.loadMissionManual(maritime());
     await missionModel.commandMissionManual(missionId);

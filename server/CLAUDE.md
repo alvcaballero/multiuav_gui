@@ -372,8 +372,9 @@ systems: `GET /missions/routes` (MCP `resources.ts`) and `POST /missions/sendTas
 
 **Known gaps:** planners still emit `route[]` (no dependencies in the automatic flow);
 `validateMissionCollission` treats tasks ordered by the graph as concurrent (possible
-false inter-UAV conflicts); `MissionTask.initTime` is the creation time, not the start
-time, so per-task report windows (events, flown track) of two tasks on one device overlap.
+false inter-UAV conflicts). `MissionTask.initTime` is created with the graph but `editTask` restamps it the first
+time the task is `commanded` (its real start), so the report windows of two tasks on one device do not overlap; a
+task that never got commanded keeps the creation time.
 
 **Mission planners** (`models/planners/`; test `test/test-planners.js`; decisions: `docs/decisions/planner-api.md`).
 The planners the GCS can ask for a mission are in `config/planning/planners.yaml` (zod `schemas/zod/planner.js`,

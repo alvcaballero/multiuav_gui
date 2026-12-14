@@ -156,10 +156,6 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     `collisionDetector`. Al entrar, `planner.md` se achica (§CONFLICT RESOLUTION pasa a "llamá la tool"); sincronizar
     `plannerFast.md`. Nunca reasigna ni dropea un target sin avisar (invariante R.4)
 
-- [ ] **`MissionTask` con hora de inicio real**
-  - `initTime` es la creación (`server/schemas/database/missionTask.model.js:57`): los reportes (eventos,
-    trayectoria) de dos tareas de un mismo device se solapan
-
 - [ ] **Leer los parámetros del vehículo por MAVLink** (`PARAM_REQUEST_READ`)
   - Para verificar el device model contra el vehículo real. Los números de geometría del `standard_vtol` son de
     PX4 SITL: un vehículo real con otros parámetros da avisos equivocados. Con eso la geometría en ala podría pasar

@@ -257,8 +257,13 @@ export class missionModel {
     if (!task) {
       return null;
     }
+    // Every task is created together with the graph, so `initTime` would be the creation of the mission, not the
+    // start of the task: the reports (events, flown track) of two tasks of one device would overlap. It is
+    // restamped the first time the task is commanded, when it really starts.
+    const startsNow = status === TASK_STATUS.COMMANDED && task.status !== TASK_STATUS.COMMANDED && !initTime;
     if (status) task.status = status;
     if (initTime) task.initTime = initTime;
+    else if (startsNow) task.initTime = new Date();
     if (endTime) task.endTime = endTime;
     if (result) task.result = result;
     if (currentWp !== undefined) task.currentWp = currentWp;
