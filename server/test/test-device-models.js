@@ -376,6 +376,27 @@ describe('capabilities', () => {
     });
   });
 
+  test('camera streams and file sources are refused for a unit whose model lacks the capability', () => {
+    const cam = [{ type: 'WebRTC', host: '10.0.0.1' }];
+    const files = [{ type: 'ftp' }];
+    const sent = (device, extra) => deviceModelsModel.sourcesProblem({ ...device, ...extra });
+    // fuvex declares no capability at all
+    assert.deepEqual(sent(dev('fuvex', 'external_telemetry'), { camera: cam }), {
+      path: ['camera'],
+      message: "model 'fuvex' has no 'camera_stream' capability: it cannot have camera",
+    });
+    assert.equal(sent(dev('fuvex', 'external_telemetry'), { files }).path[0], 'files');
+    // standard: always; optional: only once the unit switches it on, and it can be switched off again
+    assert.equal(sent(dev('bcr_bot', 'agv'), { camera: cam }), null);
+    assert.ok(sent(dev('x500_aerosub', 'px4_ros2'), { camera: cam }), 'optional: off until enabled');
+    assert.equal(sent(dev('x500_aerosub', 'px4_ros2', { camera_stream: true }), { camera: cam }), null);
+    assert.ok(sent(dev('bcr_bot', 'agv', { camera_stream: false }), { camera: cam }));
+    // nothing sent, nothing judged; a generic ('*') or unknown model has them all
+    assert.equal(sent(dev('fuvex', 'external_telemetry'), { camera: [], files: undefined }), null);
+    assert.equal(sent(dev('generic_multirotor', 'px4_ros2'), { camera: cam, files }), null);
+    assert.equal(sent(dev('no_such_model', 'px4_ros2'), { camera: cam, files }), null);
+  });
+
   test('an onboard capability (lidar) needs no interface: it counts when the model declares it', () => {
     assert.ok(caps(dev('bcr_bot', 'agv')).includes('lidar_2d'));
     assert.ok(!caps(dev('x500', 'px4_ros2')).includes('lidar_3d'), 'optional: off until enabled');

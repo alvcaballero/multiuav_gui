@@ -113,12 +113,22 @@ describe('device API: protocol ↔ category', () => {
   });
 
   test('a camera needs the host of its stream, except a Websocket one', async () => {
-    const ros = { name: 'p_cam', category: 'px4_ros2', protocol: 'ros' };
+    // x500 (the px4_ros2 default) has `camera_stream` optional: this unit has it on
+    const ros = { name: 'p_cam', category: 'px4_ros2', protocol: 'ros', attributes: { capabilities: { camera_stream: true } } };
     const noHost = await create({ ...ros, camera: [{ type: 'WebRTC', source: 'main' }] });
     assert.equal(noHost.statusCode, 400);
     assert.deepEqual(noHost.body.error[0].path, ['camera', 0, 'host']);
     assert.equal((await create({ ...ros, camera: [{ type: 'Websocket', source: 'main' }] })).statusCode, 201);
     assert.equal((await create({ ...ros, name: 'p_cam2', camera: [{ type: 'WebRTC_env', source: 'main', host: '10.0.0.5' }] })).statusCode, 201);
+  });
+
+  test('a camera is refused for a unit without the camera_stream capability', async () => {
+    const off = await create({ name: 'p_nocam', category: 'px4_ros2', protocol: 'ros', camera: [{ type: 'Websocket', source: 'main' }] });
+    assert.equal(off.statusCode, 400);
+    assert.deepEqual(off.body.error[0].path, ['camera']);
+    assert.match(off.body.error[0].message, /camera_stream/);
+    // no camera sent: nothing to refuse
+    assert.equal((await create({ name: 'p_nocam2', category: 'px4_ros2', protocol: 'ros' })).statusCode, 201);
   });
 
   test('an unknown device answers 404', async () => {

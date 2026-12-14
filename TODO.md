@@ -164,9 +164,6 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     PX4 SITL: un vehículo real con otros parámetros da avisos equivocados. Con eso la geometría en ala podría pasar
     de warning a error
 
-- [ ] **Rechazar en el server `camera[]` / `files[]` de un device sin `camera_stream` / `file_download`**
-  - Hoy solo se ocultan en el formulario, sin borrarlos
-
 - [ ] **Abort y Pause como commands compuestos del server** (Server + Client)
   - `client/src/pages/device/useMissionActions.js` encadena StopMission + ReturnHome y guarda `paused` en local:
     la UI y el LLM no ven lo mismo. Hace falta un command compuesto y un estado `paused` en la tarea

@@ -230,6 +230,35 @@ export class deviceModelsModel {
   }
 
   /**
+   * The camera streams and the file sources a request SENDS need the capability that serves them
+   * (`camera_stream`, `file_download`): the forms only hide them for a unit without it. The same rule as the
+   * client's `capabilityEnabled`: the capability the MODEL declares (`standard`, or `optional` switched on in the
+   * unit's `attributes.capabilities`), never what its interface implements. A model that is unknown or `'*'` has
+   * them all. Only what is sent is judged, not what is stored: a model change must not trap a device that kept
+   * its sources.
+   * @param {{ deviceModel?: string, attributes?: object, camera?: unknown[], files?: unknown[] }} device the device it
+   *   leaves, with the `camera` / `files` of the request
+   * @returns {{ path: string[], message: string } | null}
+   */
+  static sourcesProblem({ deviceModel, attributes, camera, files }) {
+    const model = models[deviceModel];
+    if (!model || model.capabilities === '*') return null;
+    const declared = model.capabilities ?? {};
+    const overrides = attributes?.capabilities ?? {};
+    const has = (name) => name in declared && (overrides[name] ?? declared[name] === 'standard');
+    const sources = [
+      ['camera', camera, 'camera_stream'],
+      ['files', files, 'file_download'],
+    ];
+    for (const [field, list, capability] of sources) {
+      if (Array.isArray(list) && list.length > 0 && !has(capability)) {
+        return { path: [field], message: `model '${deviceModel}' has no '${capability}' capability: it cannot have ${field}` };
+      }
+    }
+    return null;
+  }
+
+  /**
    * What a planner is told about THIS device (docs/decisions/vehicle-platforms.md › F6): what it is, what it can
    * do (effective capabilities, as getAll) and its model's numbers. A block the model does not declare
    * is left out, never filled with a default: the planner then uses its own, as it does when it runs

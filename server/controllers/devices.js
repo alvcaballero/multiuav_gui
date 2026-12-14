@@ -89,6 +89,7 @@ class devicesController {
       categoryModel.deviceProblem(device) ??
       deviceModelsModel.deviceProblem(device) ??
       deviceModelsModel.capabilityOverrideProblem(device) ??
+      deviceModelsModel.sourcesProblem(device) ??
       (await systemIdTaken(device));
     if (problem) return res.status(400).json({ error: [problem] });
     result.data = device;
@@ -158,6 +159,7 @@ class devicesController {
       categoryModel.deviceProblem(leaving) ??
       (leaving.deviceModel ? deviceModelsModel.deviceProblem(leaving) : null) ??
       deviceModelsModel.capabilityOverrideProblem(leaving) ??
+      deviceModelsModel.sourcesProblem({ ...leaving, camera: result.data.camera, files: result.data.files }) ??
       (await systemIdTaken(leaving, id));
     if (problem) return res.status(400).json({ error: [problem] });
     result.data.attributes = attributes.data;
