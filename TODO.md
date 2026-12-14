@@ -181,13 +181,6 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     yaw ENU. El GCS lee el roll como pitch, y `gimbalRequest` manda de roll el pitch actual en cada `Gimbal`.
     Falta OSDK
 
-- [ ] **Validar las keys de una interfaz**
-  - La misma key en dos bloques (services/actions/publishers) no se detecta (`server/models/category.js:72`,
-    `models/interfaces/interfaceCatalog.js`): así entró el VehicleCommand duplicado
-  - `commands.<Type>` acepta cualquier key (`schemas/zod/interface.js`, `z.record(z.unknown())`;
-    `validateCommandOverrides` solo mira `params`): un `vai:` o `parms:` se ignora sin aviso. Permitir solo
-    `params` y `via`
-
 - [ ] **Límites de los commands**
   - Los `# TODO límites` de Takeoff `altitude` y MoveRelative `dx/dy/dz/dyaw` en `command_schema.yaml`
     (decisión del usuario)

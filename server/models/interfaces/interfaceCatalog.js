@@ -55,6 +55,25 @@ function resolvedProblems(def) {
   return problems;
 }
 
+// The keys of publishers, services and actions name what a command goes through (`via: publishers.<key>`): the
+// same key in two of them is ambiguous, and the second silently shadows the first wherever it is looked up by key
+// (how a VehicleCommand ended up declared twice). `subscribers` is a different namespace: a slot.
+const SENDING_BLOCKS = ['publishers', 'services', 'actions'];
+function duplicateKeyProblems(def) {
+  const seen = new Map();
+  const problems = [];
+  for (const block of SENDING_BLOCKS) {
+    for (const key of Object.keys(def[block] ?? {})) {
+      if (seen.has(key)) {
+        problems.push({ path: [block, key], message: `key '${key}' is already in ${seen.get(key)}` });
+      } else {
+        seen.set(key, block);
+      }
+    }
+  }
+  return problems;
+}
+
 // What a concrete interface must say about itself (an abstract base may leave it to its children).
 function identityProblems(def) {
   const problems = [];
@@ -126,7 +145,7 @@ export function buildCatalog(raw) {
       abstract[key] = def;
       continue;
     }
-    const own = [...identityProblems(def), ...resolvedProblems(def)];
+    const own = [...identityProblems(def), ...resolvedProblems(def), ...duplicateKeyProblems(def)];
     if (own.length) problems.push(...prefixed(key, own));
     else catalog[key] = def;
   }

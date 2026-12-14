@@ -222,6 +222,25 @@ describe('buildCatalog', () => {
     assert.deepEqual(problemsOf({ subscriber: {} }), [['x', "Unrecognized key(s) in object: 'subscriber'"]]);
   });
 
+  test('a command override takes only `params` and `via`: a typo is an error, not ignored', () => {
+    const ok = { ...ros(), commands: { Takeoff: { params: { altitude: { max: 50 } }, via: 'publishers.vehicle_command' }, Land: null } };
+    assert.deepEqual(problemsOf({ ...ok, commands: { Takeoff: ok.commands.Takeoff } }), []);
+    assert.deepEqual(problemsOf({ ...ros(), commands: { Takeoff: { vai: 'publishers.vehicle_command' } } }), [
+      ['x.commands.Takeoff', "Unrecognized key(s) in object: 'vai'"],
+    ]);
+    assert.equal(problemsOf({ ...ros(), commands: { Takeoff: { parms: {} } } }).length, 1);
+  });
+
+  test('the same key in publishers, services or actions is an error (VehicleCommand was declared twice)', () => {
+    const entry = { name: '/cmd', messageType: 'std_srvs/SetBool' };
+    assert.deepEqual(problemsOf({ ...IDENTITY_FIELDS, publishers: { vehicle_command: entry }, services: { vehicle_command: entry } }), [
+      ['x.services.vehicle_command', "key 'vehicle_command' is already in publishers"],
+    ]);
+    assert.equal(problemsOf({ ...IDENTITY_FIELDS, services: { go: entry }, actions: { go: entry } }).length, 1);
+    // a subscriber slot is another namespace
+    assert.deepEqual(problemsOf({ ...IDENTITY_FIELDS, subscribers: { go: entry }, services: { go: entry } }), []);
+  });
+
   test('a param of the wrong type is an error', () => {
     assert.equal(problemsOf(ros({ rate_hz: 'two' })).length, 1);
     assert.equal(problemsOf(ros({ unit: 'grad' })).length, 1);

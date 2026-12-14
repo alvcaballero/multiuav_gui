@@ -48,6 +48,15 @@ const heartbeat = z
   })
   .strict();
 
+// What an interface may say about a command (commandSchema.validateCommandOverrides checks the inside of
+// `params`; commandEncoders reads `via`). Strict: a `vai:` or `parms:` would otherwise be ignored without a word.
+const commandOverride = z
+  .object({
+    params: z.record(z.unknown()).optional(),
+    via: z.string().min(1).optional(),
+  })
+  .strict();
+
 // `null` removes an entry the interface inherits (`extends`).
 const block = (entry) => z.record(z.string(), entry.nullable());
 
@@ -76,7 +85,7 @@ export const interfaceSchema = z
     actions: block(command).optional(),
     heartbeat: heartbeat.nullable().optional(),
     // Narrows command params (commandSchema.validateCommandOverrides checks the inside).
-    commands: z.record(z.string(), z.record(z.unknown()).nullable()).optional(),
+    commands: z.record(z.string(), commandOverride.nullable()).optional(),
     // mission_schema.yaml profile, when the one derived from configure_mission is not right.
     mission: z.string().min(1).optional(),
   })
