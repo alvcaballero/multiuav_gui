@@ -178,10 +178,13 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
   - Telemetría de psdk_ros2 arreglada: la interfaz declara `axes` + `yaw_frame: enu` y `msgDecode` los aplica
     (`dji_M300_PSDK.yaml`). Falta verificar el eje de cada ángulo en dji_osdk_ros (`/dji_osdk_ros/gimbal_angle`,
     hoy se lee como `x`=pitch, `y`=roll, `z`=yaw sin mapear)
-  - El COMANDO de psdk (`psdk_wrapper/src/modules/gimbal.cpp:199-208`) espera la convención ROS: `pitch` = −msg.pitch y,
-    en modo absoluto, yaw = 90° − msg.yaw (ENU). `msgEncode.js` (`psdk_interfaces/msg/GimbalRotation`) manda el
-    pitch y el yaw del dominio tal cual (pitch arriba-positivo, yaw desde el norte): leído en el código, no probado en
-    el dron. Si es así un `pitch: -30` apunta 30° hacia ARRIBA. Probar con el M300 antes de tocar el encoder
+  - **A REVISAR, puede ser el comportamiento normal.** El COMANDO de psdk (`psdk_wrapper/src/modules/gimbal.cpp:199-208`)
+    hace `pitch` = −msg.pitch y, en modo absoluto, yaw = 90° − msg.yaw (convención ROS/ENU). `msgEncode.js`
+    (`psdk_interfaces/msg/GimbalRotation`) manda el pitch y el yaw del dominio tal cual (pitch arriba-positivo, yaw desde
+    el norte). Leído solo en el código, nunca probado en el dron: si el mensaje del wrapper ya espera esa convención de
+    dominio por otro lado (otra capa, otra versión del wrapper), no hay bug. Hay dos copias del wrapper en la máquina
+    (`M300/app_ros2/psdk_ros2` y `dji/psdk_ros2_wp2`): ver cuál usa el M300. Si es un bug, un `pitch: -30` apunta 30° hacia
+    ARRIBA. Probar con el M300 (o el simulador) antes de tocar el encoder
 
 - [ ] **Límites de los commands**
   - Los `# TODO límites` de Takeoff `altitude` y MoveRelative `dx/dy/dz/dyaw` en `command_schema.yaml`
