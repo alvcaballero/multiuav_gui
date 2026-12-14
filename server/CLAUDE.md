@@ -1276,6 +1276,7 @@ curl -X POST http://localhost:4000/api/markers/types/custom_1712345678/model \
 - `PROCESS_THERMAL_IMG`: enable thermal image post-processing pipeline
 - `WS_PING_INTERVAL_MS` / `WS_POSITIONS_INTERVAL_MS` / `WS_STATE_INTERVAL_MS`: client WS timers (heartbeat, position-batch flush, server-state broadcast)
 - `DEVICE_CHECK_INTERVAL_MS` / `DEVICE_UPDATE_INTERVAL_MS` / `DEVICE_TIMEOUT_MS`: device health-check cadence and OFFLINE threshold
+- `WP_ACCEPTANCE_RADIUS_M`: how close (m) to a waypoint counts as reached in `missionWpTracking` (default 2). A device model's `wp_acceptance_radius` wins: a fixed wing cannot pass within 2 m of a waypoint
 - `TELEMETRY_CHECK_INTERVAL_MS` / `TELEMETRY_SLOT_TIMEOUT_MS`: per-slot telemetry watchdog tick (default 2s) and silence threshold (default 5s; per slot: `timeout_s`)
 - `RADIO_AP_HOST`: IP of the GCS's Ubiquiti access point, polled over SNMP for each drone's SNR. **Empty (default) = off**. `RADIO_AP_COMMUNITY` (default `public`), `RADIO_SNMP_VERSION` (`1` default, `2c`: the 2018 AirOS 8 answers v1 only), `RADIO_POLL_INTERVAL_MS` (3000), `RADIO_SNMP_TIMEOUT_MS` (2000). See Radio link quality
 - `PING_ENABLE`: ping to the onboard computer of every device with `attributes.companionIp` (default **on**, opt-out `'false'`; it needs Linux `ping` on the host) / `PING_INTERVAL_MS` (2000) / `PING_WINDOW`: samples kept per device (20)

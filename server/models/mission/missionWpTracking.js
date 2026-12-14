@@ -2,6 +2,9 @@ import { eventBus, EVENTS } from '../../common/eventBus.js';
 import { missionLogger as logger } from '../../common/logger.js';
 import { TASK_STATUS } from '../../config/status.js';
 import { haversineMeters } from '../../common/geo.js';
+import { WP_ACCEPTANCE_RADIUS_M } from '../../config/config.js';
+import { devicesController } from '../../controllers/devices.js';
+import { deviceModelsModel } from '../deviceModels/deviceModels.js';
 import { missionModel } from './mission.js';
 import { normalizeMission } from './taskGraph.js';
 import {
@@ -13,7 +16,16 @@ import {
   clearDeviationHistory,
 } from './missionSignals.js';
 
-const WP_REACHED_THRESHOLD_M = 2;
+/**
+ * How close to a waypoint counts as reaching it: what the device's model declares (`wp_acceptance_radius`: a
+ * fixed wing cannot pass within a few meters), else the server's default.
+ * @param {string|undefined} deviceModel
+ * @returns {number} meters
+ */
+export function acceptanceRadiusM(deviceModel) {
+  return deviceModelsModel.wpAcceptanceRadiusOf(deviceModel) ?? WP_ACCEPTANCE_RADIUS_M;
+}
+
 const TRACKABLE_STATUSES = [TASK_STATUS.COMMANDED, TASK_STATUS.RUNNING];
 
 // Diagnostics-only updates (no WP/status change) are capped to this interval per
@@ -85,7 +97,11 @@ export class missionWpTracking {
     }
     if (!taskDef?.wp?.length) return;
 
+    // Resolved once with the rest: the model of a device does not change under a task in flight.
+    const device = await devicesController.getDevice(task.deviceId);
+
     _tracked.set(task.deviceId, {
+      acceptanceM: acceptanceRadiusM(device?.deviceModel),
       taskId: task.id,
       missionId: task.missionId,
       deviceId: task.deviceId,
@@ -117,7 +133,7 @@ export class missionWpTracking {
     const tracked = _tracked.get(deviceId);
     if (!tracked) return;
 
-    const { waypoints, params, currentWp, totalWp, initTime, taskId, missionId, status } = tracked;
+    const { waypoints, params, currentWp, totalWp, initTime, taskId, missionId, status, acceptanceM } = tracked;
     if (currentWp >= waypoints.length) return;
 
     const target = waypoints[currentWp];
@@ -156,7 +172,7 @@ export class missionWpTracking {
     }
 
     // Haversine: UAV reached current WP
-    if (dist <= WP_REACHED_THRESHOLD_M) {
+    if (dist <= acceptanceM) {
       const nextWp = currentWp + 1;
       const isLast = nextWp >= waypoints.length;
 

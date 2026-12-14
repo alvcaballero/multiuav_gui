@@ -100,9 +100,10 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 - [ ] **Validar mientras se edita** (con debounce) y marcar el waypoint con error dentro del editor (Client)
   - Hoy: lista de problemas + click
 
-- [ ] **Radio de aceptación de waypoint configurable**
-  - `server/models/mission/missionWpTracking.js:16`: `WP_REACHED_THRESHOLD_M = 2` fijo. Un ala fija no pasa a 2 m
-    de un WP. A `config/config.js` o, mejor, al device model
+- [ ] **Poner `wp_acceptance_radius` en los device models de ala fija / VTOL**
+  - El campo ya existe (`device_models/*.yaml`, m) y `missionWpTracking` lo lee; sin él cae a `WP_ACCEPTANCE_RADIUS_M`
+    (2). Falta el valor de cada ala: ninguno lo declara todavía. Un número razonable sale de `limits.min_turn_radius`
+    (`standard_vtol`: 19.2 m) y de una misión real, no se adivina
 
 - [ ] **Colisiones respetando el grafo de tareas**
   - `server/models/collision/collisionDetector.js` ignora `depends_on`: dos tareas secuenciales dan un falso

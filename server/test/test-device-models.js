@@ -145,6 +145,10 @@ describe('buildDeviceModelCatalog', () => {
     assert.deepEqual(problemsOf({ m: { vehicleType: 'multirotor', interfaces: [] } }), [
       { path: ['m', 'capabilities'], message: "missing capabilities ({} for none, '*' for a generic)" },
     ]);
+    // how close to a waypoint counts as reaching it: a positive number of meters
+    assert.deepEqual(problemsOf({ m: { ...ok, wp_acceptance_radius: 15 } }), []);
+    assert.equal(problemsOf({ m: { ...ok, wp_acceptance_radius: 0 } }).length, 1);
+    assert.equal(problemsOf({ m: { ...ok, wp_acceptance_radius: '15' } }).length, 1);
     assert.equal(problemsOf({ m: { ...ok, interfaces: ['a', 'a'] } }).length, 1);
     assert.equal(problemsOf({ m: { ...ok, capabilities: { rtk: 'sometimes' } } }).length, 1);
   });
@@ -395,6 +399,12 @@ describe('capabilities', () => {
     assert.equal(sent(dev('fuvex', 'external_telemetry'), { camera: [], files: undefined }), null);
     assert.equal(sent(dev('generic_multirotor', 'px4_ros2'), { camera: cam, files }), null);
     assert.equal(sent(dev('no_such_model', 'px4_ros2'), { camera: cam, files }), null);
+  });
+
+  test('a model with no wp_acceptance_radius leaves the tracker on the server default', () => {
+    assert.equal(deviceModelsModel.wpAcceptanceRadiusOf('x500'), null);
+    assert.equal(deviceModelsModel.wpAcceptanceRadiusOf('no_such_model'), null);
+    assert.equal(deviceModelsModel.wpAcceptanceRadiusOf(undefined), null);
   });
 
   test('an onboard capability (lidar) needs no interface: it counts when the model declares it', () => {

@@ -286,6 +286,16 @@ export class deviceModelsModel {
    * What the client draws a device with. A model may leave out its icon or 3D model: the generic of
    * its vehicle type fills them, so a new model is drawn as what it is before it has its own.
    */
+  /**
+   * How close (m) to a waypoint counts as reaching it, as the model declares it; null when it does not
+   * (the caller falls back to `WP_ACCEPTANCE_RADIUS_M`).
+   * @param {string|undefined} deviceModel
+   * @returns {number|null}
+   */
+  static wpAcceptanceRadiusOf(deviceModel) {
+    return models[deviceModel]?.wp_acceptance_radius ?? null;
+  }
+
   static platformOf(deviceModel) {
     const model = models[deviceModel];
     if (!model) return null;
