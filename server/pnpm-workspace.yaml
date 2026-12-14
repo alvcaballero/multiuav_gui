@@ -1,0 +1,11 @@
+allowBuilds:
+  '@google/genai': false
+  bufferutil: true
+  cpu-features: true
+  es5-ext: false
+  esbuild: true
+  protobufjs: false
+  sqlite3: true
+  ssh2: true
+  unrs-resolver: true
+  utf-8-validate: true

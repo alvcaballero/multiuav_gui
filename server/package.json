@@ -4,6 +4,7 @@
   "description": "",
   "main": "server.js",
   "type": "module",
+  "packageManager": "pnpm@12.29.0",
   "engines": {
     "node": ">=20.0.0"
   },
