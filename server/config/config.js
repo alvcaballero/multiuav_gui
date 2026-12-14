@@ -163,6 +163,12 @@ export const TOOL_APPROVAL_REQUIRED = (process.env.TOOL_APPROVAL_REQUIRED ?? 'lo
 export const TOOL_APPROVAL_TTL_MS = Number(process.env.TOOL_APPROVAL_TTL_MS) || 300000;
 export const TOOL_APPROVAL_SWEEP_INTERVAL_MS = Number(process.env.TOOL_APPROVAL_SWEEP_INTERVAL_MS) || 30000;
 
+// A subagent still `running` after this long is given up: its parent is told it failed (models/chat/subAgentSweeper.js).
+// Each of its turns already has CHAT_TURN_DEADLINE_MS, but nothing bounded the run as a whole, and a subagent that
+// never makes its final call left the parent waiting forever. 0 = never.
+export const SUBAGENT_TTL_MS = process.env.SUBAGENT_TTL_MS === undefined ? 1800000 : Number(process.env.SUBAGENT_TTL_MS) || 0;
+export const SUBAGENT_SWEEP_INTERVAL_MS = Number(process.env.SUBAGENT_SWEEP_INTERVAL_MS) || 60000;
+
 // ON by default, and opt-OUT rather than opt-in: a safety gate that a missing
 // env var silently disables is not a safety gate. Set to 'false' explicitly to
 // let the agent fly without asking — e.g. an automated simulation run.

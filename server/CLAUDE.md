@@ -1272,6 +1272,7 @@ curl -X POST http://localhost:4000/api/markers/types/custom_1712345678/model \
 - `MCP_ENABLE`: Enable/disable MCP server integration (default false)
 - `MCP_TOOL_TIMEOUT_MS`: how long one MCP tool call may run (default 330000). The SDK's own default is 60 s, which cut `wait_seconds` (max 300 s) with `-32001 Request timed out`; keep it above the longest tool
 - `LLM_REQUEST_TIMEOUT_MS`: one provider request (OpenAI, Anthropic, Gemini; default 300000) / `CHAT_TURN_DEADLINE_MS`: the whole turn, tool loop included (default 600000, `0` = no deadline)
+- `SUBAGENT_TTL_MS`: a subagent still `running` after this long (default 30 min, `0` = never) is given up by `subAgentSweeper`: its parent gets an error result and the subagent's own late result is ignored / `SUBAGENT_SWEEP_INTERVAL_MS` (60000)
 - `MCP_CONFIG`: JSON configuration for MCP transport (`{"transport":"stdio","url":"http://localhost:3000/mcp"}`)
 - `PLANNERS_FILE`: the planners the GCS can ask for a mission (default `config/planning/planners.yaml`, see Mission planners). `PLANNING_SERVER` / `PLANNING_HOST` are NOT read any more (a warning at boot if set). NOT `mip_planner`, which only `llm_mission_evaluator` uses
 - `PROCESS_THERMAL_IMG`: enable thermal image post-processing pipeline

@@ -4,7 +4,14 @@ import { setAgentForChat, resolveAgent } from './agents/index.js';
 import { MessageOrchestrator } from './chat.js';
 import { buildSystemPrompt } from './turnContext.js';
 import { emitAssistantError } from './chatEvents.js';
-import { registerSubAgent, getSubAgent, updateSubAgentStatus, listSubAgentsForParent } from './subAgentRegistry.js';
+import {
+  registerSubAgent,
+  getSubAgent,
+  updateSubAgentStatus,
+  listSubAgentsForParent,
+  expireStaleSubAgents,
+} from './subAgentRegistry.js';
+import { SUBAGENT_TTL_MS } from '../../config/config.js';
 
 /**
  * Resolves subagent info by chatId: in-memory registry first (fast path, the
@@ -116,7 +123,13 @@ export class SubAgentManager {
    * @param {string} description    - Human-readable summary
    * @param {Object} payload        - Data to embed in the result output
    */
-  static async injectSubAgentResponse({ chatId, toolName, status, description, payload = {} }) {
+  static async injectSubAgentResponse({ chatId, toolName, status, description, payload = {}, fromSweep = false }) {
+    // The parent was already told this subagent failed (sweepExpired): a result that arrives now would answer a
+    // question the parent has moved past, and resume its turn a second time.
+    if (!fromSweep && getSubAgent(chatId)?.status === 'expired') {
+      chatLogger.warn(`[injectSubAgentResponse] ignored: subagent ${chatId} had expired`);
+      return { ok: false, msg: 'Subagent had expired: its parent was already told it failed. Result ignored.' };
+    }
     const { parentChatId, agentType, parentToolName } = await getSubAgentInfo(chatId);
     if (parentToolName) toolName = parentToolName;
 
@@ -160,6 +173,34 @@ export class SubAgentManager {
    * @param {string} parentChatId
    * @returns {Array<Object>}
    */
+  /**
+   * Gives up the subagents that outlived `SUBAGENT_TTL_MS` without a result: each parent is told, as an error
+   * result, so its turn does not wait forever and the LLM can decide what to do. The subagent's own loop is not
+   * stopped (nothing keeps its handle); a result it sends later is ignored (`injectSubAgentResponse`).
+   * @param {number} [ttlMs]
+   * @returns {Promise<number>} how many were given up
+   */
+  static async sweepExpired(ttlMs = SUBAGENT_TTL_MS) {
+    const expired = expireStaleSubAgents(ttlMs);
+    for (const record of expired) {
+      chatLogger.warn(`[subAgentSweeper] ${record.chatId} (${record.agentType}) gave no result: ${record.error}`);
+      try {
+        await this.injectSubAgentResponse({
+          chatId: record.chatId,
+          toolName: record.parentToolName,
+          status: 'error',
+          description: `Subagent ${record.agentType} gave no result (${record.error}). Its work was abandoned.`,
+          fromSweep: true,
+        });
+      } catch (error) {
+        chatLogger.error(`[subAgentSweeper] could not tell parent ${record.parentChatId}:`, error);
+      }
+      // injectSubAgentResponse marks it done: it is `expired`, which is what the guard above looks for
+      updateSubAgentStatus(record.chatId, 'expired', { error: record.error });
+    }
+    return expired.length;
+  }
+
   static listSubAgents(parentChatId) {
     return listSubAgentsForParent(parentChatId);
   }

@@ -17,6 +17,7 @@ import { InputAudit } from '../models/chat/inputAudit.js';
 import { freezeToolCall } from '../models/chat/toolApproval.js';
 import { MessageOrchestrator, legacyDeps } from '../models/chat/chat.js';
 import { SubAgentManager } from '../models/chat/subAgentManager.js';
+import { registerSubAgent, getSubAgent, removeSubAgent } from '../models/chat/subAgentRegistry.js';
 import { eventBus, EVENTS } from '../common/eventBus.js';
 import { MCPenable, TOOL_APPROVAL_ENFORCE } from '../config/config.js';
 
@@ -406,6 +407,36 @@ describe('run record in the database', () => {
 });
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe('subagent ttl', () => {
+  it('tells the parent a silent subagent failed, once, and ignores its late result', async (t) => {
+    const sent = t.mock.method(MessageOrchestrator, 'processMessage', async () => ({}));
+    t.mock.method(ChatHistoryManager, 'chatExists', async () => true);
+    t.mock.method(ChatHistoryManager, 'stampPlanProvenance', async () => null);
+    registerSubAgent({ chatId: 'ttl-sub', parentChatId: 'ttl-parent', agentType: 'planner', parentToolName: 'request_mission_plan', firstMessage: 'plan' });
+    try {
+      assert.equal(await SubAgentManager.sweepExpired(60_000), 0, 'just started');
+      assert.equal(sent.mock.callCount(), 0);
+
+      // a ttl of 1 ms is "older than that" a few ms later
+      await sleep(5);
+      assert.equal(await SubAgentManager.sweepExpired(1), 1);
+      assert.equal(sent.mock.callCount(), 1);
+      const [parent, turn] = sent.mock.calls[0].arguments;
+      assert.equal(parent, 'ttl-parent');
+      assert.equal(turn.message.name, 'request_mission_plan');
+      assert.equal(JSON.parse(turn.message.output).status, 'error');
+      assert.equal(getSubAgent('ttl-sub').status, 'expired');
+
+      assert.equal(await SubAgentManager.sweepExpired(1), 0, 'not told twice');
+      const late = await SubAgentManager.injectSubAgentResponse({ chatId: 'ttl-sub', toolName: 'x', status: 'valid', payload: {} });
+      assert.equal(late.ok, false);
+      assert.equal(sent.mock.callCount(), 1, 'the late result does not resume the parent again');
+    } finally {
+      removeSubAgent('ttl-sub');
+    }
+  });
+});
 
 describe('turn deadline', () => {
   it('aborts a turn that outlives it, with the same signal Stop uses, and says so in the chat', async (t) => {

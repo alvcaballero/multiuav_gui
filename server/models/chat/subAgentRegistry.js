@@ -86,6 +86,26 @@ export function updateSubAgentStatus(chatId, status, { error = null } = {}) {
 }
 
 /**
+ * Gives up the subagents that have been `running` longer than `ttlMs` (from their creation): they become
+ * `expired` and are returned so the caller can tell the parent. Pure over the registry, the clock is an argument.
+ * @param {number} ttlMs 0 or less: nothing expires
+ * @param {number} [now]
+ * @returns {Array<Object>} the records that expired in this call
+ */
+export function expireStaleSubAgents(ttlMs, now = Date.now()) {
+  if (!(ttlMs > 0)) return [];
+  const expired = [];
+  for (const record of registry.values()) {
+    if (record.status !== 'running' || now - new Date(record.createdAt).getTime() < ttlMs) continue;
+    record.status = 'expired';
+    record.error = `no result after ${Math.round(ttlMs / 60000)} min`;
+    record.updatedAt = new Date(now).toISOString();
+    expired.push(record);
+  }
+  return expired;
+}
+
+/**
  * @param {string} parentChatId
  * @returns {Array<Object>}
  */

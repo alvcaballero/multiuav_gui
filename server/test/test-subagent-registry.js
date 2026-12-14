@@ -7,6 +7,7 @@ import {
   updateSubAgentStatus,
   listSubAgentsForParent,
   removeSubAgent,
+  expireStaleSubAgents,
 } from '../models/chat/subAgentRegistry.js';
 
 describe('subAgentRegistry', () => {
@@ -68,6 +69,22 @@ describe('subAgentRegistry', () => {
     assert.equal(updated.status, 'error');
     assert.equal(updated.error, 'boom');
     assert.equal(getSubAgent(chatId).status, 'error');
+  });
+
+  it('expireStaleSubAgents gives up only the running ones older than the ttl, once', () => {
+    const base = { parentChatId, agentType: 'planner', parentToolName: 'create_mission_plan', firstMessage: 'msg' };
+    const started = new Date(registerSubAgent({ chatId, ...base }).createdAt).getTime();
+    registerSubAgent({ chatId: 'sub-2', ...base });
+    updateSubAgentStatus('sub-2', 'done');
+
+    assert.deepEqual(expireStaleSubAgents(60_000, started + 59_000), [], 'not old enough');
+    assert.deepEqual(expireStaleSubAgents(0, started + 999_000_000), [], 'ttl 0 = never');
+    const expired = expireStaleSubAgents(60_000, started + 61_000);
+    assert.deepEqual(expired.map((r) => r.chatId), [chatId], 'a finished one is left alone');
+    assert.equal(getSubAgent(chatId).status, 'expired');
+    assert.match(getSubAgent(chatId).error, /no result after/);
+    assert.equal(getSubAgent('sub-2').status, 'done');
+    assert.deepEqual(expireStaleSubAgents(60_000, started + 120_000), [], 'already expired: not reported again');
   });
 
   it('updateSubAgentStatus on an unknown chatId returns null without throwing', () => {

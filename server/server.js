@@ -47,6 +47,7 @@ import { deviceModelsModel } from './models/deviceModels/deviceModels.js';
 import { categoryModel } from './models/category.js';
 import { positionHistorySampler, positionBroadcastBatcher } from './models/positions/index.js';
 import { approvalSweeper } from './models/chat/approvalSweeper.js';
+import { subAgentSweeper } from './models/chat/subAgentSweeper.js';
 import { EveOrchestrator, eveRelay } from './models/chat/eveOrchestrator.js';
 import { missionWpTracking } from './models/mission/missionWpTracking.js';
 import { taskScheduler } from './models/mission/taskScheduler.js';
@@ -181,6 +182,9 @@ hostPingMonitor.start({ getDevices: () => DevicesModel.getAll(), addEvent: (e) =
 // el turno que quedó esperándolas (ver approvalSweeper.js).
 approvalSweeper.start();
 
+// Da por perdidos los subagentes que nunca hicieron su llamada final y avisa al chat padre (ver subAgentSweeper.js).
+subAgentSweeper.start();
+
 // A turn of an eve chat that was running when this process died is still running in eve: pick its
 // reader back up from the stored cursor (see EveRelay). A turn parked on an approval needs nothing.
 if (EveEnable) {
@@ -309,6 +313,7 @@ process.on('SIGTERM', () => {
   radioLinkMonitor.stop();
   hostPingMonitor.stop();
   approvalSweeper.stop();
+  subAgentSweeper.stop();
   eveRelay.stopAll();
   wsSubscriber.cleanup();
   cameraSubscriber.cleanup();
@@ -330,6 +335,7 @@ process.on('SIGINT', () => {
   radioLinkMonitor.stop();
   hostPingMonitor.stop();
   approvalSweeper.stop();
+  subAgentSweeper.stop();
   eveRelay.stopAll();
   wsSubscriber.cleanup();
   cameraSubscriber.cleanup();
