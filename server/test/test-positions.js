@@ -51,7 +51,7 @@ describe('updatePosition: entry and defaults', () => {
       course: 0,
       attributes: {
         batteryLevel: 0,
-        gimbal: [0, 0, 0],
+        gimbal: null,
         obstacle_info: [100, 100, 100, 100, 100, 100],
         takeoff_height: 400,
         mission_state: 'Ready',
@@ -308,9 +308,8 @@ describe('positionReducers: pure module', () => {
   test('createDefaultPosition never shares its arrays between devices', () => {
     const a = createDefaultPosition(1);
     const b = createDefaultPosition(2);
-    a.attributes.gimbal[0] = 99;
     a.attributes.obstacle_info[0] = 99;
-    assert.deepEqual(b.attributes.gimbal, [0, 0, 0]);
+    assert.equal(b.attributes.gimbal, null, 'no sample yet: unknown, not a centred gimbal');
     assert.equal(b.attributes.obstacle_info[0], 100);
   });
 });

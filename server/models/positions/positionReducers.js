@@ -76,7 +76,9 @@ export function createDefaultPosition(deviceId) {
     course: 0.0,
     attributes: {
       batteryLevel: 0,
-      gimbal: [0, 0, 0],
+      // [pitch, roll, yaw] in degrees. null until the first sample: [0, 0, 0] could not be told from a gimbal that
+      // really is centred (gimbalRequest in commandRegistry.js needs to know)
+      gimbal: null,
       obstacle_info: [100, 100, 100, 100, 100, 100],
       takeoff_height: 400,
       mission_state: 'Ready',

@@ -77,6 +77,26 @@ describe('commandRegistry — encoders build what the gateway gets', () => {
     assert.equal(commandRegistry.encode(CommandType.RESET_GIMBAL, osdk, { position: POS }).reset, true);
   });
 
+  test('without gimbal telemetry a move needs both axes, never a 0 for the missing one', () => {
+    const osdk = endpoint('services', 'gimbal_control', 'dji_osdk_ros/GimbalAction');
+    const psdk = endpoint('publishers', 'gimbal_control', 'psdk_interfaces/msg/GimbalRotation');
+    const blind = { attributes: { systemId: 1 }, gimbal: null };
+    const noSample = { ...POS, attributes: blind };
+    // both axes given: nothing to complete (roll has no source, it goes 0)
+    assert.deepEqual(commandRegistry.encode(CommandType.GIMBAL, osdk, { attributes: { pitch: -60, yaw: 30 }, position: noSample }), {
+      reset: false,
+      pitch: -60,
+      roll: 0,
+      yaw: 30,
+    });
+    // one axis: refused, and it says which
+    assert.throws(() => commandRegistry.encode(CommandType.GIMBAL, osdk, { attributes: { pitch: -60 }, position: noSample }), /missing yaw/);
+    assert.throws(() => commandRegistry.encode(CommandType.GIMBAL_PITCH, psdk, { attributes: { pitch: -60 }, position: noSample }), /missing yaw/);
+    assert.throws(() => commandRegistry.encode(CommandType.GIMBAL, osdk, { attributes: {}, position: undefined }), /missing pitch and yaw/);
+    // a reset needs no axis
+    assert.equal(commandRegistry.encode(CommandType.RESET_GIMBAL, osdk, { position: noSample }).reset, true);
+  });
+
   test('command_mission sends data: true; no-argument services send no request', () => {
     const start = endpoint('services', 'command_mission', 'std_srvs/SetBool');
     assert.deepEqual(commandRegistry.encode(CommandType.COMMAND_MISSION, start), { data: true });

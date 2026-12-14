@@ -66,9 +66,17 @@ register(CommandType.GIMBAL, { msgType: PX4_VEHICLE_COMMAND }, (ctx) =>
 // Objeto de dominio NEUTRO: ángulos ABSOLUTOS en grados; msgEncode.js lo traduce por msgType.
 // Los dos wire formats llevan siempre los 3 ejes: el eje que no viene se completa con el
 // ángulo actual (attributes.gimbal = [pitch, roll, yaw]). El roll no es un param del command:
-// sale siempre de la telemetría. Sin telemetría de gimbal la posición trae [0, 0, 0].
+// sale siempre de la telemetría. Sin telemetría de gimbal (attributes.gimbal null) no hay ángulo
+// actual del que completar: el command tiene que traer los dos ejes (pitch y yaw), si no se
+// rechaza en vez de mandar 0 como si el gimbal estuviera centrado; el roll sale 0. Un reset no
+// necesita ejes.
 function gimbalRequest({ attributes = {}, position }, reset = false) {
-  const [pitch, roll, yaw] = position?.attributes?.gimbal ?? [0, 0, 0];
+  const current = position?.attributes?.gimbal;
+  if (!Array.isArray(current) && !reset && (attributes.pitch == null || attributes.yaw == null)) {
+    const missing = ['pitch', 'yaw'].filter((axis) => attributes[axis] == null).join(' and ');
+    throw new Error(`No gimbal telemetry yet: send pitch and yaw both (missing ${missing})`);
+  }
+  const [pitch, roll, yaw] = Array.isArray(current) ? current : [0, 0, 0];
   return {
     reset,
     pitch: attributes.pitch ?? pitch,

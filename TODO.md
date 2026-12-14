@@ -169,10 +169,10 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 
 ## Server — Comandos
 
-- [ ] **Sin telemetría de gimbal no se distingue de un gimbal centrado**
-  - El default `gimbal: [0,0,0]` (`server/models/positions/positionReducers.js:69`) hace que `gimbalRequest`
-    (`server/models/commands/commandRegistry.js:71`) mande 0 en el eje que falta. Usar `null` hasta la primera
-    muestra y, sin ella, exigir los dos ejes
+- [ ] **Gimbal: una fuente sin yaw sigue guardando yaw 0**
+  - Sin muestra `attributes.gimbal` ya es `null` y `gimbalRequest` exige pitch y yaw. Pero el reducer
+    (`positionReducers.js`, `p.gimbal.z == null`) escribe `yaw = 0` cuando la primera muestra trae solo pitch/roll:
+    desde ahí un `Gimbal` con un solo eje manda ese 0 como si fuera el yaw real
 
 - [ ] **Orden de ejes de la telemetría del gimbal DJI**
   - `server/models/msgDecode.js:222-229` copia `vector.x/y/z` de `Vector3Stamped` como pitch/roll/yaw sin mapear.
