@@ -72,6 +72,11 @@ client/
     │   │                   #   The category editor (settings/SettingsCategoryPageEdit) loads `/raw`, the file as written.
     │   │                   #   A device is DRAWN by `device.platform` (icon, model3d, vehicleType, from its model):
     │   │                   #   `deviceIconKey(device)` / `getModelPath(platform.model3d)`, never by the category name.
+    │   │                   #   The map icon: `mapIcons` (map/core/preloadImages.js) has ONE key per vehicle type (the generic model of each
+    │   │                   #   type names it) plus the few models with a look of their own (`dji_*`, `catec`, `submarine`); a new vehicle
+    │   │                   #   type needs its icon there (server/test/test-device-models.js checks it).
+    │   │                   #   `platform.model3d` comes resolved by the server (a `/api/device-models/<model>/model` URL, the
+    │   │                   #   generic's when a private model is missing): nothing to register here. `ModelLoader` keeps only the element and base models.
     │   │                   #   A device has no `ip`: a camera's address is `camera[].host`, in DeviceCameraEditor
     │   │                   #   (required unless Websocket). See "Device attributes" below
     │   ├── mission/        # MissionPanel, MissionStats, MissionElevation, Route/Waypoint lists, tracking.

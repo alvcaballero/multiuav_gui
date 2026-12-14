@@ -89,6 +89,7 @@ const Device = ({ id, loc, isSelected, model3d }) => {
   }
 
   // What the device IS (its device model's 3D model), not the name of its category.
+  // Already resolved by the server: its own file, else the generic's (a private model this installation lacks).
   const model = useGLTF(getModelPath(model3d));
   // Cloned once per model: a new clone on every render swapped the whole scene graph on each tick.
   const modelScene = useMemo(() => model.scene.clone(), [model]);

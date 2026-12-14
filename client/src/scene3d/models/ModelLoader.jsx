@@ -8,10 +8,9 @@ const BASE_PATH = window.location.origin;
 const modelPaths = {
   base1: `${BASE_PATH}/models/base.glb`,
   base: `${BASE_PATH}/models/LandingPad.glb`,
-  drone: `${BASE_PATH}/models/Drone.glb`,
   drone2: `${BASE_PATH}/models/DroneLVL2A.glb`,
-  m300: `${BASE_PATH}/models/M300.glb`,
-  default: `${BASE_PATH}/models/M300.glb`,
+  // A device that reaches the client with no model3d (the server always resolves one): the M300's, which lives in its device model's folder.
+  default: `${BASE_PATH}/api/device-models/dji_M300/model`,
 };
 
 /**
@@ -46,7 +45,10 @@ modelCache.set('default', { scene: defaultModel });
 // config/devices/device_models/ on the server), an element type or 'base'. Unknown → the red cube.
 export const modelKey = (key) => (Object.hasOwn(modelPaths, key ?? '') ? key : 'default');
 
+// A device's `platform.model3d` is already resolved by the server: a URL (`/api/device-models/<model>/model`, the
+// file in its model's folder; the generic's when it has none).
 export const getModelPath = (key) => {
+  if (typeof key === 'string' && key.startsWith('/')) return key;
   return modelPaths[modelKey(key)];
 };
 

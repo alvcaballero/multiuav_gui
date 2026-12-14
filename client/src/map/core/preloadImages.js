@@ -9,11 +9,15 @@ import backgroundBorderSvg from '../../resources/images/background_border.svg';
 import backgroundDirectionSvg from '../../resources/images/background_direction.svg';
 
 import planeSvg from '../../resources/images/icon/plane.svg';
-import helicopterSvg from '../../resources/images/icon/helicopter.svg';
+import vtolSvg from '../../resources/images/icon/vtol.svg';
 import droneSvg from '../../resources/images/icon/drone1.svg';
 import birdSvg from '../../resources/images/icon/bird.svg';
+import shipSvg from '../../resources/images/icon/ship.svg';
+import roverSvg from '../../resources/images/icon/rover.svg';
+import submarineSvg from '../../resources/images/icon/submarine.svg';
 import dronedjiSvg from '../../resources/images/icon/drone2.svg';
 import dronePx4Svg from '../../resources/images/icon/drone3.svg';
+import arrowSvg from '../../resources/images/icon/arrow.svg';
 import triangleSvg from '../../resources/images/icon/triangle.svg';
 import locationPointSvg from '../../resources/images/icon/locationPoint.svg';
 import powerTowerSvg from '../../resources/images/icon/PowerTower1.svg';
@@ -25,31 +29,28 @@ import ArrowMapFronSvg from '../../resources/images/icon/ArrowMap2.svg';
 
 import FrontDroneSvg from '../../resources/images/icon/drone-svgrepo.svg';
 
+// The icon of a device is a key of its device model (`icon`, config/devices/device_models/). Two kinds:
+// - one per VEHICLE TYPE (`VEHICLE_TYPE` of the server): what every model of that type is drawn as unless it names
+//   its own, because the generic model of each type says so. A new type needs its icon here.
+// - one for a model that looks like no other of its type (a DJI, the CATEC's) or a variant (`submarine`).
 export const mapIcons = {
-  helicopter: helicopterSvg,
-  plane: planeSvg,
-  drone: droneSvg,
+  multirotor: droneSvg,
+  fixed_wing: planeSvg,
+  vtol: vtolSvg,
+  flapping_wing: birdSvg,
+  usv: shipSvg,
+  ugv: roverSvg,
+  submarine: submarineSvg,
   dji_M210: dronedjiSvg,
   dji_M300: dronedjiSvg,
   dji_M600: FrontDroneSvg,
-  px4: planeSvg,
   catec: dronePx4Svg,
-  fuvex: planeSvg,
-  griffin: birdSvg,
   ArrowMap: ArrowMapSvg,
-  default: planeSvg,
+  default: arrowSvg,
 };
 
+// Only the SquareMove test page draws these.
 export const frontIcons = {
-  helicopter: FrontDroneSvg,
-  plane: FrontDroneSvg,
-  drone: FrontDroneSvg,
-  dji_M210: FrontDroneSvg,
-  dji_M300: FrontDroneSvg,
-  dji_M600: FrontDroneSvg,
-  px4: FrontDroneSvg,
-  catec: FrontDroneSvg,
-  fuvex: FrontDroneSvg,
   ArrowMap: ArrowMapFronSvg,
   default: FrontDroneSvg,
 };
@@ -58,8 +59,12 @@ export const mapIconKey = (key) => (Object.hasOwn(mapIcons, key ?? '') ? key : '
 
 // A device is drawn as its device MODEL says (`platform.icon`, resolved by the server from
 // config/devices/device_models/, with the generic of its vehicle type filling in), never by the
-// name of its category: a category is how the GCS talks to it, not what it is.
-export const deviceIconKey = (device) => mapIconKey(device?.platform?.icon);
+// name of its category: a category is how the GCS talks to it, not what it is. An icon this client
+// does not know falls back to the icon of its vehicle type, and only then to the default.
+export const deviceIconKey = (device) => {
+  const { icon, vehicleType } = device?.platform ?? {};
+  return mapIconKey(Object.hasOwn(mapIcons, icon ?? '') ? icon : vehicleType);
+};
 
 export const mapImages = {};
 
