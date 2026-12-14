@@ -214,10 +214,6 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
   - `server/controllers/ros.js:236,243,249` devuelven `{state, message}` y `server/models/commands/commands.js:118`
     lee `response.msg`: el Event queda con `undefined`
 
-- [ ] **MCP `get_available_commands` usa un endpoint muerto** (Server + mcp_server)
-  - `mcp_server/src/tools/command.ts:85` pide `GET /commands/send`, que siempre devuelve `[]`. Pasar a
-    `/commands/types?deviceId=` y borrar `routes/commands.js:8`, `controllers/commands.js:9` y `getSaveCommands`
-
 - [ ] **Preconditions por estado** (diferido a propósito)
   - Arm solo desarmado, Takeoff solo en tierra. Hoy no hay nada en `models/commands/`
 

@@ -97,9 +97,6 @@ GET http://localhost:4000/api/category/atributesparam/dji_M210_noetic/mode_yaw
 ### Actions
 GET http://localhost:4000/api/category/actions/dji_M210_noetic
 
-### Commandos
-GET http://localhost:4000/api/commands/send
-
 ### Commands types
 GET http://localhost:4000/api/commands/types
 

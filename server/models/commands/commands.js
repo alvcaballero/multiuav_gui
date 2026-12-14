@@ -36,12 +36,6 @@ validateMsgEncoders();
 const viaOf = (endpoint) => (endpoint ? `${endpoint.block}.${endpoint.key}` : null);
 
 export class commandsModel {
-  static getSaveCommands(deviceId) {
-    let deviceid = deviceId;
-    logger.debug(`getSaveCommands deviceId=${deviceid}`);
-    return [];
-  }
-
   // Commands que expone el device: los deriva commandRegistry de los endpoints que su
   // categoría declara en devices_msg.yaml (más los locales), y cada uno sale resuelto contra
   // command_schema + overrides de la categoría. `via` dice qué endpoint lo implementa;
