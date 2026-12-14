@@ -55,7 +55,6 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     conectarlo o quitarlo
   - "Plan (preview)" deja la petición HTTP abierta hasta que el planner contesta (hasta su `timeoutS`, 120 s): con un
     proxy o un planner lento conviene que sea asíncrono (id + consulta)
-  - El `SwipeConfirm` de "Plan and fly" dice "Slide to Command Mission" (texto de la carga manual): darle texto propio
   - Enviar el plan visto en el preview sigue siendo el paso manual del editor (Load + Command); falta un botón "enviar
     este plan" si se quiere sin pasar por el editor
 

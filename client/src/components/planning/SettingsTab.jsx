@@ -92,6 +92,10 @@ const SettingsTab = ({
 
       <SwipeConfirm
         enable={confirmFly}
+        title="Confirm plan and fly"
+        description="Plan the mission and send it to the devices"
+        text="Slide to Plan and Fly"
+        textUnlocked="Sent"
         onClose={() => setConfirmFly(false)}
         onSucces={() => {
           setConfirmFly(false);

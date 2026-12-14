@@ -59,7 +59,17 @@ const useStyles = makeStyles()((theme) => ({
   },
 }));
 
-const SwipeConfirm = ({ enable, onClose, onSucces }) => {
+// The texts default to the manual mission load (MainPage, Menu); a caller with another action
+// passes its own.
+const SwipeConfirm = ({
+  enable,
+  onClose,
+  onSucces,
+  title = 'Confirm mission',
+  description = 'Send all devices to command the mission load',
+  text = 'Slide to Command Mission',
+  textUnlocked = 'Commanded',
+}) => {
   const { classes, theme } = useStyles();
 
   return (
@@ -68,7 +78,7 @@ const SwipeConfirm = ({ enable, onClose, onSucces }) => {
         <Card elevation={5} className={classes.card}>
           <div className={classes.header}>
             <Typography variant="body2" color="textSecondary">
-              Confirm mission
+              {title}
             </Typography>
             <IconButton size="small" onClick={onClose} onTouchStart={onClose}>
               <CloseIcon fontSize="small" />
@@ -77,13 +87,13 @@ const SwipeConfirm = ({ enable, onClose, onSucces }) => {
 
           <CardContent className={classes.content}>
             <Typography variant="body1" color="textSecondary">
-              Send all devices to command the mission load
+              {description}
             </Typography>
             <div style={{ marginTop: '10px', height: '50px' }}>
               <ReactSwipeButton
-                text="Slide to Command Mission"
+                text={text}
                 color={theme.palette.missionControl.swipe}
-                text_unlocked="Commanded"
+                text_unlocked={textUnlocked}
                 onSuccess={onSucces}
               />
             </div>
