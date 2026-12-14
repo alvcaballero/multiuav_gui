@@ -1,4 +1,3 @@
-import PropTypes from 'prop-types';
 import { Typography } from '@mui/material';
 import { makeStyles } from 'tss-react/mui';
 import NavigationIcon from '@mui/icons-material/Navigation';
@@ -224,17 +223,6 @@ const ObstacleAvoidanceSensors = ({ obstacleData }) => {
       </div>
     </div>
   );
-};
-
-ObstacleAvoidanceSensors.propTypes = {
-  obstacleData: PropTypes.shape({
-    front: PropTypes.number.isRequired,
-    back: PropTypes.number.isRequired,
-    left: PropTypes.number.isRequired,
-    right: PropTypes.number.isRequired,
-    up: PropTypes.number.isRequired,
-    down: PropTypes.number.isRequired,
-  }).isRequired,
 };
 
 export default ObstacleAvoidanceSensors;
