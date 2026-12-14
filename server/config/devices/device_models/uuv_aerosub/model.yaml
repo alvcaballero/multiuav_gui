@@ -8,4 +8,4 @@ capabilities:
   # Simulated camera (/<id>/camera/image/compressed): enable it on the device.
   camera_stream: optional
 label: 'BlueROV2 Heavy usv_aerosub (Gazebo)'
-icon: default
+icon: submarine

@@ -3,4 +3,3 @@ firmware: [ px4 ]
 interfaces: [ external_telemetry ]
 capabilities: {}
 label: 'FuVeX'
-icon: fuvex

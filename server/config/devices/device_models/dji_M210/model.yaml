@@ -10,4 +10,3 @@ capabilities:
   rtk: optional
 label: 'DJI Matrice 210'
 icon: dji_M210
-model3d: drone

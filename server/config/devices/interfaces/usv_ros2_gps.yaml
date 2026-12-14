@@ -1,0 +1,10 @@
+# usv_ros2 for a vessel driven by hand that only publishes its GPS (/<id>/gps/fix): the A36 of usv_aerosub.
+# It has no heading, camera or mission nodes, so those slots are dropped (the telemetry watchdog would call them missing).
+extends: usv_ros2
+subscribers:
+  heading: null
+  camera: null
+services:
+  configure_mission: null
+  command_mission: null
+  stop_mission: null

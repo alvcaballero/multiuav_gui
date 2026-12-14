@@ -47,6 +47,15 @@
       }
     }
   },
+  "usv_ros2_gps": {
+    "subscribers": {
+      "position": {
+        "name": "/gps/fix",
+        "messageType": "sensor_msgs/NavSatFix"
+      }
+    },
+    "services": {}
+  },
   "aerosub_uav_ros2": {
     "subscribers": {
       "position": {

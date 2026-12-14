@@ -12,6 +12,9 @@
     "SaveHome",
     "StopMission"
   ],
+  "usv_ros2_gps": [
+    "SaveHome"
+  ],
   "aerosub_uav_ros2": [
     "CommandMission",
     "LoadMission",

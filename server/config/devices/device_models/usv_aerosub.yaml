@@ -1,10 +1,10 @@
-# Simulated surface vessels (Nautilus, tug_boat) of usv_aerosub: Gazebo + vessel_system, no autopilot.
+# Simulated surface vessel of usv_aerosub (Gazebo + vessel_system, no autopilot) with no model of its own: see nautilus_aerosub / tug_boat_aerosub.
 vehicleType: usv
 firmware: [ custom ]
-interfaces: [ usv_ros2 ]
+interfaces: [ usv_ros2, usv_ros2_gps ]
 capabilities:
   autonomous_mission: standard
   # Simulated camera (/<id>/camera/image/compressed): enable it on the device.
   camera_stream: optional
 label: 'usv_aerosub vessel (Gazebo)'
-icon: default
+model3d: tug_boat_aerosub

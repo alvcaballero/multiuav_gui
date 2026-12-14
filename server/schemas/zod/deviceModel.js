@@ -87,7 +87,7 @@ export const deviceModelSchema = z
     capabilities: z.union([z.literal('*'), z.record(key, z.enum(['standard', 'optional']))]).optional(),
     label: z.string().min(1).optional(),
     icon: key.optional(), // client map icon (preloadImages.js mapIcons)
-    model3d: key.optional(), // client 3D model (ModelLoader.jsx modelPaths)
+    model3d: key.optional(), // another model whose folder holds the GLB, or a client key (ModelLoader.jsx); a folder's own file needs none
     physics: physics.optional(),
     battery: battery.optional(),
     speeds: speeds.optional(),

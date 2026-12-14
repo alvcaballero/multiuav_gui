@@ -10,7 +10,6 @@ capabilities:
   camera: optional
   camera_stream: optional
 label: 'Standard VTOL'
-icon: plane
 # From PX4's SITL standard VTOL (gz_standard_vtol: its airframe, rc.vtol_defaults and the parameter
 # defaults, read in ~/PX4-Autopilot, v1.18-dev). A real airframe's parameters may differ: check them.
 speeds:

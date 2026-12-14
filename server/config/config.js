@@ -206,6 +206,8 @@ export const PING_WINDOW = Number(process.env.PING_WINDOW) || 20; // samples kep
 export const interfacesDir = path.join(__dirname, 'devices', 'interfaces');
 // One file per device model (what a vehicle is): models/deviceModels/.
 export const deviceModelsDir = path.join(__dirname, 'devices', 'device_models');
+// The ones that are not for the repo (a private vehicle): same layout, in data/ (ignored by git) like the custom element types.
+export const userDeviceModelsDir = path.join(__dirname, '..', 'data', 'device-models');
 // What a vehicle can do, and which commands / slots implement it: models/capabilities/.
 export const capabilitiesFile = path.join(__dirname, 'devices', 'capabilities.yaml');
 export const missionSchema = '../config/devices/mission_schema.yaml';

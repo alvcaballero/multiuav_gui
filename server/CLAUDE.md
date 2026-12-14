@@ -505,7 +505,7 @@ strict zod schema (`schemas/zod/deviceModel.js`), `extends` (objects merged key 
 `abstract` (`_dji_rotorcraft` holds what the DJI models share). A model declares `vehicleType`
 (required), the **`interfaces` a device of it can use, written out** (required, may be `[]`: the
 form offers exactly these, so x500 never sees `catec`, which is mavros with CATEC's own topics), the
-`firmware` it runs (a list; NOT declared = not known), `label`, `icon` / `model3d` (client keys), and
+`firmware` it runs (a list; NOT declared = not known), `label`, `icon` (client key) / `model3d` (see below), and
 what a planner needs: `physics` / `battery` (field names are Smart-Flies-MUAVPlanner's), `speeds`
 (`mission`, `navigation`, `fixed_wing`), `limits` (`min_turn_radius`, `min_fixed_wing_altitude`), `vtol`
 (`transition_airspeed`, `front_transition_duration`, `back_transition_deceleration`), `obstacle_sensor`; the
@@ -524,7 +524,22 @@ an interface the model does not list (path `['category']`). `GET /api/device-mod
 `GET /api/device-models/:model`; `GET /api/category?deviceModel=` → the interfaces that model lists
 (with `details=true` each carries its `messageFormat`, which decides the protocols offered). `getAll` adds `platform: {vehicleType, label, icon,
 model3d}` (the generic of its type fills a missing icon/model3d): the client draws a device by it,
-never by its category name. **What a planner is told** is `planningProfileOf(device)` (plan › F6):
+never by its category name. **`model3d` is already resolved by the server** (`model3dOf`, `deviceModels.js`).
+**A model with assets is a folder** (`deviceModelStore.js`, same idea as `server/data/element-types/<id>/`): `device_models/<key>/model.yaml`
++ `model.glb`. **A model that is not for the repo (a private vehicle) goes in `server/data/device-models/<key>/`**, same layout (`userDeviceModelsDir`):
+`data/` is already ignored by git, so there is no rule to keep and nothing to commit by mistake, and the folder may not exist (it is the
+common case). The loader reads both places, the repo's first; a key in both is reported and the repo's stays. Without that folder the model
+does not exist in this installation, and a device that kept it is drawn as the generic of its type. A model with nothing else stays a flat `<key>.yaml`; a key in both forms, a folder without `model.yaml`
+or a bad folder name is reported and not loaded. Files are read at boot, like the YAML. `platform.model3d` is, in order: the file in its
+own folder (URL `GET /api/device-models/:model/model`, from the catalog, never from the request), else its YAML `model3d` (the KEY of another
+model whose folder holds the file: `x500_aerosub` → `x500`, `dji_M600` → `dji_M210`), else the same for
+its `generic_<vehicleType>` (`generic_usv` → `tug_boat_aerosub`), with no code in the client; a new robot with a model is one folder. The `generic_<type>` models are the basic types to inherit from (`extends`) and
+what an unknown vehicle is drawn as. Convert a simulator model (Z up, X forward) into `model.glb` (Y up, front toward -Z, what `R3FDevices` expects):
+`uv run server/scripts/rosModelToGlb.py <mesh> <out.glb>` for one mesh, `uv run server/scripts/sdfModelToGlb.py <model.sdf> <out.glb> [keep]` for a
+model made of several (assembled with the SDF poses, with its colours and a double-sided matte material; it does NOT decimate unless `keep` < 1, because decimating eats thin sheets). The x500's own `model.glb` is a SIMPLIFIED rebuild with primitives (~2.4k triangles, 96 KB; PX4's full `x500_base` is 250k and 5 MB), made in Blender with the same dimensions as the full one; the full one is what `sdfModelToGlb.py` gives. `a36_aerosub` (private, in `data/`) is the example of a vessel
+driven by hand that only reports `/<id>/gps/fix`: the public interface `usv_ros2_gps` (`usv_ros2` without heading, camera or mission
+services, so the watchdog does not call them missing; `usv_aerosub` lists it, so the interface never depends on a private model) and `capabilities: {}`. Its device id must be `a36_ocean_infinity`
+(the ROS namespace). A new interface also goes in `test/api/json/interfaces_golden.json` and `category_commands.json`. **What a planner is told** is `planningProfileOf(device)` (plan › F6):
 `{ deviceModel, vehicleType, capabilities (effective), label, firmware, speeds, limits, vtol, physics, battery,
 obstacle_sensor }`, a block only when the model declares it (never a default: the planner then uses its own,
 as when it runs without the GCS). It goes out as `vehicle` on each device of the Smart-Flies request

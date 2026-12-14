@@ -3,4 +3,6 @@ vehicleType: usv
 interfaces: []
 capabilities: "*"
 label: 'Surface vessel (generic)'
-icon: default
+icon: usv # what a model of this type is drawn as on the map when it has no icon of its own (client mapIcons)
+# What a usv with no 3D model of its own is drawn as: the folder of that model holds the file.
+model3d: tug_boat_aerosub

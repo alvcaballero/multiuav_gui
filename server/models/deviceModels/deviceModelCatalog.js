@@ -3,7 +3,7 @@
 // interface catalog (models/interfaces/interfaceCatalog.js), which says HOW the GCS talks to it.
 import { VEHICLE_TYPE } from '../../config/status.js';
 import { deviceModelShapeProblems } from '../../schemas/zod/deviceModel.js';
-import { readInterfaceDir } from '../interfaces/interfaceStore.js';
+import { readDeviceModelDirs } from './deviceModelStore.js';
 import { resolveExtends } from '../catalog/resolveExtends.js';
 
 const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -58,10 +58,14 @@ export function buildDeviceModelCatalog(raw) {
   return { catalog, problems };
 }
 
-export function loadDeviceModels(dir) {
-  const { raw, problems: fileProblems } = readInterfaceDir(dir);
+/**
+ * `dirs`: the repo's folder first, then the private ones (deviceModelStore.js).
+ * `assets`: key → path of the model's 3D file, for the models that have one.
+ */
+export function loadDeviceModels(...dirs) {
+  const { raw, assets, problems: fileProblems } = readDeviceModelDirs(dirs);
   const { catalog, problems } = buildDeviceModelCatalog(raw);
-  return { raw, catalog, problems: [...fileProblems, ...problems] };
+  return { raw, catalog, assets, problems: [...fileProblems, ...problems] };
 }
 
 /**

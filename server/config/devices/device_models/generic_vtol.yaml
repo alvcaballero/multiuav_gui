@@ -3,4 +3,6 @@ vehicleType: vtol
 interfaces: [ px4_ros2, px4_mavros, px4_mavlink ]
 capabilities: "*"
 label: 'VTOL (generic)'
-icon: plane
+icon: vtol # what a model of this type is drawn as on the map when it has no icon of its own (client mapIcons)
+# Placeholder until a vtol 3D model exists (the multirotor's, as the client always drew).
+model3d: dji_M300

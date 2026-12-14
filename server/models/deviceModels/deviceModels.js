@@ -2,7 +2,7 @@
 // is a model + one of the interfaces that model lists (its `category`); this module says which pairs work.
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
-import { capabilitiesFile, deviceModelsDir } from '../../config/config.js';
+import { capabilitiesFile, deviceModelsDir, userDeviceModelsDir } from '../../config/config.js';
 import { logger } from '../../common/logger.js';
 import { categoryModel } from '../category.js';
 import {
@@ -63,11 +63,27 @@ function capabilityNameProblems(catalog) {
   return problems;
 }
 
-const loaded = loadDeviceModels(deviceModelsDir);
+const loaded = loadDeviceModels(deviceModelsDir, userDeviceModelsDir);
 const listProblems = [...listedInterfaceProblems(loaded.catalog), ...capabilityNameProblems(loaded.catalog)];
 const models = Object.fromEntries(
   Object.entries(loaded.catalog).filter(([key]) => !listProblems.some((p) => p.path[0] === key))
 );
+// 3D files kept in a model's folder (repo or data/device-models/), of the models that loaded. Read at boot, like
+// the YAML: a private model dropped in later is seen after a restart.
+const assets = Object.fromEntries(Object.entries(loaded.assets).filter(([key]) => key in models));
+
+/**
+ * What the client loads for the 3D model of `key`, or null: the file in its own folder (a URL the server
+ * serves), else its `model3d`: another model's folder (x500_aerosub draws what x500 does) or, failing that, a
+ * key of the client's own models. A model with no file falls to the generic of its type (platformOf), as does
+ * a device whose private model this installation lacks.
+ */
+const model3dOf = (key) => {
+  if (Object.hasOwn(assets, key)) return `/api/device-models/${key}/model`;
+  const ref = models[key]?.model3d;
+  if (!ref) return null;
+  return Object.hasOwn(assets, ref) ? `/api/device-models/${ref}/model` : ref;
+};
 
 // An interface's `defaultModel` (what a device created without a model gets, e.g. by the MCP) must
 // exist and list that interface.
@@ -244,12 +260,17 @@ export class deviceModelsModel {
   static platformOf(deviceModel) {
     const model = models[deviceModel];
     if (!model) return null;
-    const generic = models[genericModelOf(model.vehicleType)] ?? {};
+    const genericKey = genericModelOf(model.vehicleType);
     return {
       vehicleType: model.vehicleType,
       label: model.label ?? deviceModel,
-      icon: model.icon ?? generic.icon ?? null,
-      model3d: model.model3d ?? generic.model3d ?? null,
+      icon: model.icon ?? models[genericKey]?.icon ?? null,
+      model3d: model3dOf(deviceModel) ?? model3dOf(genericKey),
     };
+  }
+
+  /** Absolute path of the 3D model file the model keeps in its folder, or null (see model3dOf). */
+  static assetPathOf(deviceModel) {
+    return Object.hasOwn(assets, deviceModel) ? assets[deviceModel] : null;
   }
 }

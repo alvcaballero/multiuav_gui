@@ -1,0 +1,9 @@
+# Tug boat of usv_aerosub (Gazebo + vessel_system, no autopilot).
+vehicleType: usv
+firmware: [ custom ]
+interfaces: [ usv_ros2 ]
+capabilities:
+  autonomous_mission: standard
+  # Simulated camera (/<id>/camera/image/compressed): enable it on the device.
+  camera_stream: optional
+label: 'Tug boat usv_aerosub (Gazebo)'

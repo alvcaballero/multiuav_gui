@@ -3,4 +3,6 @@ vehicleType: ugv
 interfaces: [ agv ]
 capabilities: "*"
 label: 'Ground vehicle (generic)'
-icon: default
+icon: ugv # what a model of this type is drawn as on the map when it has no icon of its own (client mapIcons)
+# Placeholder until a ugv 3D model exists (the multirotor's, as the client always drew).
+model3d: dji_M300

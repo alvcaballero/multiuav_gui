@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { deviceModelsDir } from '../config/config.js';
+import { deviceModelsDir, userDeviceModelsDir } from '../config/config.js';
 import { VEHICLE_TYPE } from '../config/status.js';
 import {
   buildDeviceModelCatalog,
@@ -14,6 +14,10 @@ import {
 import { deviceModelsModel } from '../models/deviceModels/deviceModels.js';
 import { categoryModel } from '../models/category.js';
 import { buildCapabilityCatalog } from '../models/capabilities/capabilityCatalog.js';
+import { readDeviceModelDir, readDeviceModelDirs } from '../models/deviceModels/deviceModelStore.js';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
 // config/devices/device_models/: WHAT each vehicle is. A device = a device model + an interface
 // (its category, HOW it is talked to); this file tests the models and which pairs work.
@@ -50,6 +54,75 @@ describe('the real device model files', () => {
     assert.deepEqual(catalog.catec.firmware, ['px4']);
     assert.deepEqual(catalog.x500.firmware, ['px4', 'ardupilot']);
     assert.equal(catalog.generic_multirotor.firmware, undefined); // not known: any
+  });
+});
+
+describe('readDeviceModelDir: a model is a flat file or a folder with its assets', () => {
+  const inTempDir = (files, fn) => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'device-models-'));
+    try {
+      for (const [name, content] of Object.entries(files)) {
+        mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+        writeFileSync(path.join(dir, name), content);
+      }
+      return fn(dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const MODEL = 'vehicleType: usv\n';
+
+  test('flat and folder models are read; the folder keeps its 3D file', () => {
+    inTempDir({ 'flat.yaml': MODEL, 'boat/model.yaml': MODEL, 'boat/model.glb': 'x' }, (dir) => {
+      const { raw, assets, problems } = readDeviceModelDir(dir);
+      assert.deepEqual(problems, []);
+      assert.deepEqual(Object.keys(raw).sort(), ['boat', 'flat']);
+      assert.deepEqual(Object.keys(assets), ['boat']); // flat has no folder, so no file
+      assert.ok(assets.boat.endsWith(path.join('boat', 'model.glb')));
+    });
+  });
+
+  test('several places: the private one may be missing, and a key of the repo is never replaced by it', () => {
+    inTempDir({ 'repo/a.yaml': MODEL, 'repo/dup/model.yaml': MODEL, 'repo/dup/model.glb': 'x' }, (root) => {
+      const repo = path.join(root, 'repo');
+      const missing = path.join(root, 'nope');
+      const { raw, problems } = readDeviceModelDirs([repo, missing]);
+      assert.deepEqual(problems, []); // no private folder: nothing to say
+      assert.deepEqual(Object.keys(raw).sort(), ['a', 'dup']);
+      // the first place must exist: that one is the catalog itself
+      assert.ok(readDeviceModelDirs([missing]).problems.length > 0);
+    });
+    inTempDir({ 'repo/dup/model.yaml': MODEL, 'repo/dup/model.glb': 'x', 'priv/dup/model.yaml': MODEL, 'priv/dup/model.glb': 'y', 'priv/own/model.yaml': MODEL, 'priv/own/model.glb': 'z' }, (root) => {
+      const { raw, assets, problems } = readDeviceModelDirs([path.join(root, 'repo'), path.join(root, 'priv')]);
+      assert.deepEqual(Object.keys(raw).sort(), ['dup', 'own']);
+      assert.ok(assets.dup.includes(`${path.sep}repo${path.sep}`)); // the repo's file, not the private one
+      assert.ok(assets.own.includes(`${path.sep}priv${path.sep}`));
+      assert.equal(problems.length, 1);
+      assert.match(problems[0].message, /'dup' is in .* earlier place/);
+    });
+  });
+
+  test('a model with no file is fine', () => {
+    inTempDir({ 'boat/model.yaml': MODEL }, (dir) => {
+      const { raw, assets, problems } = readDeviceModelDir(dir);
+      assert.deepEqual(problems, []);
+      assert.ok(raw.boat);
+      assert.deepEqual(assets, {});
+    });
+  });
+
+  test('a folder without model.yaml, a bad folder name and a key in both forms are reported, not loaded', () => {
+    inTempDir(
+      { 'empty/model.glb': 'x', 'bad name/model.yaml': MODEL, 'dup.yaml': MODEL, 'dup/model.yaml': MODEL },
+      (dir) => {
+        const { raw, problems } = readDeviceModelDir(dir);
+        assert.deepEqual(Object.keys(raw), ['dup']); // the flat file stays
+        const said = problems.map((p) => `${p.path[0]}: ${p.message}`);
+        assert.ok(said.some((m) => m.startsWith('empty:') && m.includes('no model.yaml')), said.join('\n'));
+        assert.ok(said.some((m) => m.startsWith('bad name:') && m.includes('valid key')), said.join('\n'));
+        assert.ok(said.some((m) => m.startsWith('dup:') && m.includes('keep one')), said.join('\n'));
+      }
+    );
   });
 });
 
@@ -115,7 +188,7 @@ describe('model ↔ interface', () => {
 
 describe('deviceModelsModel', () => {
   test('every model and every interface it lists loaded: the boot check found nothing wrong', () => {
-    const { catalog } = loadDeviceModels(deviceModelsDir);
+    const { catalog } = loadDeviceModels(deviceModelsDir, userDeviceModelsDir); // + the private ones, if this installation has them
     assert.deepEqual(Object.keys(deviceModelsModel.getAll()).sort(), Object.keys(catalog).sort());
     for (const [key, model] of Object.entries(catalog)) {
       for (const iface of model.interfaces) {
@@ -166,10 +239,53 @@ describe('deviceModelsModel', () => {
       vehicleType: 'multirotor',
       label: 'DJI Matrice 300',
       icon: 'dji_M300',
-      model3d: 'm300',
+      model3d: '/api/device-models/dji_M300/model', // its folder holds the M300
     });
-    assert.equal(deviceModelsModel.platformOf('bcr_bot').icon, 'default'); // from generic_ugv
+    // The M600 has no file: it is drawn with the M210's. A multirotor nobody modelled, with the M300's.
+    assert.equal(deviceModelsModel.platformOf('dji_M600').model3d, '/api/device-models/dji_M210/model');
+    assert.equal(deviceModelsModel.platformOf('generic_multirotor').model3d, '/api/device-models/dji_M300/model');
+    assert.equal(deviceModelsModel.platformOf('bcr_bot').icon, 'ugv'); // from generic_ugv
     assert.equal(deviceModelsModel.platformOf(null), null);
+  });
+
+  test('every icon a model is drawn with exists in the client (mapIcons of preloadImages.js), and every vehicle type has its own', () => {
+    // The client has no test runner: its mirror is checked from here, like the command types and the vehicle states.
+    const source = readFileSync(new URL('../../client/src/map/core/preloadImages.js', import.meta.url), 'utf8');
+    const block = source.match(/export const mapIcons = \{([\s\S]*?)\n\};/)[1];
+    const known = new Set([...block.matchAll(/^\s+(\w+):/gm)].map((m) => m[1]));
+    for (const type of Object.values(VEHICLE_TYPE)) assert.ok(known.has(type), `no icon for the vehicle type '${type}'`);
+    for (const key of Object.keys(deviceModelsModel.getAll())) {
+      const { icon } = deviceModelsModel.platformOf(key);
+      assert.ok(known.has(icon), `${key}: icon '${icon}' is not in mapIcons`);
+    }
+  });
+
+  test('model3d: the file in the model\'s own folder, else the model it names, else the generic of its type', () => {
+    const url = (key) => `/api/device-models/${key}/model`;
+    assert.equal(deviceModelsModel.platformOf('x500').model3d, url('x500')); // its folder
+    assert.equal(deviceModelsModel.platformOf('uuv_aerosub').model3d, url('uuv_aerosub'));
+    assert.equal(deviceModelsModel.platformOf('x500_aerosub').model3d, url('x500')); // `model3d: x500`
+    assert.equal(deviceModelsModel.platformOf('generic_usv').model3d, url('tug_boat_aerosub')); // what a usv is drawn as
+    // Nautilus and A36 are PRIVATE (data/device-models/, not in git): they exist only where somebody put them.
+    // A device that keeps a model this installation lacks is drawn as the generic of its type.
+    for (const key of ['nautilus_aerosub', 'a36_aerosub']) {
+      if (!deviceModelsModel.getAll()[key]) continue;
+      assert.equal(deviceModelsModel.platformOf(key).model3d, url(key), key);
+    }
+    assert.equal(deviceModelsModel.platformOf('not_a_model_of_here')?.model3d ?? null, null);
+  });
+
+  test('a telemetry-only vessel (the A36) has a public interface and a public model that lists it', () => {
+    // The A36 itself is private; what any vessel driven by hand needs is not.
+    assert.ok(deviceModelsModel.get('usv_aerosub').interfaces.includes('usv_ros2_gps'));
+    assert.equal(deviceModelsModel.defaultFor('usv_ros2_gps'), 'usv_aerosub'); // inherited from usv_ros2
+  });
+
+  test('assetPathOf: only a model that loaded and has a file, never a path made from the request', () => {
+    assert.ok(deviceModelsModel.assetPathOf('x500').endsWith('x500/model.glb'));
+    assert.equal(deviceModelsModel.assetPathOf('dji_M600'), null); // flat file: no folder, no file of its own
+    assert.equal(deviceModelsModel.assetPathOf('../../.env'), null);
+    assert.equal(deviceModelsModel.assetPathOf('__proto__'), null);
   });
 
   test('planningProfileOf: what the planners are told, only the blocks the model declares', () => {

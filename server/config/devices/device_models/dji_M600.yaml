@@ -3,6 +3,7 @@ interfaces: [ dji_M600 ]
 capabilities: {}
 label: 'DJI Matrice 600'
 icon: dji_M600
-model3d: drone
+# No file of its own: it is drawn with the M210's.
+model3d: dji_M210
 physics:
   number_of_rotors: 6
