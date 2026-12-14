@@ -425,7 +425,13 @@
       "gimbal": {
         "name": "/psdk_ros2/gimbal_angles",
         "messageType": "geometry_msgs/msg/Vector3Stamped",
-        "unit": "rad"
+        "unit": "rad",
+        "axes": {
+          "pitch": "-y",
+          "roll": "x",
+          "yaw": "z"
+        },
+        "yaw_frame": "enu"
       },
       "obstacle_info": {
         "name": "/psdk_ros2/relative_obstacle_info",

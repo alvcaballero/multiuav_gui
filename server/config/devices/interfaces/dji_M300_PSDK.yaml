@@ -26,6 +26,9 @@ subscribers:
     name: '/psdk_ros2/gimbal_angles'
     messageType: 'geometry_msgs/msg/Vector3Stamped'
     unit: rad
+    # psdk_ros2 publishes x = roll, y = -pitch (FLU) and z = yaw from east (ENU): telemetry.cpp, gimbal_angles_callback
+    axes: { pitch: '-y', roll: 'x', yaw: 'z' }
+    yaw_frame: enu
   obstacle_info:
     name: '/psdk_ros2/relative_obstacle_info'
     messageType: 'psdk_interfaces/msg/RelativeObstacleInfo'

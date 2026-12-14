@@ -40,9 +40,12 @@ describe('devices_msg.yaml vs the decoder registry', () => {
     }
   });
 
-  test('dji_M300_PSDK gimbal arrives in radians and is reported in degrees', () => {
-    const { gimbal } = decodeAs('dji_M300_PSDK', 'gimbal', { vector: { x: Math.PI, y: 0, z: 0 } });
-    assert.ok(Math.abs(gimbal.x - 180) < 1e-9);
+  test('dji_M300_PSDK gimbal arrives in radians as (roll, -pitch, yaw from east) and is reported as (pitch, roll, yaw)', () => {
+    // roll 180° · pitch -30° (FLU +30°) · yaw 90° from east = north
+    const { gimbal } = decodeAs('dji_M300_PSDK', 'gimbal', { vector: { x: Math.PI, y: Math.PI / 6, z: Math.PI / 2 } });
+    assert.ok(Math.abs(gimbal.x - -30) < 1e-9, 'pitch');
+    assert.ok(Math.abs(gimbal.y - 180) < 1e-9, 'roll');
+    assert.ok(Math.abs(gimbal.z) < 1e-9, 'yaw');
   });
 
   test('sjtu heading is offset by -90, every other imu category is not', () => {

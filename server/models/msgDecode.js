@@ -270,7 +270,28 @@ register(
   ['geometry_msgs/Vector3Stamped', 'geometry_msgs/msg/Vector3Stamped'],
   ({ msg, deviceId, params }) => {
     const v = msg.vector;
-    return { deviceId, gimbal: params.unit === 'rad' ? { x: toDeg(v.x), y: toDeg(v.y), z: toDeg(v.z) } : v };
+    const rad = params.unit === 'rad';
+    // No mapping declared: the message already is (pitch, roll, yaw) in x, y, z.
+    if (!params.axes && !params.yaw_frame) {
+      return { deviceId, gimbal: rad ? { x: toDeg(v.x), y: toDeg(v.y), z: toDeg(v.z) } : v };
+    }
+    // The interface says where each angle lives (`axes`: 'x', '-y'…) and, for the yaw, the frame it is in. Output:
+    // {x: pitch up-positive, y: roll, z: yaw clockwise from north}, what every other gimbal reports.
+    // psdk_ros2 (telemetry.cpp gimbal_angles_callback): x = roll, y = -pitch (FLU), z = yaw from east (ENU).
+    const axis = (spec, fallback) => {
+      const [, minus, key] = /^(-?)([xyz])$/.exec(spec ?? fallback);
+      const deg = rad ? toDeg(v[key]) : v[key];
+      return (minus ? -deg : deg) + 0; // + 0: a -0 would not equal 0 anywhere it is compared
+    };
+    const yaw = axis(params.axes?.yaw, 'z');
+    return {
+      deviceId,
+      gimbal: {
+        x: axis(params.axes?.pitch, 'x'),
+        y: axis(params.axes?.roll, 'y'),
+        z: params.yaw_frame === 'enu' ? wrap180(90 - yaw) : yaw,
+      },
+    };
   }
 );
 

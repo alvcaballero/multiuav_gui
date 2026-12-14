@@ -19,6 +19,8 @@ const endpoint = {
   actionType: legacyType,
 };
 
+const gimbalAxis = z.enum(['x', '-x', 'y', '-y', 'z', '-z']);
+
 // Params a decoder reads from its subscriber entry (msgDecode.js) and the watchdog's own.
 const subscriber = z
   .object({
@@ -30,6 +32,13 @@ const subscriber = z
     rate_hz: z.number().positive().optional(),
     scale: z.number().optional(),
     unit: z.enum(['rad', 'deg']).optional(),
+    // gimbal (Vector3Stamped): which component of the vector holds each angle ('x', '-y'…; default pitch x, roll y,
+    // yaw z) and the frame of the yaw (`enu`: counterclockwise from east, as ROS REP-103; default: clockwise from north)
+    axes: z
+      .object({ pitch: gimbalAxis.optional(), roll: gimbalAxis.optional(), yaw: gimbalAxis.optional() })
+      .strict()
+      .optional(),
+    yaw_frame: z.enum(['enu', 'compass']).optional(),
     heading_offset: z.number().optional(),
     priority: z.number().optional(),
     fresh_ms: z.number().int().positive().optional(),

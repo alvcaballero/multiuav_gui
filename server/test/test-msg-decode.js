@@ -300,6 +300,30 @@ describe('decodeMsg: gimbal and obstacles', () => {
     near(r.gimbal.z, -90);
   });
 
+  test('gimbal with axes + yaw_frame reads psdk_ros2 (x = roll, y = -pitch FLU, z = yaw from east)', () => {
+    const params = { unit: 'rad', axes: { pitch: '-y', roll: 'x', yaw: 'z' }, yaw_frame: 'enu' };
+    const rad = (deg) => (deg * Math.PI) / 180;
+    // DJI says pitch -30 (down), roll 5, yaw 0 (north): the wrapper publishes (5, +30, 90) in degrees
+    const r = dec({
+      type: 'gimbal',
+      msgType: 'geometry_msgs/msg/Vector3Stamped',
+      msg: { vector: { x: rad(5), y: rad(30), z: rad(90) } },
+      params,
+    });
+    near(r.gimbal.x, -30); // pitch
+    near(r.gimbal.y, 5); // roll
+    near(r.gimbal.z, 0); // yaw, clockwise from north
+    // yaw east (DJI 90) arrives as 0 from east; west (DJI -90) as 180 → -180..180 wrapped
+    const yawOf = (zDeg) =>
+      dec({ type: 'gimbal', msgType: 'geometry_msgs/msg/Vector3Stamped', msg: { vector: { x: 0, y: 0, z: rad(zDeg) } }, params }).gimbal.z;
+    near(yawOf(0), 90);
+    near(Math.abs(yawOf(180)), 90);
+    assert.ok(Math.abs(Math.abs(yawOf(-90)) - 180) < 1e-6, 'south is ±180');
+    // a negated 0 is a 0, not -0 (deepStrictEqual tells them apart)
+    const flat = dec({ type: 'gimbal', msgType: 'geometry_msgs/msg/Vector3Stamped', msg: { vector: { x: 0, y: 0, z: 0 } }, params: { axes: { pitch: '-y' } } });
+    assert.ok(Object.is(flat.gimbal.x, 0));
+  });
+
   test('gimbal / ROS2 Vector3Stamped without a unit is passed through', () => {
     const vector = { x: 1, y: 2, z: 3 };
     const r = dec({ type: 'gimbal', msgType: 'geometry_msgs/msg/Vector3Stamped', msg: { vector } });
