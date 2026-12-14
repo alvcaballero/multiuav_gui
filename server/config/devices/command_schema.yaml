@@ -176,6 +176,12 @@ commands:
     params:
       startDate: { name: 'Start date', type: datetime, required: true }
       endDate: { name: 'End date', type: datetime, required: true }
+      # Los lee el encoder de muav_gcs_interfaces/action/DownloadFilesByDateRange (msgEncode.js);
+      # dji_osdk_ros/DownloadMedia los ignora. Los defaults son los del encoder.
+      payload_index: { name: 'Payload index', type: number, min: 1, step: 1, default: 1 }
+      # SUPUESTO: valores de file_type no verificados contra la action (el encoder solo usa 'all' por defecto)
+      file_type: { name: 'File type', type: string, default: 'all' }
+      delete_after_download: { name: 'Delete after download', type: boolean, default: false }
   SyncFiles:
     label: 'Sync files'
     description: 'Download captured media to the ground station.'

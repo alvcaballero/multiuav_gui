@@ -132,6 +132,21 @@ describe('validateAttributes', () => {
     assert.deepEqual(validateAttributes(gimbal, { pitch: -30 }), { ok: true, values: { pitch: -30 } });
   });
 
+  test('CameraFileDownload accepts every param its encoder reads, with the encoder defaults', () => {
+    const download = resolveCommand(commandSchema, 'CameraFileDownload');
+    const dates = { startDate: '2026-01-01T00:00:00Z', endDate: '2026-01-02T00:00:00Z' };
+    const out = validateAttributes(download, { ...dates, payload_index: 2, file_type: 'photo', delete_after_download: true });
+    assert.equal(out.ok, true, out.msg);
+    assert.equal(out.values.payload_index, 2);
+    assert.equal(out.values.file_type, 'photo');
+    assert.equal(out.values.delete_after_download, true);
+    const defaults = validateAttributes(download, dates);
+    assert.equal(defaults.ok, true, defaults.msg);
+    assert.equal(defaults.values.payload_index, 1);
+    assert.equal(defaults.values.file_type, 'all');
+    assert.equal(defaults.values.delete_after_download, false);
+  });
+
   test('a command without params rejects any attribute', () => {
     assert.match(validateAttributes(resolveCommand(commandSchema, 'Land'), { force: 1 }).msg, /'force' is not a parameter/);
   });

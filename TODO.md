@@ -188,10 +188,6 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     yaw ENU. El GCS lee el roll como pitch, y `gimbalRequest` manda de roll el pitch actual en cada `Gimbal`.
     Falta OSDK
 
-- [ ] **CameraFileDownload: params que el encoder lee y el schema rechaza**
-  - `server/models/msgEncode.js:113-127` lee `payload_index`, `file_type`, `delete_after_download`, que no están en
-    `config/devices/command_schema.yaml`: si alguien los manda, `validateAttributes` los rechaza
-
 - [ ] **Validar las keys de una interfaz**
   - La misma key en dos bloques (services/actions/publishers) no se detecta (`server/models/category.js:72`,
     `models/interfaces/interfaceCatalog.js`): así entró el VehicleCommand duplicado
