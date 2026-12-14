@@ -11,10 +11,10 @@ windows:
       panes:
         - backend:
             - cd <%= gcs %>/server
-            - nvm use && npm run server
+            - nvm use && pnpmserver
         - frontend:
             - cd <%= gcs %>/client
-            - sleep 3; nvm use && npm run start
+            - sleep 3; nvm use && pnpmstart
 
   - ROS:
       layout: tiled

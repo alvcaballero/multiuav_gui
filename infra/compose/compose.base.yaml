@@ -5,6 +5,9 @@
 #   docker compose -f infra/compose/compose.base.yaml up
 #
 # El server lee server/.env — copiarlo desde server/.env.example antes de arrancar.
+# Las dependencias se instalan en el HOST (`cd server && pnpm install`, Node 20 como esta imagen: los bindings
+# nativos como sqlite3 se compilan para esa versión). El `npm run server` de abajo solo ejecuta el script: la
+# imagen no trae pnpm, y los symlinks de node_modules/.pnpm son relativos, así que viajan con el volumen.
 # Compose interpola `${VAR}` con el entorno del shell o con infra/compose/.env (la carpeta del primer -f), NUNCA
 # con un .env de la raíz del repo.
 

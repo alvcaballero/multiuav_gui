@@ -20,13 +20,13 @@ windows:
       panes:
         - backend:
             - cd <%= gcs %>/server
-            - nvm use && npm run server
+            - nvm use && pnpmserver
         - glyphserver:
             - cd <%= glyphserver %>
             - nvm use 12 && npm start
         - frontend:
             - cd <%= gcs %>/client
-            - sleep 5; nvm use && npm run start
+            - sleep 5; nvm use && pnpmstart
         - planner:
             - cd <%= workspace %>/Smart-Flies-MUAVPlanner
             - uv run python -m flask --app ./api run --host=0.0.0.0 --port=8004

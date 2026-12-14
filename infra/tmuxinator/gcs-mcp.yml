@@ -14,10 +14,10 @@ windows:
       panes:
         - backend:
             - cd <%= gcs %>/server
-            - nvm use && npm run server
+            - nvm use && pnpmserver
         - mcp:
             - cd <%= mcp %>
-            - nvm use && npm run dev:http
+            - nvm use && pnpmdev:http
         - frontend:
             - cd <%= gcs %>/client
-            - sleep 3; nvm use && npm run start
+            - sleep 3; nvm use && pnpmstart
