@@ -10,7 +10,7 @@
  * Follows the subAgentPlannerChat pattern from chat.js.
  *
  * Prerequisites:
- * - MCP server running: cd mcp_server && npm run dev:http
+ * - MCP server running: cd mcp_server && pnpm dev:http
  * - OpenAI API key in .env (LLM_OPENAI_API_KEY)
  * - SQLite DB accessible (data/sequelize.sqlite)
  *
@@ -94,7 +94,7 @@ async function runTest() {
     console.log('  MCP connected');
   } catch (error) {
     console.log(`  FATAL: MCP connection failed: ${error.message}`);
-    console.log('  Make sure MCP server is running: cd mcp_server && npm run dev:http');
+    console.log('  Make sure MCP server is running: cd mcp_server && pnpm dev:http');
     process.exit(1);
   }
 

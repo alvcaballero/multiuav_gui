@@ -35,7 +35,7 @@ The generated code works with the `flatbuffers` runtime of the server (24.12.x).
 
 ```bash
 # Run from server/
-npm run build:fbmsglib
+pnpm build:fbmsglib
 ```
 ## compile  from build for c++
 ```

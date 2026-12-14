@@ -404,12 +404,12 @@ Docs: corregir `server/CLAUDE.md` (§9).
 
 ```bash
 # levantar eve (en gcs_eevee_assistant, Node 24)
-source "$NVM_DIR/nvm.sh" && nvm use && npm run dev:assistant
+source "$NVM_DIR/nvm.sh" && nvm use && pnpm dev:assistant
 curl -s localhost:2000/eve/v1/health        # workflowId
 curl -s localhost:2000/eve/v1/info          # config efectiva y auth
 curl -N "localhost:2000/eve/v1/session/<id>/stream?startIndex=0"
 # GCS
-cd server && npm test                       # nunca `node --test` pelado (usa la DB real)
+cd server && pnpm test                      # nunca `node --test` pelado (usa la DB real)
 ```
 
 ## 12. Estado de la fase 1 (2026-10-22)

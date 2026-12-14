@@ -103,9 +103,9 @@ export const getErrorPageHTML = ({ port, nodeVersion, rosEnabled, fbEnabled, llm
       <h2>📋 Pasos para solucionar:</h2>
       <ol>
         <li>Navega al directorio del cliente: <code>cd client</code></li>
-        <li>Instala las dependencias (si no lo has hecho): <code>npm install</code></li>
-        <li>Compila la aplicación: <code>npm run build</code></li>
-        <li>Reinicia el servidor: <code>cd ../server && npm run server</code></li>
+        <li>Instala las dependencias (si no lo has hecho): <code>pnpm install</code></li>
+        <li>Compila la aplicación: <code>pnpm build</code></li>
+        <li>Reinicia el servidor: <code>cd ../server && pnpm server</code></li>
       </ol>
     </div>
 

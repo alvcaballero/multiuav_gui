@@ -6,7 +6,7 @@
 // 1) Paste this code into a new file (sftp.js)
 //
 // 2) Install dependencies
-//   npm install ssh2-sftp-client@^8.0.0
+//   pnpm add ssh2-sftp-client@^8.0.0
 //
 // 3) Run the script
 //   node sftp.js

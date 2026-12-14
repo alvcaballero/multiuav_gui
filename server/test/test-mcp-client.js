@@ -6,7 +6,7 @@
  *
  * Requisitos:
  * - MCP Server debe estar corriendo en http://127.0.0.1:3001/mcp
- * - Iniciar con: cd mcp_server && npm run dev:http
+ * - Iniciar con: cd mcp_server && pnpm dev:http
  */
 
 import { readFileSync } from 'fs';
@@ -50,7 +50,7 @@ async function runTests() {
     console.log(`  FAILED: ${error.message}`);
     failed++;
     console.log('\n Make sure MCP server is running:');
-    console.log('   cd mcp_server && npm run dev:http\n');
+    console.log('   cd mcp_server && pnpm dev:http\n');
     process.exit(1);
   }
 

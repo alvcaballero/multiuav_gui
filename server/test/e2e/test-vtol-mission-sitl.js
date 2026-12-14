@@ -18,7 +18,7 @@
  *   interface px4_mavlink, protocol mavlink (attributes.systemId = the SITL's MAV_SYS_ID)
  * - Nobody else commanding the vehicle while it runs (~5 min)
  *
- * Run:  cd multiuav_gcs/server && npm run test:e2e:vtol
+ * Run:  cd multiuav_gcs/server && pnpm test:e2e:vtol
  * Env:  GCS_URL (http://localhost:4000), DEVICE (vtol_px4), PX4_DIR (~/PX4-Autopilot),
  *       OUT_DIR (os tmpdir), ALT (40), LEG (500)
  */

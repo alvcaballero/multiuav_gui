@@ -29,7 +29,7 @@ const fileFormat = winston.format.combine(
   winston.format.json()
 );
 
-// LOG_FILES=false deja solo la consola: `npm test` lo usa para no escribir en logs/ reales.
+// LOG_FILES=false deja solo la consola: `pnpm test` lo usa para no escribir en logs/ reales.
 // Opt-out, para que una variable faltante nunca apague los logs del server.
 const logToFiles = process.env.LOG_FILES !== 'false';
 const logDir = process.env.LOG_DIR || join(__dirname, '../logs');

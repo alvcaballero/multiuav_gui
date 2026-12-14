@@ -66,11 +66,11 @@ git submodule update --init --recursive
 
 # Install server dependencies
 cd server
-npm install
+pnpm install
 
 # Install client dependencies
 cd client
-npm install
+pnpm install
 
 # server/.env, Docker images, submodules (from the repo root)
 bash infra/setup.sh
@@ -78,35 +78,47 @@ bash infra/setup.sh
 
 Devices are not configured by file: they live in the DB and are created from the UI or `POST /api/devices`.
 
+### Package manager: pnpm
+
+`server/` and `client/` are installed separately with **pnpm** (version pinned by `packageManager` in each
+`package.json`; neither is a workspace member of the other). Two rules npm let slide:
+
+- **Import only what `package.json` declares.** pnpm does not hoist transitive dependencies, so a package that only
+  arrives through another one (`prop-types` through MUI, `cors` through the MCP SDK) does not resolve.
+- **Install scripts are blocked unless listed** in that folder's `pnpm-workspace.yaml` (`allowBuilds`, `pnpm approve-builds
+  <pkg>`). A native addon left out installs without its binary and fails at runtime. Denied on purpose (`false`): scripts
+  that do nothing we need (`core-js`/`es5-ext` banners, `protobufjs` version notice, `@google/genai` no-op). The client
+  also denies `@reduxjs/toolkit`'s agent `skills` (`permissions:`): pnpm 12 asks before exposing a package's SKILL.md.
+
 ### Running the Application
 
 ```bash
 # Start backend (from server/ directory)
-npm run server          # Production mode on port 4000
-npm run inspect         # Debug mode with Node inspector
+pnpm server             # Production mode on port 4000
+pnpm inspect            # Debug mode with Node inspector
 
 # Start frontend development server (from client/ directory)
-npm run start           # Development server on port 3000
+pnpm start              # Development server on port 3000
 
 # Build frontend for production (from client/ directory)
-npm run build           # Creates optimized build in client/build/
+pnpm build              # Creates optimized build in client/build/
 ```
 
 ### Testing
 
 ```bash
 # Run server tests (from server/ directory)
-npm test
+pnpm test
 ```
 
 ### Code Quality (Client)
 
 ```bash
 # From client/ directory
-npm run lint            # Check for linting errors
-npm run lint:fix        # Auto-fix linting errors
-npm run format          # Format code with Prettier
-npm run format:check    # Check formatting without changes
+pnpm lint               # Check for linting errors
+pnpm lint:fix           # Auto-fix linting errors
+pnpm format             # Format code with Prettier
+pnpm format:check       # Check formatting without changes
 ```
 
 ### Docker, tmuxinator, ROS bridge, planner, offline map

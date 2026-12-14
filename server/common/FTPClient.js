@@ -7,7 +7,7 @@
 // 1) Paste this code into a new file (sftp.js)
 //
 // 2) Install dependencies
-//   npm install basic-ftp
+//   pnpm add basic-ftp
 //
 // 3) Run the script
 //   node ftp.js

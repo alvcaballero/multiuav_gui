@@ -391,8 +391,8 @@ already hit. Where traccar-web is on this machine: `TRACCAR_WEB_DIR` in `infra/l
 
 maplibre-gl v6 starts its worker from `new URL('./maplibre-gl-worker.mjs', import.meta.url)`, a file next to the chunk
 that holds maplibre. Nothing imports it, so the bundler never emits it; without it the map loads but never draws a
-GeoJSON source, and nothing reports an error. Two separate fixes, one per mode (check both: `npm run start` and
-`npm run build && npm run preview`):
+GeoJSON source, and nothing reports an error. Two separate fixes, one per mode (check both: `pnpm start` and
+`pnpm build && pnpm preview`):
 
 - **dev**: `optimizeDeps.exclude: ['maplibre-gl']`, or the pre-bundle moves the module away from its worker.
 - **build**: `viteStaticCopy` copies `maplibre-gl-worker.mjs` and `maplibre-gl-shared.mjs` into `assets/` with

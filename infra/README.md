@@ -10,7 +10,7 @@ Todo lo necesario para LEVANTAR el GCS vive en esta carpeta, y en ningún otro l
 | Workspaces ROS reproducibles (vcstool) | `repos/*.repos` |
 | Servicios en Docker, uno por archivo | `compose/` |
 | Imágenes propias (ArduPilot SITL) | `docker/` |
-| Sesiones de desarrollo (GCS con Node/npm, el resto en Docker) | `tmuxinator/` |
+| Sesiones de desarrollo (GCS con Node/pnpm, el resto en Docker) | `tmuxinator/` |
 | Guías de piezas externas (cámaras, mapa offline, SITL) | `guides/` |
 
 Cómo funciona el GCS (no cómo se levanta) está en los `CLAUDE.md` y en `docs/`.
@@ -144,7 +144,7 @@ Sin el volumen el MapServer arranca pero no sirve tiles. Alternativa con martin 
 
 ## Tmuxinator — desarrollo local
 
-El GCS corre con Node/npm (`nvm use` lee el `.nvmrc` de cada carpeta) y el resto en Docker. Los perfiles
+El GCS corre con Node/pnpm (`nvm use` lee el `.nvmrc` de cada carpeta) y el resto en Docker. Los perfiles
 encuentran el repo con `git rev-parse`, así que se arrancan desde cualquier carpeta del repo (`GCS_DIR` lo
 pisa).
 

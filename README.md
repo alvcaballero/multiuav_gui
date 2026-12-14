@@ -19,7 +19,7 @@ This project is part of [Multi Project](https://github.com/alvcaballero/multiUAV
 
 ## Getting started
 
-Requirements: Node 20 (`nvm use` reads each folder's `.nvmrc`), npm and Docker.
+Requirements: Node (`nvm use` reads each folder's `.nvmrc`: 20 for the server, 22 for the client), pnpm and Docker.
 
 ```bash
 git clone --recursive https://github.com/alvcaballero/multiuav_gui.git
@@ -27,8 +27,8 @@ cd multiuav_gui
 bash infra/setup.sh                 # server/.env, Docker images, submodules
 
 # in two terminals, from the repo root:
-cd server && nvm use && npm install && npm run server    # backend on http://localhost:4000
-cd client && nvm use && npm install && npm run start     # dev frontend on http://localhost:3000
+cd server && nvm use && pnpm install && pnpm server      # backend on http://localhost:4000
+cd client && nvm use && pnpm install && pnpm start       # dev frontend on http://localhost:3000
 ```
 
 Or both at once: `tmuxinator start -p infra/tmuxinator/gcs-simple.yml`.

@@ -19,7 +19,7 @@ import { eventBus, EVENTS } from '../common/eventBus.js';
 // by px4_mavros) never raises the alarm because `true == 2` is false. What
 // `true` should mean is a hardware decision; see the threat tests below.
 //
-// Run through `npm test` (it sets DB=false DB_STORAGE=:memory:), never a bare `node --test`.
+// Run through `pnpm test` (it sets DB=false DB_STORAGE=:memory:), never a bare `node --test`.
 
 // Threat events would hit the DB; capture them instead.
 const emitted = [];

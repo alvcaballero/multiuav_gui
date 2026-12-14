@@ -32,8 +32,8 @@ how the map layer was adapted. Do NOT copy traccar's i18n keys (`sharedName`, ..
 
 ```bash
 cd client && source ~/.nvm/nvm.sh && nvm use      # Node from .nvmrc (>= 22); the shell default is 20
-rm -rf node_modules && npm install                # on a major bump; otherwise npm install
-npx eslint .
+rm -rf node_modules && pnpm install               # on a major bump; otherwise pnpm install
+pnpm exec eslint .
 ```
 
 Edit `package.json`, `vite.config.js`, `eslint.config.js` with the Edit tool, never with sd/sed. `eslint --fix` is fine
@@ -42,11 +42,11 @@ only for what it can fix without reading the code. If the bump removes a lint pl
 
 ## 3. Verify BOTH modes. Dev passing proves nothing about the build
 
-The user runs the builds (never run `npm run build` yourself unless asked); tell them to do:
+The user runs the builds (never run `pnpm build` yourself unless asked); tell them to do:
 
 ```bash
-npm run start                    # dev
-npm run build && npm run preview # production, :4173
+pnpm start                       # dev
+pnpm build && pnpm preview       # production, :4173
 ```
 
 and to look at the **map with missions and geofences drawn**, not only the console: the failures below draw nothing and
@@ -61,7 +61,10 @@ print nothing. After a build an old service worker may serve the previous one: h
   `vite-plugin-static-copy` can break any of those.
 - **Vite 8 = Rolldown.** `rollupOptions.manualChunks` is `rolldownOptions.output.codeSplitting.groups`; `esbuild` and
   `optimizeDeps.esbuildOptions` are `oxc` / `rolldownOptions`. Check the dev server prints no deprecation for them.
-- **Node.** `vite-plugin-static-copy` 4 and ESLint 10 need Node >= 22. `npm install` on 20 only warns (EBADENGINE).
+- **Node.** `vite-plugin-static-copy` 4 and ESLint 10 need Node >= 22. `pnpm install` on 20 only warns (unsupported engine).
+- **pnpm.** A new dependency with an install script must be approved (`pnpm approve-builds <pkg>`) or it installs
+  without its binary. Peer warnings for `react` (`@react-three/fiber` wants `<19.3`, `react-swipe-button` wants 15/16)
+  are known and harmless; npm hid them with `legacy-peer-deps`, which is gone.
 - **`build/` is gitignored**: `fd` and `eza` list nothing in it without `-I`.
 - **Map blank in `preview` after a bump**: first check `eza build/assets | rg maplibre` (the `build/` folder is
   ignored, so `fd -I`) shows the two `.mjs` loose in `assets/`, not under `assets/node_modules/`.
