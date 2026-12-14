@@ -5,8 +5,8 @@
 
     uv run server/scripts/sdfModelToGlb.py <model.sdf> <out.glb> [keep]
 
-Every <visual> with a <mesh> is placed with its link and visual poses and its scale (the model's own pose is
-ignored: the origin is the body). `model://<name>/...` is looked up next to the model's folder. Meshes above a
+Every <visual> with a <mesh>, <box>, <cylinder> or <sphere> is placed with its link and visual poses and its scale
+(the model's own pose is ignored: the origin is the body). A mesh file's own unit is applied (inches in the rc_cessna). `model://<name>/...` is looked up next to the model's folder. Meshes above a
 few thousand faces are decimated to `keep` of their faces ONLY if it is given and below 1 (default 1.0: no
 decimation), and each keeps its material's main colour as vertex colour (textures are dropped). Decimating is not
 free: quadric decimation eats thin sheets, and at 0.2 the x500's plates, arms and flight controller came out as
@@ -84,6 +84,37 @@ def weld(mesh):
     return trimesh.Trimesh(vertices=mesh.vertices[first], faces=inverse[mesh.faces], vertex_colors=colors[first], process=False)
 
 
+def unit_to_meters(scene):
+    """Meters per unit of the file. trimesh reports `meters` or `0.0254 * meters` (a .dae with a custom unit)."""
+    units = scene.units
+    if not units or units == 'meters':
+        return 1.0
+    if '*' in units:
+        return float(units.split('*')[0])
+    return trimesh.units.unit_conversion(units, 'meters')
+
+
+def primitive(visual):
+    """The box, cylinder or sphere of a <visual> (None for anything else, e.g. the `plane` decals of the x500's
+    flight controller), coloured by its <material><diffuse> (grey when it has none). A cylinder's axis is Z, as in trimesh."""
+    geometry = visual.find('geometry')
+    if geometry is None:
+        return None
+    if geometry.find('box') is not None:
+        mesh = trimesh.creation.box(extents=[float(v) for v in geometry.findtext('box/size').split()])
+    elif geometry.find('cylinder') is not None:
+        mesh = trimesh.creation.cylinder(radius=float(geometry.findtext('cylinder/radius')),
+                                         height=float(geometry.findtext('cylinder/length')), sections=24)
+    elif geometry.find('sphere') is not None:
+        mesh = trimesh.creation.icosphere(subdivisions=2, radius=float(geometry.findtext('sphere/radius')))
+    else:
+        return None
+    diffuse = visual.findtext('material/diffuse')
+    color = [int(round(float(v) * 255)) for v in diffuse.split()[:3]] + [255] if diffuse else GREY
+    mesh.visual = trimesh.visual.ColorVisuals(mesh, vertex_colors=np.tile(color, (len(mesh.vertices), 1)))
+    return mesh
+
+
 def colored(mesh, keep):
     color = base_color(mesh)
     if keep < 1 and len(mesh.faces) > DECIMATE_ABOVE:
@@ -101,12 +132,17 @@ def main(sdf_path, out, keep):
         for visual in link.findall('visual'):
             mesh_node = visual.find('geometry/mesh')
             if mesh_node is None:
+                solid = primitive(visual)
+                if solid is not None:  # a box, cylinder or sphere of the SDF (a VTOL's booms and motors, a plane's wheels)
+                    solid.apply_transform(ROS_TO_THREE @ link_pose @ pose_of(visual))
+                    parts.append(solid)
                 continue
             uri = mesh_node.findtext('uri').strip().replace('model://', '')
             scale = [float(v) for v in (mesh_node.findtext('scale') or '1 1 1').split()]
-            world = link_pose @ pose_of(visual) @ np.diag([*scale, 1.0])
             scene = trimesh.load(root / uri, force='scene')
-            for geometry in scene.dump():  # dump() applies the file's own node transforms and units
+            # The file's own unit (a .dae in inches says `meter="0.0254"`) comes BEFORE the SDF scale, as in Gazebo.
+            world = link_pose @ pose_of(visual) @ np.diag([*(s * unit_to_meters(scene) for s in scale), 1.0])
+            for geometry in scene.dump():  # dump() applies the node transforms of the file, NOT its unit
                 geometry = colored(geometry, keep)
                 geometry.apply_transform(ROS_TO_THREE @ world)
                 parts.append(geometry)
