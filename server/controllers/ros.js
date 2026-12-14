@@ -233,20 +233,20 @@ export class rosController {
     return RosEnable ? await rosModel.unsubscribeDevice(id) : null;
   }
   static async callServiceDevice(message) {
-    if (!RosEnable) return { state: 'error', message: 'ROS connection is disabled' };
+    if (!RosEnable) return { state: 'error', msg: 'ROS connection is disabled' };
     let response = await rosModel.callServiceDevice(message);
     return response;
   }
 
   // Internal (non-HTTP) counterpart of sendActionGoalHandler, used by the ROS gateway (models/gateways/rosGateway.js).
   static async sendActionGoalDevice({ deviceId, type, message, target, timeout, blocking }) {
-    if (!RosEnable) return { state: 'error', message: 'ROS connection is disabled' };
+    if (!RosEnable) return { state: 'error', msg: 'ROS connection is disabled' };
     return await rosModel.sendActionGoalDevice({ deviceId, type, message, target, timeout, blocking });
   }
 
   // Internal (non-HTTP) device-layer publish, used by the ROS gateway (models/gateways/rosGateway.js).
   static async publishTopicDevice({ deviceId, type, message }) {
-    if (!RosEnable) return { state: 'error', message: 'ROS connection is disabled' };
+    if (!RosEnable) return { state: 'error', msg: 'ROS connection is disabled' };
     return await rosModel.publishTopicDevice({ deviceId, type, message });
   }
 
