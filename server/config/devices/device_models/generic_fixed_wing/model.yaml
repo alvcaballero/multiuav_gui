@@ -4,5 +4,5 @@ interfaces: [ px4_ros2, px4_mavlink ]
 capabilities: "*"
 label: 'Fixed wing (generic)'
 icon: fixed_wing # what a model of this type is drawn as on the map when it has no icon of its own (client mapIcons)
-# Placeholder until a fixed wing 3D model exists (the multirotor's, as the client always drew).
-model3d: dji_M300
+# 3D model: model.glb in this folder, a simplified PX4 rc_cessna (~1k triangles, 1.10 x 0.82 x 0.26 m), so a fixed wing
+# with no model of its own is drawn as a small plane, not as a multirotor.

@@ -417,10 +417,11 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
     `MapMarkers3D.js` (ojo: unos usan Z relativa y otros absoluta)
 
 - [ ] **Modelos 3D propios para los genéricos de cada tipo** (Client + Server)
-  - `generic_multirotor`, `generic_fixed_wing`, `generic_vtol`, `generic_flapping_wing` y `generic_ugv`
-    (`server/config/devices/device_models/`) usan `model3d: dji_M300` como placeholder: un ala fija, un vtol o un
-    rover sin modelo propio se dibuja como un multirotor en la vista 3D. Solo `generic_usv` tiene el suyo
-    (`tug_boat_aerosub`)
+  - `generic_multirotor`, `generic_flapping_wing` y `generic_ugv` (`server/config/devices/device_models/`) usan
+    `model3d: dji_M300` como placeholder: un rover o un ala batiente sin modelo propio se dibuja como un multirotor
+    en la vista 3D. `generic_usv` tiene el suyo (`tug_boat_aerosub`), `generic_vtol` usa el de `standard_vtol` y
+    `generic_fixed_wing` ya tiene el suyo (`generic_fixed_wing/model.glb`: un rc_cessna simplificado de ~1k
+    triángulos, hecho en Blender con las medidas del completo)
   - Falta un GLB por tipo (carpeta `generic_<tipo>/model.glb`) y apuntar el `model3d` ahí. Con licencia que permita
     redistribuirlo en el repo; si no, va a `server/data/device-models/`
 
