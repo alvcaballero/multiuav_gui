@@ -215,22 +215,10 @@ links:
   - <<: *blade
     name: blade_A
     parent: hub
-    semantic:
-      {
-        serial: BL-7731-A,
-        material: GFRP con larguero de carbono,
-        typical_defects: [erosión de borde de ataque, grietas en borde de salida, daño por rayo, fisuras en raíz],
-      }
     joint: { type: revolute, origin: { xyz: [0, 0, 'hub_radius'] }, axis: [0, 0, 1], value: 'blade_pitch_deg' }
   - <<: *blade
     name: blade_B
     parent: hub
-    semantic:
-      {
-        serial: BL-7731-B,
-        material: GFRP con larguero de carbono,
-        typical_defects: [erosión de borde de ataque, grietas en borde de salida, daño por rayo, fisuras en raíz],
-      }
     joint:
       {
         type: revolute,
@@ -241,12 +229,6 @@ links:
   - <<: *blade
     name: blade_C
     parent: hub
-    semantic:
-      {
-        serial: BL-7731-C,
-        material: GFRP con larguero de carbono,
-        typical_defects: [erosión de borde de ataque, grietas en borde de salida, daño por rayo, fisuras en raíz],
-      }
     joint:
       {
         type: revolute,
