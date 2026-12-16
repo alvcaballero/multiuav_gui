@@ -20,7 +20,7 @@ const OBJETIVO_TYPES = {
  * @param {Array} locations - Array actual de localizaciones (no se muta)
  * @param {Object} point - Punto a agregar con {latitude, longitude, groupId?}
  * @param {string} objetivoType - Tipo de objetivo ('path-object', 'object', 'point')
- * @param {number} powerTowerTypeId - id del ElementType 'Power Tower' (catálogo dinámico, ver useMarkerTypes)
+ * @param {number} powerTowerTypeId - id del ElementType 'Power-Tower' (catálogo dinámico, ver useMarkerTypes)
  * @returns {Array} Nuevo array de localizaciones con el punto agregado
  */
 export const manageLocationPoints = (locations, point, objetivoType, powerTowerTypeId) => {
@@ -99,7 +99,7 @@ const managePointPoints = (locations, point, powerTowerTypeId) => {
  *
  * @private
  * @param {Object} point - Punto inicial del elemento
- * @param {number} powerTowerTypeId - id del ElementType 'Power Tower'
+ * @param {number} powerTowerTypeId - id del ElementType 'Power-Tower'
  * @returns {Object} Nuevo elemento con estructura estándar
  */
 const createNewElement = (point, powerTowerTypeId) => {

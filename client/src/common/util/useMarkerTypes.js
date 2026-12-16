@@ -2,6 +2,11 @@ import { useState, useEffect } from 'react';
 
 let cachedTypes = null;
 
+// The ElementType a KML import and a line drawn in planning use. Looked up by name: the PK is an
+// opaque autoincrement id. The server stores names with hyphens for inner spaces
+// (server/schemas/zod/markers.js › normalizeTypeName), so it is 'Power-Tower', not 'Power Tower'.
+export const POWER_TOWER_TYPE_NAME = 'Power-Tower';
+
 export const useMarkerTypes = () => {
   const [types, setTypes] = useState(cachedTypes || []);
   const [loading, setLoading] = useState(!cachedTypes);

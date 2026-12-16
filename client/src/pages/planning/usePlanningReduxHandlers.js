@@ -2,7 +2,7 @@ import { useCallback, useMemo } from 'react';
 
 import { sessionActions } from '../../store';
 import { manageLocationPoints } from '../../common/util/planningService';
-import { useMarkerTypes } from '../../common/util/useMarkerTypes';
+import { POWER_TOWER_TYPE_NAME, useMarkerTypes } from '../../common/util/useMarkerTypes';
 
 export const usePlanningReduxHandlers = ({
   dispatch,
@@ -11,11 +11,11 @@ export const usePlanningReduxHandlers = ({
   missionRequestRef,
 }) => {
   const { types: markerTypes } = useMarkerTypes();
-  // 'Power Tower' is the default type for a line drawn via addLocations
+  // 'Power-Tower' is the default type for a line drawn via addLocations
   // (path-object/object/point) — resolved by name since the catalog's PK is
   // an opaque autoincrement id, not a stable slug.
   const powerTowerTypeId = useMemo(
-    () => markerTypes.find((type) => type.name === 'Power Tower')?.id,
+    () => markerTypes.find((type) => type.name === POWER_TOWER_TYPE_NAME)?.id,
     [markerTypes],
   );
 

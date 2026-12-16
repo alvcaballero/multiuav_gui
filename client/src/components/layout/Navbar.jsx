@@ -11,7 +11,7 @@ import { useCatch } from '../../reactHelper';
 import { usePreference } from '../../common/util/preferences';
 import { readTextFile, parseKmlElements } from '../../common/util/fileService';
 import { useMissionFile } from '../../common/util/useMissionFile';
-import { useMarkerTypes } from '../../common/util/useMarkerTypes';
+import { POWER_TOWER_TYPE_NAME, useMarkerTypes } from '../../common/util/useMarkerTypes';
 import { getMissionCentroid } from '../../common/util/missionGeo';
 
 const Navbar = React.memo(
@@ -105,14 +105,14 @@ const Navbar = React.memo(
 
     const readFile = (e) => handleMissionFile(e.target.files[0]);
 
-    // KML <coordinates> are imported as 'Power Tower' elements — resolved by name
+    // KML <coordinates> are imported as 'Power-Tower' elements — resolved by name
     // since the catalog's PK is an opaque autoincrement id, not a stable slug.
     const { types: markerTypes } = useMarkerTypes();
 
     const loadElements = (e) => {
       const file = e.target.files[0];
       readTextFile(file, ({ data }) => {
-        const towerTypeId = markerTypes.find((type) => type.name === 'Power Tower')?.id;
+        const towerTypeId = markerTypes.find((type) => type.name === POWER_TOWER_TYPE_NAME)?.id;
         const result = parseKmlElements(data, towerTypeId);
         if (!result) return;
         if (result.kind === 'bases') {
