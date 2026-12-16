@@ -1,0 +1,9 @@
+name: Power-Tower
+description: "height: 15 m"
+color: blue
+attributes:
+  geometry:
+    geometry_type: circle
+    dimensions:
+      radius: 1.5
+      height: 15

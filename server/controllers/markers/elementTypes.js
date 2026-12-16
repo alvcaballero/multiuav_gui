@@ -2,15 +2,32 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { parse } from 'yaml';
-import { elementTypesModel } from '../../models/markers/elementTypes.js';
+import { elementTypesModel, ElementTypeError } from '../../models/markers/elementTypes.js';
 import { resolveDefinitionModel, DefinitionResolveError } from '../../models/markers/definitionResolver.js';
-import { validateElementType, validatePartialElementType } from '../../schemas/zod/markers.js';
+import { validateElementType, validatePartialElementType, normalizeTypeName } from '../../schemas/zod/markers.js';
 import { logger } from '../../common/logger.js';
+
+function handleControllerError(res, error) {
+  if (error instanceof ElementTypeError) {
+    return res.status(error.status).json({ error: error.message, code: error.code });
+  }
+  if (error?.name === 'SequelizeUniqueConstraintError') {
+    return res.status(409).json({ error: error.errors?.[0]?.message || 'Element type already exists' });
+  }
+  return res.status(500).json({ error: error.message });
+}
 
 const storage = multer.diskStorage({
   destination: async (req, file, cb) => {
-    const dir = await elementTypesModel.ensureAssetDir(req.params.id);
-    cb(null, dir);
+    try {
+      const dir = await elementTypesModel.ensureAssetDir(req.params.id);
+      if (!dir) {
+        return cb(new ElementTypeError('Tipo de elemento no encontrado', { code: 'NOT_FOUND', status: 404 }));
+      }
+      cb(null, dir);
+    } catch (error) {
+      cb(error);
+    }
   },
   filename: (req, file, cb) => {
     const ext = path.extname(file.originalname);
@@ -71,7 +88,7 @@ export const elementTypesController = {
       const elementType = await elementTypesModel.create(result.data);
       res.status(201).json(elementType);
     } catch (error) {
-      res.status(500).json({ error: error.message });
+      handleControllerError(res, error);
     }
   },
 
@@ -88,7 +105,7 @@ export const elementTypesController = {
       }
       res.json(elementType);
     } catch (error) {
-      res.status(500).json({ error: error.message });
+      handleControllerError(res, error);
     }
   },
 
@@ -101,26 +118,43 @@ export const elementTypesController = {
       }
       res.json({ message: 'Tipo de elemento eliminado correctamente' });
     } catch (error) {
-      res.status(500).json({ error: error.message });
+      handleControllerError(res, error);
     }
   },
 
-  // ─── Assets (icon/model) ──────────────────────────────────────────────────
+  async duplicate(req, res) {
+    try {
+      const { id } = req.params;
+      const name = normalizeTypeName(req.body?.name);
+      if (!name) {
+        return res.status(400).json({ error: 'name must not be empty' });
+      }
+      const created = await elementTypesModel.duplicate(id, { name });
+      if (!created) {
+        return res.status(404).json({ error: 'Tipo de elemento no encontrado' });
+      }
+      res.status(201).json(created);
+    } catch (error) {
+      handleControllerError(res, error);
+    }
+  },
+
+  // ─── Assets (icon/model/definition) ────────────────────────────────────────
 
   async serveIcon(req, res) {
-    const filePath = elementTypesModel.getAssetPath(req.params.id, 'icon');
+    const filePath = await elementTypesModel.getAssetPathById(req.params.id, 'icon');
     if (!filePath) return res.status(404).json({ error: 'Icon not found' });
     res.sendFile(filePath);
   },
 
   async serveModel(req, res) {
-    const filePath = elementTypesModel.getAssetPath(req.params.id, 'model');
+    const filePath = await elementTypesModel.getAssetPathById(req.params.id, 'model');
     if (!filePath) return res.status(404).json({ error: 'Model not found' });
     res.sendFile(filePath);
   },
 
   async serveDefinition(req, res) {
-    const filePath = elementTypesModel.getAssetPath(req.params.id, 'definition');
+    const filePath = await elementTypesModel.getAssetPathById(req.params.id, 'definition');
     if (!filePath) return res.status(404).json({ error: 'Definition not found' });
     res.type('yaml').sendFile(filePath);
   },
@@ -136,7 +170,13 @@ export const elementTypesController = {
       const { id } = req.params;
       const content = typeof req.body?.content === 'string' ? req.body.content : undefined;
       const overrides = req.body?.overrides;
-      const model = resolveDefinitionModel(id, content, overrides);
+      let target = id;
+      if (content === undefined) {
+        const type = await elementTypesModel.getById(id);
+        if (!type) return res.status(404).json({ error: 'Tipo de elemento no encontrado' });
+        target = type;
+      }
+      const model = resolveDefinitionModel(target, content, overrides);
       if (!model) return res.status(404).json({ error: 'No definition file for this type' });
       res.json(model);
     } catch (error) {
@@ -187,6 +227,7 @@ export const elementTypesController = {
       }
       const { id } = req.params;
       const dir = await elementTypesModel.ensureAssetDir(id);
+      if (!dir) return res.status(404).json({ error: 'Tipo de elemento no encontrado' });
       // Always stored as .yaml — clear a stale .yml sibling so getAssetPath
       // can't pick up an older extension after re-uploading with a new one.
       fs.rmSync(path.join(dir, 'definition.yml'), { force: true });

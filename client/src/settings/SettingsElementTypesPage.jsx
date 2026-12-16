@@ -1,10 +1,27 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Table, TableRow, TableCell, TableHead, TableBody, IconButton, Fab } from '@mui/material';
+import {
+  Table,
+  TableRow,
+  TableCell,
+  TableHead,
+  TableBody,
+  IconButton,
+  Fab,
+  Chip,
+  Stack,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  TextField,
+  Button,
+} from '@mui/material';
 import Tooltip from '@mui/material/Tooltip';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import AddIcon from '@mui/icons-material/Add';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import { useCatchCallback } from '../reactHelper';
 import PageLayout from '../common/components/PageLayout';
 import SettingsMenu from './components/SettingsMenu';
@@ -25,6 +42,10 @@ const SettingsElementTypesPage = () => {
   const [loading, setLoading] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [removingId, setRemovingId] = useState(null);
+  const [duplicatingItem, setDuplicatingItem] = useState(null);
+  const [duplicateName, setDuplicateName] = useState('');
+  const [duplicateError, setDuplicateError] = useState('');
+  const [duplicating, setDuplicating] = useState(false);
 
   const loadItems = useCatchCallback(async () => {
     setLoading(true);
@@ -58,6 +79,52 @@ const SettingsElementTypesPage = () => {
     }
   };
 
+  const handleOpenDuplicate = (item) => {
+    setDuplicatingItem(item);
+    setDuplicateName(`${item.name}-copy`);
+    setDuplicateError('');
+  };
+
+  const handleCloseDuplicate = () => {
+    if (duplicating) return;
+    setDuplicatingItem(null);
+    setDuplicateName('');
+    setDuplicateError('');
+  };
+
+  const handleConfirmDuplicate = async () => {
+    if (!duplicatingItem || !duplicateName.trim()) return;
+    setDuplicating(true);
+    setDuplicateError('');
+    try {
+      const response = await fetch(`/api/markers/types/${duplicatingItem.id}/duplicate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: duplicateName }),
+      });
+      if (!response.ok) {
+        let message = 'Failed to duplicate element type';
+        try {
+          const data = await response.json();
+          if (data?.error) message = data.error;
+        } catch {
+          const text = await response.text();
+          if (text) message = text;
+        }
+        setDuplicateError(message);
+        return;
+      }
+      setDuplicatingItem(null);
+      setDuplicateName('');
+      invalidateMarkerTypesCache();
+      loadItems();
+    } catch (error) {
+      setDuplicateError(error.message || 'Failed to duplicate element type');
+    } finally {
+      setDuplicating(false);
+    }
+  };
+
   return (
     <>
       <PageLayout menu={<SettingsMenu />} breadcrumbs={['Settings', 'Element Types']}>
@@ -78,7 +145,14 @@ const SettingsElementTypesPage = () => {
                   ? [
                       <TableRow key={item.id}>
                         <TableCell>{item.id}</TableCell>
-                        <TableCell>{item.name}</TableCell>
+                        <TableCell>
+                          <Stack direction="row" spacing={1} alignItems="center">
+                            <span>{item.name}</span>
+                            {!item.isCustom && (
+                              <Chip label="Built-in" size="small" variant="outlined" />
+                            )}
+                          </Stack>
+                        </TableCell>
                         <TableCell>{describeGeometry(item.attributes?.geometry) ?? '—'}</TableCell>
                         <TableCell className={classes.columnAction} padding="none">
                           <div className={classes.row}>
@@ -90,10 +164,23 @@ const SettingsElementTypesPage = () => {
                                 <EditIcon fontSize="small" />
                               </IconButton>
                             </Tooltip>
-                            <Tooltip title={'Remove'}>
-                              <IconButton size="small" onClick={() => handleRemove(item.id)}>
-                                <DeleteIcon fontSize="small" />
+                            <Tooltip title={'Duplicate'}>
+                              <IconButton size="small" onClick={() => handleOpenDuplicate(item)}>
+                                <ContentCopyIcon fontSize="small" />
                               </IconButton>
+                            </Tooltip>
+                            <Tooltip
+                              title={item.isCustom ? 'Remove' : 'Built-in type cannot be deleted'}
+                            >
+                              <span>
+                                <IconButton
+                                  size="small"
+                                  disabled={!item.isCustom}
+                                  onClick={() => handleRemove(item.id)}
+                                >
+                                  <DeleteIcon fontSize="small" />
+                                </IconButton>
+                              </span>
                             </Tooltip>
                           </div>
                         </TableCell>
@@ -125,6 +212,46 @@ const SettingsElementTypesPage = () => {
           onResult={handleRemoveResult}
         />
       )}
+      <Dialog
+        open={Boolean(duplicatingItem)}
+        onClose={handleCloseDuplicate}
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle>Duplicate element type</DialogTitle>
+        <DialogContent>
+          <TextField
+            autoFocus
+            margin="dense"
+            label="New name"
+            fullWidth
+            value={duplicateName}
+            error={Boolean(duplicateError)}
+            helperText={duplicateError}
+            onChange={(event) => {
+              setDuplicateName(event.target.value);
+              if (duplicateError) setDuplicateError('');
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && duplicateName.trim() && !duplicating) {
+                handleConfirmDuplicate();
+              }
+            }}
+          />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={handleCloseDuplicate} disabled={duplicating}>
+            Cancel
+          </Button>
+          <Button
+            variant="contained"
+            onClick={handleConfirmDuplicate}
+            disabled={!duplicateName.trim() || duplicating}
+          >
+            Duplicate
+          </Button>
+        </DialogActions>
+      </Dialog>
     </>
   );
 };

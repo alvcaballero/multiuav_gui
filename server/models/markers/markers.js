@@ -16,14 +16,15 @@ import { resolveInstanceJoints } from './definitionResolver.js';
 // scene then draws them in their rest pose) — it never breaks the listing.
 function makeJointsResolver() {
   const failedTypes = new Set();
-  return (typeId, item) => {
-    if (!typeId || failedTypes.has(typeId)) return null;
+  return (type, item) => {
+    if (!type?.key || failedTypes.has(type.key)) return null;
     try {
-      return resolveInstanceJoints(typeId, item.attributes, { azimFront: item.azimFront });
+      return resolveInstanceJoints(type, item.attributes, { azimFront: item.azimFront });
     } catch (error) {
-      failedTypes.add(typeId);
+      failedTypes.add(type.key);
       logger.warn('Element type definition does not resolve, its items keep their rest pose', {
-        typeId,
+        typeId: type.id,
+        typeKey: type.key,
         link: error.link,
         expression: error.expression,
         error: error.message,
@@ -51,7 +52,7 @@ function groupToLegacy(group, jointsOf) {
     itemId: item.id,
     groupId: group.id,
     attributes: item.attributes,
-    ...(jointsOf && { joints: jointsOf(group.typeId, item) }),
+    ...(jointsOf && { joints: jointsOf(group.type, item) }),
   }));
   return {
     groupId: group.id,
@@ -99,10 +100,14 @@ export const markersModel = {
     if (Array.isArray(groupIds) && groupIds.length > 0) {
       groupWhere.id = { [Op.in]: groupIds };
     }
+    const groupInclude = [{ model: sequelize.models.ElementItem, as: 'items' }];
+    if (withJoints) {
+      groupInclude.push({ model: sequelize.models.ElementType, as: 'type' });
+    }
     const [groups, bases] = await Promise.all([
       sequelize.models.ElementGroup.findAll({
         where: groupWhere,
-        include: [{ model: sequelize.models.ElementItem, as: 'items' }],
+        include: groupInclude,
       }),
       sequelize.models.Base.findAll(),
     ]);

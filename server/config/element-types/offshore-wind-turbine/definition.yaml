@@ -1,0 +1,425 @@
+# =====================================================================
+#  INSEM 0.2 — Aerogenerador flotante offshore (8,4 MW) sobre plataforma
+#  semisumergible de tres columnas con jacket inferior (tipo WindFloat).
+#
+#  Marco del activo (ENU, metros):
+#    origen = eje de la torre a nivel medio del mar (z = 0 = línea de agua)
+#    x = Este, y = Norte, z = Arriba
+#  La columna con la torre queda en el origen; las otras dos columnas
+#  quedan hacia el Oeste (-x), a ±col_dy en y.
+#  Con nacelle_heading_deg = 90 el rotor mira al Este (+x), alejándose de
+#  las otras dos columnas.
+#
+#  Jerarquía (réplica de la escena de Blender):
+#    platform
+#    ├─ column_0 ─ tower ─ nacelle ─ hub ─ blade_A / blade_B / blade_C
+#    │                 (la torre cuelga de column_0, como en Blender)
+#    ├─ column_1 ─ equipment_1
+#    ├─ column_2 ─ equipment_2
+#    ├─ arm_0_1, arm_1_2, arm_2_0   (tubo + pasarela sobre el agua)
+#    └─ jacket                      (vigas inferiores + 6 diagonales)
+# =====================================================================
+format: insem/0.2
+
+asset:
+  id: FWT-01
+  class: floating_wind_turbine
+  name: Aerogenerador flotante offshore 8,4 MW
+  description: >-
+    Tripala, eje horizontal, rotor a barlovento, torre tubular de acero sobre
+    una plataforma semisumergible de tres columnas unidas por un jacket
+    inferior con diagonales. Hub a ~105 m sobre el nivel del mar.
+  plot: { azim_front: 210, front_title: 'Vista frontal (desde barlovento)' }
+
+parameters:
+  # ---- Rotor ----
+  rotor_diameter: 164.0
+  hub_radius: 1.8 # distancia del eje del hub a la raíz de la pala
+  spinner_radius: 2.6
+  spinner_offset: 1.0 # el spinner sobresale hacia delante del eje del hub
+  shaft_tilt_deg: 3.0
+  blade_root_chord: 4.0
+  blade_max_chord: 5.7
+  blade_max_chord_pos: 0.14
+  blade_tip_chord: 0.75
+
+  # ---- Torre (cuelga de column_0; z medido desde la tapa de la columna) ----
+  tower_base_z: 10.5 # tapa de column_0 sobre el nivel del mar
+  tower_collar_height: 2.5 # collar amarillo recto en la base
+  tower_shaft_length: 90.0
+  tower_base_diameter: 6.8
+  tower_top_diameter: 4.4
+
+  # ---- Góndola (marco local: origen en la cima de la torre, +x hacia el rotor) ----
+  nacelle_length: 17.0
+  nacelle_width: 5.5
+  nacelle_height: 5.5
+  nacelle_front_offset: 5.0 # hasta dónde llega la caja por delante del eje de la torre (12 m quedan detrás)
+  nacelle_floor_z: -0.55 # base de la caja respecto a la cima de la torre
+  overhang: 7.0 # eje de la torre → centro del hub
+  hub_axis_height: 2.0 # altura del eje del rotor sobre la cima de la torre
+  yaw_bearing_radius: 2.6
+  yaw_bearing_height: 1.2
+  yaw_bearing_z: -0.5
+
+  # ---- Plataforma ----
+  column_spacing: 60.0 # lado del triángulo equilátero (entre ejes de columna)
+  column_radius: 6.0
+  column_bottom_z: -20.0 # calado de 20 m
+  column_paint_split_z: 1.5 # límite entre zona oscura y amarilla
+  column_top_z: 10.0
+  cap_radius: 6.4
+  cap_height: 0.5
+  heave_plate_radius: 9.5
+  heave_plate_thickness: 1.0
+  equip_l: 3.2
+  equip_w: 2.4
+  equip_h: 2.6
+
+  # ---- Brazos sobre el agua ----
+  arm_z: 8.54
+  arm_radius: 1.3
+  arm_end_trim: 6.0 # el tubo termina en la pared de la columna
+  walkway_dz: 1.6 # pasarela sobre el eje del tubo
+  walkway_width: 2.4
+  walkway_thickness: 0.25
+
+  # ---- Jacket sumergido ----
+  lower_beam_z: -14.0
+  lower_beam_radius: 2.0
+  diag_radius: 0.9
+  diag_reach: 5.2 # el extremo alto de la diagonal queda a esta distancia del eje de la columna
+  diag_top_z: 2.0
+
+state:
+  nacelle_heading_deg:
+    value: 90
+    unit: '°'
+    description: Rumbo de brújula hacia donde mira el rotor
+  rotor_azimuth_deg:
+    value: 0
+    unit: '°'
+    limits: [0, 360]
+    periodic: true
+    adjustable: true # el operador puede girar y bloquear el rotor
+    description: 0 = pala A vertical hacia arriba
+  blade_pitch_deg: { value: 0, unit: '°', description: 90 = bandera }
+  rotor_speed_rpm: { value: 0, unit: rpm }
+  operational_status: parked
+
+derived:
+  tower_height: 'tower_collar_height + tower_shaft_length'
+  hub_height: 'tower_base_z + tower_height + hub_axis_height'
+  rotor_radius: 'rotor_diameter/2'
+  blade_length: 'rotor_diameter/2 - hub_radius'
+  # posición de las columnas 1 y 2 respecto a column_0 (en el origen)
+  col_dx: 'column_spacing*sqrt(3)/2'
+  col_dy: 'column_spacing/2'
+  # componentes del vector unitario del lado column_0 → column_1 (en valor absoluto)
+  ux: 'sqrt(3)/2'
+  uy: '0.5'
+
+tables:
+  # Muestreadas de la malla de las palas en Blender (fracción de envergadura 0..1).
+  chord:
+    stations: [0.0, 0.07, 'blade_max_chord_pos', 0.30, 0.50, 0.70, 0.90, 1.0]
+    values:
+      ['blade_root_chord', '(blade_root_chord + blade_max_chord)/2', 'blade_max_chord', 4.51, 3.13, 1.95, 1.02, 'blade_tip_chord']
+  thickness:
+    stations: [0.0, 0.07, 'blade_max_chord_pos', 0.30, 0.50, 0.70, 0.90, 1.0]
+    values: ['blade_root_chord', 2.21, 1.16, 0.72, 0.38, 0.23, 0.12, 0.09]
+
+# Vista de conjunto (look_around del planner, niveles rápido y estándar).
+# front: el eje del link que define el FRENTE del activo. El rotor mira hacia +x de la
+#        góndola, así que el frente sigue a nacelle_heading_deg, no al azimFront.
+# focus: la parte cuyo centro marca la altura y el punto mirado de la vista estándar (el buje).
+# La GCS no lo interpreta: lo lee el planner del asistente (lib/patterns.py, _overview).
+overview:
+  front: { link: nacelle, axis: [1, 0, 0] }
+  focus: hub
+
+# ---------------------------------------------------------------------
+blade_template: &blade
+  class: rotor_blade
+  semantic:
+    material: GFRP con larguero de carbono
+    description: Pala aerodinámica; raíz circular atornillada al rodamiento de pitch.
+    typical_defects: [erosión de borde de ataque, grietas en borde de salida, daño por rayo, fisuras en raíz]
+  geometry:
+    - {
+        id: body,
+        type: swept_box,
+        length: 'blade_length',
+        width: { table: chord },
+        depth: { table: thickness },
+        segments: 32,
+      }
+  inspection:
+    recommended: { gsd_mm: 1.5 }
+    zones:
+      root: { range: [0.00, 0.15], description: Raíz y sellado de pitch }
+      mid: { range: [0.15, 0.70] }
+      tip: { range: [0.70, 1.00], description: 'Punta, máxima erosión' }
+    surfaces:
+      - {
+          id: leading_edge,
+          pattern: sweep,
+          prim: body,
+          direction: '-y',
+          offset: half_width,
+          description: Borde de ataque,
+        }
+      - { id: pressure_side, pattern: sweep, prim: body, direction: '+x', offset: half_depth, description: Intradós }
+      - {
+          id: trailing_edge,
+          pattern: sweep,
+          prim: body,
+          direction: '+y',
+          offset: half_width,
+          description: Borde de salida,
+        }
+      - { id: suction_side, pattern: sweep, prim: body, direction: '-x', offset: half_depth, description: Extradós }
+    features:
+      - { id: lpr_tip, class: lightning_receptor, on_surface: [pressure_side, suction_side], at: 0.98 }
+      - { id: lpr_mid, class: lightning_receptor, on_surface: [pressure_side, suction_side], at: 0.80 }
+      - { id: le_protection, class: leading_edge_protection, on_surface: [leading_edge], at: [0.70, 1.00] }
+      - { id: vortex_generators, class: vortex_generators, on_surface: [suction_side], at: [0.05, 0.30] }
+
+column_template: &column
+  class: floater_column
+  semantic:
+    material: acero, zona sumergida pintada oscura y zona emergida amarilla
+    description: Columna cilíndrica de la plataforma, con placa de atrapamiento en la base y tapa gris.
+    typical_defects: [corrosión, pintura, cordones de soldadura, daño por atraque]
+  geometry:
+    - { id: hull_lower, type: cylinder, radius: 'column_radius', length: 'column_paint_split_z - column_bottom_z', pose: { xyz: [0, 0, 'column_bottom_z'] } }
+    - { id: hull_upper, type: cylinder, radius: 'column_radius', length: 'column_top_z - column_paint_split_z', pose: { xyz: [0, 0, 'column_paint_split_z'] } }
+    - { id: heave_plate, type: cylinder, radius: 'heave_plate_radius', length: 'heave_plate_thickness', pose: { xyz: [0, 0, 'column_bottom_z'] } }
+    - { id: top_cap, type: cylinder, radius: 'cap_radius', length: 'cap_height', pose: { xyz: [0, 0, 'column_top_z'] } }
+  inspection:
+    surfaces:
+      - { id: shell, pattern: orbit, prim: hull_upper, offset: radius, description: Parte emergida de la columna }
+
+equipment_template: &equipment
+  class: deck_equipment
+  semantic:
+    material: armarios de equipos sobre la cubierta
+    description: Dos cajas de equipos sobre la tapa de la columna.
+    typical_defects: [corrosión, sellados, cableado]
+  geometry:
+    - { id: cabinet_a, type: box, size: ['equip_l', 'equip_w', 'equip_h'], pose: { xyz: [-1.5, 0, 0] } }
+    - { id: cabinet_b, type: box, size: ['equip_l', 'equip_w', 'equip_h'], pose: { xyz: [1.8, 1.2, 0] } }
+
+links:
+  # ---- Plataforma ----
+  - name: platform
+    class: floating_platform
+    inspectable: false
+    joint: { type: fixed }
+    semantic:
+      description: Marco de referencia de la plataforma flotante (nivel del mar, eje de la torre).
+
+  - <<: *column
+    name: column_0
+    parent: platform
+    joint: { type: fixed, origin: { xyz: [0, 0, 0] } }
+    semantic:
+      material: acero, zona sumergida pintada oscura y zona emergida amarilla
+      description: Columna que soporta la torre del aerogenerador.
+      typical_defects: [corrosión, pintura, cordones de soldadura, daño por atraque]
+
+  - <<: *column
+    name: column_1
+    parent: platform
+    joint: { type: fixed, origin: { xyz: ['-col_dx', 'col_dy', 0] } }
+
+  - <<: *column
+    name: column_2
+    parent: platform
+    joint: { type: fixed, origin: { xyz: ['-col_dx', '-col_dy', 0] } }
+
+  - <<: *equipment
+    name: equipment_1
+    parent: column_1
+    joint: { type: fixed, origin: { xyz: [0, 0, 'column_top_z + cap_height + equip_h/2'] } }
+
+  - <<: *equipment
+    name: equipment_2
+    parent: column_2
+    joint: { type: fixed, origin: { xyz: [0, 0, 'column_top_z + cap_height + equip_h/2'] } }
+
+  # ---- Brazos sobre el agua (tubo + pasarela plana) ----
+  - name: arm_0_1
+    class: platform_brace
+    inspectable: false
+    parent: platform
+    joint: { type: fixed }
+    semantic:
+      material: acero pintado amarillo
+      description: Brazo entre column_0 y column_1, con pasarela.
+    geometry:
+      - { id: tube, type: capsule, a: ['-arm_end_trim*ux', 'arm_end_trim*uy', 'arm_z'], b: ['-col_dx + arm_end_trim*ux', 'col_dy - arm_end_trim*uy', 'arm_z'], radius: 'arm_radius' }
+      - { id: walkway, type: beam, a: ['-arm_end_trim*ux', 'arm_end_trim*uy', 'arm_z + walkway_dz'], b: ['-col_dx + arm_end_trim*ux', 'col_dy - arm_end_trim*uy', 'arm_z + walkway_dz'], width: 'walkway_width', depth: 'walkway_thickness' }
+
+  - name: arm_1_2
+    class: platform_brace
+    inspectable: false
+    parent: platform
+    joint: { type: fixed }
+    semantic:
+      material: acero pintado amarillo
+      description: Brazo entre column_1 y column_2, con pasarela.
+    geometry:
+      - { id: tube, type: capsule, a: ['-col_dx', 'col_dy - arm_end_trim', 'arm_z'], b: ['-col_dx', '-col_dy + arm_end_trim', 'arm_z'], radius: 'arm_radius' }
+      - { id: walkway, type: beam, a: ['-col_dx', 'col_dy - arm_end_trim', 'arm_z + walkway_dz'], b: ['-col_dx', '-col_dy + arm_end_trim', 'arm_z + walkway_dz'], width: 'walkway_width', depth: 'walkway_thickness' }
+
+  - name: arm_2_0
+    class: platform_brace
+    inspectable: false
+    parent: platform
+    joint: { type: fixed }
+    semantic:
+      material: acero pintado amarillo
+      description: Brazo entre column_2 y column_0, con pasarela.
+    geometry:
+      - { id: tube, type: capsule, a: ['-col_dx + arm_end_trim*ux', '-col_dy + arm_end_trim*uy', 'arm_z'], b: ['-arm_end_trim*ux', '-arm_end_trim*uy', 'arm_z'], radius: 'arm_radius' }
+      - { id: walkway, type: beam, a: ['-col_dx + arm_end_trim*ux', '-col_dy + arm_end_trim*uy', 'arm_z + walkway_dz'], b: ['-arm_end_trim*ux', '-arm_end_trim*uy', 'arm_z + walkway_dz'], width: 'walkway_width', depth: 'walkway_thickness' }
+
+  # ---- Jacket sumergido: 3 vigas inferiores + 6 diagonales en V ----
+  # Cada par de diagonales sale del punto medio de su viga inferior y sube a las
+  # dos columnas de ese lado. Es estructura sumergida: obstáculo, no inspeccionable.
+  - name: jacket
+    class: jacket_brace
+    inspectable: false
+    parent: platform
+    joint: { type: fixed }
+    semantic:
+      material: acero pintado oscuro (sumergido)
+      description: Vigas inferiores que unen las bases de las columnas y diagonales hacia las columnas vecinas.
+    geometry:
+      - { id: lower_beam_0_1, type: capsule, a: [0, 0, 'lower_beam_z'], b: ['-col_dx', 'col_dy', 'lower_beam_z'], radius: 'lower_beam_radius' }
+      - { id: lower_beam_1_2, type: capsule, a: ['-col_dx', 'col_dy', 'lower_beam_z'], b: ['-col_dx', '-col_dy', 'lower_beam_z'], radius: 'lower_beam_radius' }
+      - { id: lower_beam_2_0, type: capsule, a: ['-col_dx', '-col_dy', 'lower_beam_z'], b: [0, 0, 'lower_beam_z'], radius: 'lower_beam_radius' }
+      - { id: diag_0_1_A, type: capsule, a: ['-col_dx/2', 'col_dy/2', 'lower_beam_z'], b: ['-col_dx + diag_reach*ux', 'col_dy - diag_reach*uy', 'diag_top_z'], radius: 'diag_radius' }
+      - { id: diag_0_1_B, type: capsule, a: ['-col_dx/2', 'col_dy/2', 'lower_beam_z'], b: ['-diag_reach*ux', 'diag_reach*uy', 'diag_top_z'], radius: 'diag_radius' }
+      - { id: diag_1_2_A, type: capsule, a: ['-col_dx', 0, 'lower_beam_z'], b: ['-col_dx', '-col_dy + diag_reach', 'diag_top_z'], radius: 'diag_radius' }
+      - { id: diag_1_2_B, type: capsule, a: ['-col_dx', 0, 'lower_beam_z'], b: ['-col_dx', 'col_dy - diag_reach', 'diag_top_z'], radius: 'diag_radius' }
+      - { id: diag_2_0_A, type: capsule, a: ['-col_dx/2', '-col_dy/2', 'lower_beam_z'], b: ['-diag_reach*ux', '-diag_reach*uy', 'diag_top_z'], radius: 'diag_radius' }
+      - { id: diag_2_0_B, type: capsule, a: ['-col_dx/2', '-col_dy/2', 'lower_beam_z'], b: ['-col_dx + diag_reach*ux', '-col_dy + diag_reach*uy', 'diag_top_z'], radius: 'diag_radius' }
+
+  # ---- Torre: collar amarillo recto + fuste cónico ----
+  - name: tower
+    class: tower
+    parent: column_0
+    joint: { type: fixed, origin: { xyz: [0, 0, 'tower_base_z'] } }
+    semantic:
+      material: acero S355, tramos embridados
+      typical_defects: [corrosión, pintura, fugas de aceite, pernos de brida]
+    geometry:
+      - { id: collar, type: cylinder, radius: 'tower_base_diameter/2', length: 'tower_collar_height' }
+      - {
+          id: shell,
+          type: cylinder,
+          radius_bottom: 'tower_base_diameter/2',
+          radius_top: 'tower_top_diameter/2',
+          length: 'tower_shaft_length',
+          pose: { xyz: [0, 0, 'tower_collar_height'] },
+        }
+    inspection:
+      recommended: { gsd_mm: 2.0 }
+      surfaces:
+        - { id: shell, pattern: orbit, prim: shell, offset: radius }
+      zones:
+        base: { range: [0.0, 0.10] }
+        middle: { range: [0.10, 0.90] }
+        top: { range: [0.90, 1.0] }
+      features:
+        - { id: flange_1, class: flange, on_surface: [shell], at: 0.30 }
+        - { id: flange_2, class: flange, on_surface: [shell], at: 0.62 }
+        - { id: flange_top, class: flange, on_surface: [shell], at: 0.99 }
+
+  # ---- Góndola: caja recta, 12 m detrás del eje de la torre y 5 m delante ----
+  - name: nacelle
+    class: nacelle
+    parent: tower
+    joint:
+      { type: revolute, origin: { xyz: [0, 0, 'tower_height'] }, axis: [0, 0, 1], value: '90 - nacelle_heading_deg' }
+    semantic:
+      material: carcasa GFRP
+      description: Góndola. +x local apunta al rotor.
+      typical_defects: [grietas en carcasa, paneles sueltos, restos de aceite, sensores dañados]
+    geometry:
+      - {
+          id: housing,
+          type: box,
+          size: ['nacelle_length', 'nacelle_width', 'nacelle_height'],
+          pose: { xyz: ['nacelle_front_offset - nacelle_length/2', 0, 'nacelle_floor_z + nacelle_height/2'] },
+        }
+      - { id: yaw_bearing, type: cylinder, radius: 'yaw_bearing_radius', length: 'yaw_bearing_height', pose: { xyz: [0, 0, 'yaw_bearing_z'] } }
+    inspection:
+      surfaces:
+        - { id: top, pattern: face_grid, prim: housing, face: '+z' }
+        - { id: left, pattern: face_grid, prim: housing, face: '+y' }
+        - { id: right, pattern: face_grid, prim: housing, face: '-y' }
+        - { id: rear, pattern: face_grid, prim: housing, face: '-x' }
+      features:
+        - {
+            id: met_mast,
+            class: anemometer_vane,
+            position: ['nacelle_front_offset - nacelle_length + 1.5', 0, 'nacelle_floor_z + nacelle_height + 0.8'],
+            views: [[0, 0, 1], [-1, 0, 0.3]],
+          }
+        - {
+            id: aviation_light,
+            class: aviation_light,
+            position: ['nacelle_front_offset - nacelle_length + 1.0', 1.2, 'nacelle_floor_z + nacelle_height + 0.5'],
+            views: [[0, 0, 1]],
+          }
+
+  # ---- Hub: gira sobre el eje del rotor (inclinado shaft_tilt_deg) ----
+  - name: hub
+    class: hub
+    parent: nacelle
+    joint:
+      type: revolute
+      origin: { xyz: ['overhang', 0, 'hub_axis_height'], rpy_deg: [0, '-shaft_tilt_deg', 0] }
+      axis: [1, 0, 0]
+      value: 'rotor_azimuth_deg'
+    semantic:
+      material: fundición + spinner GFRP
+      typical_defects: [grietas en spinner, tornillería, daño por rayo]
+    geometry:
+      - { id: spinner, type: sphere, radius: 'spinner_radius', pose: { xyz: ['spinner_offset', 0, 0] } }
+    inspection:
+      surfaces:
+        - id: spinner
+          pattern: point
+          position: ['spinner_offset', 0, 0]
+          offset: 'spinner_radius'
+          views: [[1, 0, 0], [0.707, 0.707, 0], [0.707, -0.707, 0], [0.707, 0, 0.707], [0.707, 0, -0.707]]
+
+  # ---- Palas: cada una gira sobre su propio eje (pitch) ----
+  - <<: *blade
+    name: blade_A
+    parent: hub
+    joint: { type: revolute, origin: { xyz: [0, 0, 'hub_radius'] }, axis: [0, 0, 1], value: 'blade_pitch_deg' }
+  - <<: *blade
+    name: blade_B
+    parent: hub
+    joint:
+      {
+        type: revolute,
+        origin: { xyz: [0, '-hub_radius*sin(radians(120))', 'hub_radius*cos(radians(120))'], rpy_deg: [120, 0, 0] },
+        axis: [0, 0, 1],
+        value: 'blade_pitch_deg',
+      }
+  - <<: *blade
+    name: blade_C
+    parent: hub
+    joint:
+      {
+        type: revolute,
+        origin: { xyz: [0, '-hub_radius*sin(radians(240))', 'hub_radius*cos(radians(240))'], rpy_deg: [240, 0, 0] },
+        axis: [0, 0, 1],
+        value: 'blade_pitch_deg',
+      }

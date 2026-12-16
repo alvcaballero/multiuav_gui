@@ -1,0 +1,10 @@
+name: Goliath-Crane
+description: Grúa pórtico Goliath (doble viga, dique seco)
+color: purple
+attributes:
+  geometry:
+    geometry_type: rectangle
+    dimensions:
+      width: 100
+      length: 100
+      height: 30

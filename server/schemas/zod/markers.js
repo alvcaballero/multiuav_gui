@@ -115,6 +115,9 @@ export const ElementTypeSchema = z.object({
   // GET-then-PUT roundtrip (the type editor re-saving its own fetched item)
   // doesn't fail validation.
   id: z.coerce.number().int().positive().optional(),
+  // Immutable slug key assigned by the server (or from config/element-types/<key>/).
+  // Accepted on GET-then-PUT roundtrips and ignored on create/update.
+  key: z.string().optional(),
   name: z.string().transform(normalizeTypeName).pipe(z.string().min(1, 'name must not be empty')),
   description: z.string().optional(),
   icon: z.string().nullable().optional(),

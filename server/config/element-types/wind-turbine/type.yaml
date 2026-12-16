@@ -1,0 +1,28 @@
+name: Wind-Turbine
+description: "tower_height: 80 m, blade_length: 28 m"
+color: red
+attributes:
+  geometry:
+    geometry_type: circle
+    dimensions:
+      radius: 28
+      height: 108
+  parameterDefs:
+    - key: nacelle_heading_deg
+      label: nacelle_heading_deg
+      dataType: number
+      unit: grados
+      options: []
+      default: 90
+    - key: rotor_azimuth_deg
+      label: rotor_azimuth_deg
+      dataType: number
+      unit: grados
+      options: []
+      default: 0
+    - key: blade_pitch_deg
+      label: blade_pitch_deg
+      dataType: number
+      unit: grados
+      options: []
+      default: 0

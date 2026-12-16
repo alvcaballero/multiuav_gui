@@ -22,6 +22,7 @@ export const markersRouter = Router();
 markersRouter.get('/types/', elementTypesController.getAll);
 markersRouter.get('/types/:id', elementTypesController.getById);
 markersRouter.post('/types/', elementTypesController.create);
+markersRouter.post('/types/:id/duplicate', elementTypesController.duplicate);
 markersRouter.put('/types/:id', elementTypesController.update);
 markersRouter.delete('/types/:id', elementTypesController.delete);
 

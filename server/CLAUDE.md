@@ -526,7 +526,7 @@ an interface the model does not list (path `['category']`). `GET /api/device-mod
 (with `details=true` each carries its `messageFormat`, which decides the protocols offered). `getAll` adds `platform: {vehicleType, label, icon,
 model3d}` (the generic of its type fills a missing icon/model3d): the client draws a device by it,
 never by its category name. **`model3d` is already resolved by the server** (`model3dOf`, `deviceModels.js`).
-**A model with assets is a folder** (`deviceModelStore.js`, same idea as `server/data/element-types/<id>/`): `device_models/<key>/model.yaml`
+**A model with assets is a folder** (`deviceModelStore.js`, same idea as `server/config/element-types/<key>/`): `device_models/<key>/model.yaml`
 + `model.glb`. **A model that is not for the repo (a private vehicle) goes in `server/data/device-models/<key>/`**, same layout (`userDeviceModelsDir`):
 `data/` is already ignored by git, so there is no rule to keep and nothing to commit by mistake, and the folder may not exist (it is the
 common case). The loader reads both places, the repo's first; a key in both is reported and the repo's stays. Without that folder the model
@@ -1166,88 +1166,49 @@ button; the server is the one that refuses (`test/test-device-delete-guard.js`).
 
 ## Element Type Catalog (`/api/markers/types`)
 
-Sistema dinámico para registrar tipos de elementos de inspección (torres eléctricas, aerogeneradores, estructuras custom, etc.). Cada tipo puede tener un ícono 2D para el mapa y un modelo 3D para la vista de escena.
+Sistema dinámico para registrar tipos de elementos de inspección (torres eléctricas, aerogeneradores, estructuras custom, etc.) en la tabla `ElementTypes`. Cada tipo puede tener un ícono 2D para el mapa, un modelo 3D (`.glb`/`.gltf`) para la vista de escena y una definición semántica/paramétrica (`definition.yaml`).
 
-**Nombre de un tipo**: se guarda normalizado (`normalizeTypeName`, `schemas/zod/markers.js`): sin espacios al inicio ni al
-final y cada tramo de espacios intermedios como UN guion (`Wind Turbine` → `Wind-Turbine`); vacío = 400. Lo aplican el
-schema y `elementTypesModel` (los scripts llaman al modelo directo), y `common/migrations/elementTypeNames.js` corrige
-las filas viejas al arrancar. El nombre se compara por igualdad fuera de la GCS (el sandbox del planner, las claves de
-`PLAN`), por eso un espacio de más creaba otro tipo. El cliente busca la torre por `POWER_TOWER_TYPE_NAME`
-(`useMarkerTypes.js`); `inspectionTargets` compara el tipo sin espacios ni guiones.
+- **Clave fija (`key`) vs. `id` vs. `name`**:
+  - `id` es el autoincrement PK que usan los items (`typeId`) y las URLs (`/api/markers/types/:id/...`).
+  - `key` es una columna `UNIQUE` inmutable en formato slug (`wind-turbine`, `goliath-crane`) que nombra la carpeta de assets (`<key>/`, sin número). En tipos nuevos del usuario se genera con `slugify(name)` y, si colisiona con otra fila o carpeta en disco, añade sufijo (`wind-turbine-2`, ...).
+  - `name` es el nombre visible, `UNIQUE` y editable desde la UI; se guarda normalizado (`normalizeTypeName`, `schemas/zod/markers.js`): sin espacios al inicio ni al final y cada tramo de espacios intermedios como UN guion (`Wind Turbine` → `Wind-Turbine`; vacío = 400). Renombrar un tipo nunca renombra su carpeta. El nombre se compara por igualdad fuera de la GCS (sandbox del planner, claves de `PLAN`). El cliente busca la torre por `POWER_TOWER_TYPE_NAME` (`useMarkerTypes.js`); `inspectionTargets` compara el tipo sin espacios ni guiones.
 
-### Tipos estáticos (git-tracked)
+### Dos carpetas (`models/markers/elementTypeStore.js`, mismo patrón que `deviceModelStore.js`)
 
-Definidos en `server/config/planning/elementTypes.yaml`. Se distribuyen con el código y son comunes a todas las instalaciones:
-
-```yaml
-- id: windTurbine
-  name: Wind Turbine
-  icon: /api/markers/types/windTurbine/icon # URL servida por el servidor
-  model3d: /api/markers/types/windTurbine/model
-  height: 80
-  color: green
-  description: 'Aerogenerador'
-```
-
-Sus assets (ícono + modelo) van en `server/data/element-types/<id>/` y se trackean con git (excepto archivos >50MB).
-
-### Tipos custom (runtime, no git-tracked)
-
-Se guardan en `server/data/markerTypes.yaml` (ignorado por git). Los assets van en `server/data/element-types/custom_<timestamp>/`.
-
-**Agregar un tipo custom via API:**
-
-```bash
-# 1. Crear el tipo
-curl -X POST http://localhost:4000/api/markers/types \
-  -H "Content-Type: application/json" \
-  -d '{"name": "Mi Elemento", "description": "...", "height": 20, "color": "blue"}'
-# → { "id": "custom_1712345678", ... }
-
-# 2. Subir ícono (PNG/SVG/JPG)
-curl -X POST http://localhost:4000/api/markers/types/custom_1712345678/icon \
-  -F "file=@icono.svg"
-
-# 3. Subir modelo 3D (GLB/GLTF) — opcional
-curl -X POST http://localhost:4000/api/markers/types/custom_1712345678/model \
-  -F "file=@modelo.glb"
-```
-
-**Agregar un tipo custom manualmente (desarrollo rápido):**
-
-1. Poner los assets en `server/data/element-types/<id>/icon.svg` y `model.glb`
-2. Agregar la entrada en `server/data/markerTypes.yaml`:
-
-```yaml
-- id: custom_123
-  name: Mi Elemento
-  description: Descripción
-  height: 20
-  color: blue
-  icon: /api/markers/types/custom_123/icon
-  model3d: /api/markers/types/custom_123/model # omitir si no hay modelo
-```
+- **De fábrica (`isCustom: false`)**: `server/config/element-types/<key>/`, versionados en git (`goliath-crane`, `offshore-wind-turbine`, `power-tower`, `solar-panel`, `wind-turbine`). Cada carpeta lleva su `type.yaml` (`name`, `description`, `color`, `attributes`) junto a sus assets (`icon.*`, `model.*`, `definition.*`).
+  - **Seed al arrancar** (`models/markers/elementTypeSeed.js`, llamado desde `common/sequelize.js`): inserta por `key` cualquier tipo de fábrica que falte en la DB (con sus URLs de assets según los archivos presentes en disco) y **nunca pisa** filas existentes para respetar cambios hechos desde la UI. Si una misma `key` aparece en `config/` y en `data/`, se avisa al arrancar y gana la de fábrica.
+  - **Edición y borrado**: en desarrollo (opción A) editar un tipo de fábrica desde la UI escribe en `config/element-types/<key>/` (incluyendo `type.yaml`). Borrar un tipo de fábrica está prohibido (`409 BUILTIN_DELETE_FORBIDDEN`): se volvería a insertar al reiniciar.
+- **Del usuario (`isCustom: true`)**: `server/data/element-types/<key>/`, ignorados por git (`server/data/*`). Solo guardan assets; sus metadatos viven en SQLite. Al borrar el tipo se elimina la fila y su carpeta.
+- **Duplicar**: `POST /api/markers/types/:id/duplicate` con `{ name }` copia la fila y sus assets (sin `type.yaml`) a un tipo nuevo del usuario (`isCustom: true`) con nueva `key` generada. Es la forma de crear variantes sin tocar los de fábrica.
+- **Migración**: `common/migrations/elementTypeCatalog.js` (idempotente, antes de `sequelize.sync()`) añade `key` + índices `UNIQUE` en `key`/`name`, mueve carpetas heredadas `data/element-types/<id>-<slug>/` a `config/<key>/` o `data/<key>/` y genera `type.yaml` si falta. `common/migrations/elementTypeNames.js` normaliza nombres antiguos.
 
 ### Endpoints disponibles
 
-| Método | Ruta                           | Descripción                                |
-| ------ | ------------------------------ | ------------------------------------------ |
-| GET    | `/api/markers/types`           | Lista todos los tipos (estáticos + custom) |
-| POST   | `/api/markers/types`           | Crea un tipo custom                        |
-| DELETE | `/api/markers/types/:id`       | Elimina un tipo custom y sus assets        |
-| GET    | `/api/markers/types/:id/icon`  | Sirve el ícono                             |
-| POST   | `/api/markers/types/:id/icon`  | Sube/reemplaza el ícono                    |
-| GET    | `/api/markers/types/:id/model` | Sirve el modelo 3D                         |
-| POST   | `/api/markers/types/:id/model` | Sube/reemplaza el modelo 3D                |
+| Método | Ruta                                     | Descripción                                                  |
+| ------ | ---------------------------------------- | ------------------------------------------------------------ |
+| GET    | `/api/markers/types`                     | Lista todos los tipos (fábrica + usuario)                    |
+| GET    | `/api/markers/types/:id`                 | Devuelve un tipo por `id`                                    |
+| POST   | `/api/markers/types`                     | Crea un tipo del usuario (`isCustom: true`, genera `key`; 409 si `name` existe) |
+| POST   | `/api/markers/types/:id/duplicate`       | Duplica un tipo y sus assets a uno del usuario con `{ name }` (409 si `name` existe) |
+| PUT    | `/api/markers/types/:id`                 | Actualiza metadatos (`key` e `isCustom` inmutables; 409 si `name` existe) |
+| DELETE | `/api/markers/types/:id`                 | Elimina un tipo del usuario y sus assets (`409` en tipos de fábrica) |
+| GET    | `/api/markers/types/:id/icon`            | Sirve el ícono (`icon.png\|svg\|jpg`)                        |
+| POST   | `/api/markers/types/:id/icon`            | Sube/reemplaza el ícono                                      |
+| GET    | `/api/markers/types/:id/model`           | Sirve el modelo 3D (`model.glb\|gltf`)                       |
+| POST   | `/api/markers/types/:id/model`           | Sube/reemplaza el modelo 3D                                  |
+| GET    | `/api/markers/types/:id/definition`      | Sirve la definición YAML (`definition.yaml\|yml`)            |
+| POST   | `/api/markers/types/:id/definition`      | Valida y sube `definition.yaml`                              |
+| POST   | `/api/markers/types/:id/definition/model`| Resuelve la definición a árbol de links/geometrías para preview 3D |
 
 ### Archivos relevantes
 
-- `server/models/markers/` — lógica de negocio del catálogo, separada por entidad: `elementTypes.js`, `elementGroups.js`, `elementItems.js`, `bases.js`, `assignments.js`, `inspectionTargets.js`, `markers.js` (barrel/orquestación)
-- `server/controllers/markers.js` — handlers HTTP + configuración Multer
-- `server/routes/markers.js` — definición de rutas
-- `server/config/planning/elementTypes.yaml` — tipos estáticos
-- `server/data/markerTypes.yaml` — tipos custom (runtime)
-- `server/data/element-types/` — assets de todos los tipos
+- `server/models/markers/` — lógica de negocio del catálogo: `elementTypes.js`, `elementTypeStore.js`, `elementTypeSeed.js`, `definitionResolver.js`, `elementGroups.js`, `elementItems.js`, `bases.js`, `assignments.js`, `inspectionTargets.js`, `markers.js`
+- `server/controllers/markers/elementTypes.js` — handlers HTTP + Multer
+- `server/routes/markers.js` — definición de rutas `/api/markers/*`
+- `server/schemas/database/elementType.model.js` y `server/schemas/zod/markers.js` — modelo Sequelize y validación Zod
+- `server/common/migrations/elementTypeCatalog.js` y `elementTypeNames.js` — migraciones idempotentes al arrancar
+- `server/config/element-types/<key>/` — tipos de fábrica (`type.yaml` + assets, versionados)
+- `server/data/element-types/<key>/` — assets de tipos del usuario (gitignored)
 
 ---
 

@@ -9,10 +9,10 @@ import {
 
 // The git-tracked definition files, passed as `content` so the test exercises the
 // real stored definitions without looking their (autoincrement) type id up in a DB.
-const readDefinition = (dir) =>
-  fs.readFileSync(new URL(`../data/element-types/${dir}/definition.yaml`, import.meta.url), 'utf8');
-const WIND_TURBINE_YAML = readDefinition('12-wind-turbine');
-const GOLIATH_CRANE_YAML = readDefinition('5-goliath-crane');
+const readDefinition = (key) =>
+  fs.readFileSync(new URL(`../config/element-types/${key}/definition.yaml`, import.meta.url), 'utf8');
+const WIND_TURBINE_YAML = readDefinition('wind-turbine');
+const GOLIATH_CRANE_YAML = readDefinition('goliath-crane');
 
 describe('resolveDefinitionModel — windTurbine (real stored file)', () => {
   test('resolves without error, one entry per link', () => {

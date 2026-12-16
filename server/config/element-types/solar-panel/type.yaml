@@ -1,0 +1,10 @@
+name: Solar-Panel
+description: "area: 20x20 m, height: 2 m"
+color: green
+attributes:
+  geometry:
+    geometry_type: rectangle
+    dimensions:
+      width: 20
+      length: 20
+      height: 2

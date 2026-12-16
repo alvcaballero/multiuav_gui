@@ -8,6 +8,8 @@ import { migrateDeviceAttributes } from './migrations/deviceAttributes.js';
 import { migrateDeviceCameraHost } from './migrations/deviceCameraHost.js';
 import { migrateDeviceSlowRelay } from './migrations/deviceSlowRelay.js';
 import { migrateElementTypeNames } from './migrations/elementTypeNames.js';
+import { migrateElementTypeCatalog } from './migrations/elementTypeCatalog.js';
+import { seedBuiltinElementTypes } from '../models/markers/elementTypeSeed.js';
 
 
 logger.info('useExternalDb is ' + useExternalDb);
@@ -85,6 +87,12 @@ try {
   await migrateElementTypeNames(sequelize, logger);
 } catch (error) {
   logger.error('Migration failed: element type names', error.message);
+}
+
+try {
+  await migrateElementTypeCatalog(sequelize, logger);
+} catch (error) {
+  logger.error('Migration failed: element type catalog', error.message);
 }
 
 try {
@@ -359,6 +367,12 @@ try {
   await sequelize.query(`UPDATE Mission SET externalId = id WHERE trigger = 'automatic' AND externalId IS NULL`);
 } catch (e) {
   logger.error('Migration failed: backfill Mission.externalId', e.message);
+}
+
+try {
+  await seedBuiltinElementTypes(sequelize, logger);
+} catch (e) {
+  logger.error('Seed failed: built-in element types', e.message);
 }
 
 export default sequelize;

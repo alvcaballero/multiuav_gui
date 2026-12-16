@@ -1,33 +1,27 @@
-import path from 'path';
 import fs from 'fs';
-import { fileURLToPath } from 'url';
 import { parse } from 'yaml';
 import sequelize from '../../common/sequelize.js';
 import { normalizeTypeName } from '../../schemas/zod/markers.js';
+import {
+  BUILTIN_ELEMENT_TYPES_DIR,
+  USER_ELEMENT_TYPES_DIR,
+  slugify,
+  uniqueKey,
+  listDirKeys,
+  getAssetPath as storeGetAssetPath,
+  ensureAssetDir as storeEnsureAssetDir,
+  copyAssets as storeCopyAssets,
+  removeAssetDir as storeRemoveAssetDir,
+  writeTypeYaml,
+} from './elementTypeStore.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ASSETS_DIR = path.resolve(__dirname, '../../data/element-types');
-
-// Asset folders are named `<id>-<slug>` (e.g. `12-wind-turbine`) — the id
-// prefix is what code ever resolves by, the slug suffix exists purely so a
-// human browsing server/data/element-types/ can tell what's in each folder
-// without cross-referencing the DB. Never parsed back into anything.
-function slugify(name) {
-  return name
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '') // strip accents (á -> a)
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-}
-
-// Finds the existing asset folder for `id` regardless of its slug suffix.
-// Bounded match (`(-.*)?$`) so id 1 can't accidentally match a folder named
-// 10-something/11-something/etc.
-function findAssetDirName(id) {
-  if (!fs.existsSync(ASSETS_DIR)) return null;
-  const boundary = new RegExp(`^${id}(-.*)?$`);
-  return fs.readdirSync(ASSETS_DIR).find((entry) => boundary.test(entry)) ?? null;
+export class ElementTypeError extends Error {
+  constructor(message, { code, status = 400 } = {}) {
+    super(message);
+    this.name = 'ElementTypeError';
+    this.code = code;
+    this.status = status;
+  }
 }
 
 // A type's stored semantic/parametric model file carries its adjustable
@@ -78,12 +72,18 @@ function stateToParameterDefs(state) {
   });
 }
 
+function resolveKeyAndCustom(typeOrKey) {
+  if (typeOrKey && typeof typeOrKey === 'object') {
+    return { key: typeOrKey.key ?? null, isCustom: typeOrKey.isCustom };
+  }
+  return { key: typeOrKey ? String(typeOrKey) : null, isCustom: undefined };
+}
+
 // Parses this type's stored definition file (if any) and derives
 // parameterDefs from its `state` (insem/0.2) or `state_defaults`
 // (wtsem-type/0.2). Never throws — a missing/unparseable file just means
 // there's nothing to derive.
-function parameterDefsFromDefinitionFile(id) {
-  const filePath = elementTypesModel.getAssetPath(id, 'definition');
+function parameterDefsFromFile(filePath) {
   if (!filePath) return undefined;
   try {
     // merge: true — some definition files (e.g. windTurbine's blade_A/B/C)
@@ -99,132 +99,210 @@ function parameterDefsFromDefinitionFile(id) {
 
 // The effective parameterDefs for a type: the DB copy (`attributes.
 // parameterDefs`, authored via the form-builder) when present, else derived
-// from the type's stored .type.yaml file, else undefined. Never writes
+// from the type's stored definition.yaml file, else undefined. Never writes
 // anything back — this is a read-only, computed view, not a migration.
-export function resolveEffectiveParameterDefs(type) {
+export function resolveEffectiveParameterDefs(type, opts) {
   const dbDefs = type?.attributes?.parameterDefs;
   // An empty array counts as "nothing defined yet", same as null/undefined —
   // otherwise a type saved once before it had any parameters (empty list)
   // would be stuck ignoring its definition file forever.
   if (dbDefs && dbDefs.length > 0) return dbDefs;
-  if (!type?.id) return undefined;
-  return parameterDefsFromDefinitionFile(type.id);
+  if (!type?.key) return undefined;
+  const filePath = storeGetAssetPath(type.key, 'definition', { isCustom: type.isCustom, ...opts });
+  return parameterDefsFromFile(filePath);
 }
 
-export const elementTypesModel = {
-  // Merges in file-derived parameterDefs when the DB copy is empty — used by
-  // every consumer that RESOLVES a type for actual use (rendering, item
-  // creation/validation). getById() deliberately does NOT do this merge: it
-  // backs the type editor's own fetch, and round-tripping a derived value
-  // back through a save would silently persist it as if hand-authored,
-  // permanently defeating the "file is a fallback, not a default" contract.
-  async getAll() {
-    const types = await sequelize.models.ElementType.findAll();
-    return types.map((type) => {
-      const plain = type.get({ plain: true });
-      if (!plain.attributes?.parameterDefs?.length) {
-        const derived = parameterDefsFromDefinitionFile(plain.id);
-        if (derived) plain.attributes = { ...(plain.attributes || {}), parameterDefs: derived };
+async function allocateUniqueKey(name, db, { builtinDir, userDir }) {
+  const rows = await db.models.ElementType.findAll({ attributes: ['key'], raw: true });
+  const taken = new Set([
+    ...rows.map((r) => r.key),
+    ...listDirKeys(builtinDir),
+    ...listDirKeys(userDir),
+  ]);
+  return uniqueKey(slugify(name), taken);
+}
+
+async function assertUniqueName(name, db, excludeId = null) {
+  const existing = await db.models.ElementType.findOne({ where: { name } });
+  if (existing && existing.id !== excludeId) {
+    throw new ElementTypeError(`Element type name "${name}" already exists`, {
+      code: 'DUPLICATE_NAME',
+      status: 409,
+    });
+  }
+}
+
+export function createElementTypesModel({
+  db = sequelize,
+  builtinDir = BUILTIN_ELEMENT_TYPES_DIR,
+  userDir = USER_ELEMENT_TYPES_DIR,
+} = {}) {
+  const storeOpts = { builtinDir, userDir };
+
+  const model = {
+    // Merges in file-derived parameterDefs when the DB copy is empty — used by
+    // every consumer that RESOLVES a type for actual use (rendering, item
+    // creation/validation). getById() deliberately does NOT do this merge: it
+    // backs the type editor's own fetch, and round-tripping a derived value
+    // back through a save would silently persist it as if hand-authored,
+    // permanently defeating the "file is a fallback, not a default" contract.
+    async getAll() {
+      const types = await db.models.ElementType.findAll();
+      return types.map((type) => {
+        const plain = type.get({ plain: true });
+        if (!plain.attributes?.parameterDefs?.length) {
+          const derived = parameterDefsFromFile(model.getAssetPath(plain, 'definition'));
+          if (derived) plain.attributes = { ...(plain.attributes || {}), parameterDefs: derived };
+        }
+        return plain;
+      });
+    },
+
+    async getById(id) {
+      return await db.models.ElementType.findOne({ where: { id } });
+    },
+
+    async create(elementType) {
+      // `id` (autoincrement) and `key` (slug) are always assigned by the server.
+      const { name, description, icon, model3d, definitionYaml, color, isCustom, attributes } = elementType;
+      const normalizedName = normalizeTypeName(name);
+      if (!normalizedName) {
+        throw new ElementTypeError('name must not be empty', { code: 'INVALID_NAME', status: 400 });
       }
-      return plain;
-    });
-  },
+      await assertUniqueName(normalizedName, db);
+      const key = await allocateUniqueKey(normalizedName, db, storeOpts);
 
-  async getById(id) {
-    return await sequelize.models.ElementType.findOne({ where: { id } });
-  },
+      return await db.models.ElementType.create({
+        key,
+        name: normalizedName,
+        description: description || '',
+        icon: icon ?? null,
+        model3d: model3d ?? null,
+        definitionYaml: definitionYaml ?? null,
+        color: color ?? null,
+        isCustom: isCustom ?? true,
+        attributes: attributes ?? null,
+      });
+    },
 
-  async create(elementType) {
-    // `id` is autoincrement now — any id the caller sends (e.g. a stale
-    // client re-sending a fetched object) is ignored, never honored, so
-    // there's no path to an id collision or a client picking its own PK.
-    const { name, description, icon, model3d, definitionYaml, color, isCustom, attributes } = elementType;
+    async update(id, elementType) {
+      const { name, description, icon, model3d, definitionYaml, color, attributes } = elementType;
+      const myType = await db.models.ElementType.findOne({ where: { id } });
+      if (!myType) {
+        return null;
+      }
+      if (name !== undefined) {
+        const normalizedName = normalizeTypeName(name);
+        if (!normalizedName) {
+          throw new ElementTypeError('name must not be empty', { code: 'INVALID_NAME', status: 400 });
+        }
+        if (normalizedName !== myType.name) {
+          await assertUniqueName(normalizedName, db, myType.id);
+          myType.name = normalizedName;
+        }
+      }
+      if (description !== undefined) myType.description = description;
+      if (icon !== undefined) myType.icon = icon;
+      if (model3d !== undefined) myType.model3d = model3d;
+      if (definitionYaml !== undefined) myType.definitionYaml = definitionYaml;
+      if (color !== undefined) myType.color = color;
+      if (attributes !== undefined) myType.attributes = attributes;
+      await myType.save();
 
-    return await sequelize.models.ElementType.create({
-      // Normalized here too, not only in ElementTypeSchema: scripts call the model directly.
-      name: normalizeTypeName(name),
-      description: description || '',
-      icon: icon ?? null,
-      model3d: model3d ?? null,
-      definitionYaml: definitionYaml ?? null,
-      color: color ?? null,
-      isCustom: isCustom ?? false,
-      attributes: attributes ?? null,
-    });
-  },
+      // In development (option A), editing a built-in type writes back to its
+      // git-tracked `config/element-types/<key>/type.yaml` so changes show up in git.
+      if (!myType.isCustom) {
+        writeTypeYaml(
+          myType.key,
+          {
+            name: myType.name,
+            description: myType.description,
+            color: myType.color,
+            attributes: myType.attributes,
+          },
+          { builtinDir }
+        );
+      }
 
-  async update(id, elementType) {
-    const { name, description, icon, model3d, definitionYaml, color, isCustom, attributes } = elementType;
-    const myType = await sequelize.models.ElementType.findOne({ where: { id } });
-    if (!myType) {
-      return null;
-    }
-    const newName = name ? normalizeTypeName(name) : '';
-    const nameChanged = newName && newName !== myType.name;
-    if (newName) myType.name = newName;
-    if (description !== undefined) myType.description = description;
-    if (icon !== undefined) myType.icon = icon;
-    if (model3d !== undefined) myType.model3d = model3d;
-    if (definitionYaml !== undefined) myType.definitionYaml = definitionYaml;
-    if (color !== undefined) myType.color = color;
-    if (isCustom !== undefined) myType.isCustom = isCustom;
-    if (attributes !== undefined) myType.attributes = attributes;
-    await myType.save();
-    // Keep the asset folder's human-readable suffix in sync with the type's
-    // current name — a no-op when there's no folder yet (nothing to rename).
-    if (nameChanged) await this.ensureAssetDir(id, myType.name);
-    return myType;
-  },
+      return myType;
+    },
 
-  async delete(id) {
-    return await sequelize.models.ElementType.destroy({ where: { id } });
-  },
+    async delete(id) {
+      const myType = await db.models.ElementType.findOne({ where: { id } });
+      if (!myType) return 0;
+      if (!myType.isCustom) {
+        throw new ElementTypeError(`Built-in element type "${myType.name}" cannot be deleted`, {
+          code: 'BUILTIN_DELETE_FORBIDDEN',
+          status: 409,
+        });
+      }
+      const deleted = await db.models.ElementType.destroy({ where: { id } });
+      if (deleted > 0) {
+        storeRemoveAssetDir(myType.key, true, { userDir });
+      }
+      return deleted;
+    },
 
-  // ─── Assets (icon/model files) ────────────────────────────────────────────
-  // Filesystem storage, not SQL — kept here (not in a separate module)
-  // because it's small and only ever used alongside the type catalog CRUD.
+    async duplicate(id, { name }) {
+      const source = await db.models.ElementType.findOne({ where: { id } });
+      if (!source) return null;
 
-  getAssetPath(id, assetType) {
-    const ext =
-      assetType === 'icon' ? ['png', 'svg', 'jpg'] : assetType === 'definition' ? ['yaml', 'yml'] : ['glb', 'gltf'];
-    const dirName = findAssetDirName(id);
-    if (!dirName) return null;
-    const dir = path.join(ASSETS_DIR, dirName);
+      const normalizedName = normalizeTypeName(name);
+      if (!normalizedName) {
+        throw new ElementTypeError('name must not be empty', { code: 'INVALID_NAME', status: 400 });
+      }
+      await assertUniqueName(normalizedName, db);
+      const newKey = await allocateUniqueKey(normalizedName, db, storeOpts);
 
-    for (const e of ext) {
-      const p = path.join(dir, `${assetType}.${e}`);
-      if (fs.existsSync(p)) return p;
-    }
-    return null;
-  },
+      const attributes = source.attributes != null ? structuredClone(source.attributes) : null;
+      const created = await db.models.ElementType.create({
+        key: newKey,
+        name: normalizedName,
+        description: source.description || '',
+        icon: null,
+        model3d: null,
+        definitionYaml: null,
+        color: source.color ?? null,
+        isCustom: true,
+        attributes,
+      });
 
-  // Async now — resolving/keeping the `<id>-<slug>` suffix in sync needs the
-  // type's current `name`, looked up here when the caller doesn't already
-  // have it (e.g. multer's destination callback only has the route's raw
-  // id). Renames an existing folder whose slug has drifted from `name`
-  // (see update() above); creates a fresh one otherwise. Falls back to a
-  // bare `<id>` folder if `name` can't be resolved (no matching DB row —
-  // shouldn't happen outside a race, but asset storage must never throw).
-  async ensureAssetDir(id, name) {
-    let resolvedName = name;
-    if (resolvedName === undefined) {
-      const type = await sequelize.models.ElementType.findByPk(id);
-      resolvedName = type?.name;
-    }
-    const expected = resolvedName ? `${id}-${slugify(resolvedName)}` : String(id);
-    const existing = findAssetDirName(id);
+      const copied = storeCopyAssets(source.key, Boolean(source.isCustom), newKey, true, storeOpts);
+      const updates = {};
+      if (copied.icon) updates.icon = `/api/markers/types/${created.id}/icon`;
+      if (copied.model) updates.model3d = `/api/markers/types/${created.id}/model`;
+      if (copied.definition) updates.definitionYaml = `/api/markers/types/${created.id}/definition`;
+      if (Object.keys(updates).length > 0) {
+        await created.update(updates);
+      }
 
-    if (!existing) {
-      const dir = path.join(ASSETS_DIR, expected);
-      fs.mkdirSync(dir, { recursive: true });
-      return dir;
-    }
-    if (existing !== expected && resolvedName) {
-      const oldDir = path.join(ASSETS_DIR, existing);
-      const newDir = path.join(ASSETS_DIR, expected);
-      fs.renameSync(oldDir, newDir);
-      return newDir;
-    }
-    return path.join(ASSETS_DIR, existing);
-  },
-};
+      return created;
+    },
+
+    // ─── Assets (icon/model/definition files) ──────────────────────────────────
+
+    getAssetPath(typeOrKey, assetType) {
+      const { key, isCustom } = resolveKeyAndCustom(typeOrKey);
+      return storeGetAssetPath(key, assetType, { isCustom, ...storeOpts });
+    },
+
+    async getAssetPathById(id, assetType) {
+      const type = await db.models.ElementType.findByPk(id);
+      if (!type) return null;
+      return model.getAssetPath(type, assetType);
+    },
+
+    async ensureAssetDir(idOrType) {
+      const type =
+        idOrType && typeof idOrType === 'object'
+          ? idOrType
+          : await db.models.ElementType.findByPk(idOrType);
+      if (!type?.key) return null;
+      return storeEnsureAssetDir(type.key, Boolean(type.isCustom), storeOpts);
+    },
+  };
+
+  return model;
+}
+
+export const elementTypesModel = createElementTypesModel();

@@ -9,8 +9,14 @@ const ElementTypeSchema = {
     primaryKey: true,
     type: DataTypes.INTEGER,
   },
+  key: {
+    allowNull: false,
+    unique: true,
+    type: DataTypes.STRING,
+  },
   name: {
     allowNull: false,
+    unique: true,
     type: DataTypes.STRING,
   },
   description: {
