@@ -1168,6 +1168,13 @@ button; the server is the one that refuses (`test/test-device-delete-guard.js`).
 
 Sistema dinámico para registrar tipos de elementos de inspección (torres eléctricas, aerogeneradores, estructuras custom, etc.). Cada tipo puede tener un ícono 2D para el mapa y un modelo 3D para la vista de escena.
 
+**Nombre de un tipo**: se guarda normalizado (`normalizeTypeName`, `schemas/zod/markers.js`): sin espacios al inicio ni al
+final y cada tramo de espacios intermedios como UN guion (`Wind Turbine` → `Wind-Turbine`); vacío = 400. Lo aplican el
+schema y `elementTypesModel` (los scripts llaman al modelo directo), y `common/migrations/elementTypeNames.js` corrige
+las filas viejas al arrancar. El nombre se compara por igualdad fuera de la GCS (el sandbox del planner, las claves de
+`PLAN`), por eso un espacio de más creaba otro tipo. El cliente busca la torre por `POWER_TOWER_TYPE_NAME`
+(`useMarkerTypes.js`); `inspectionTargets` compara el tipo sin espacios ni guiones.
+
 ### Tipos estáticos (git-tracked)
 
 Definidos en `server/config/planning/elementTypes.yaml`. Se distribuyen con el código y son comunes a todas las instalaciones:

@@ -3,6 +3,7 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { parse } from 'yaml';
 import sequelize from '../../common/sequelize.js';
+import { normalizeTypeName } from '../../schemas/zod/markers.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS_DIR = path.resolve(__dirname, '../../data/element-types');
@@ -140,7 +141,8 @@ export const elementTypesModel = {
     const { name, description, icon, model3d, definitionYaml, color, isCustom, attributes } = elementType;
 
     return await sequelize.models.ElementType.create({
-      name,
+      // Normalized here too, not only in ElementTypeSchema: scripts call the model directly.
+      name: normalizeTypeName(name),
       description: description || '',
       icon: icon ?? null,
       model3d: model3d ?? null,
@@ -157,8 +159,9 @@ export const elementTypesModel = {
     if (!myType) {
       return null;
     }
-    const nameChanged = name && name !== myType.name;
-    if (name) myType.name = name;
+    const newName = name ? normalizeTypeName(name) : '';
+    const nameChanged = newName && newName !== myType.name;
+    if (newName) myType.name = newName;
     if (description !== undefined) myType.description = description;
     if (icon !== undefined) myType.icon = icon;
     if (model3d !== undefined) myType.model3d = model3d;

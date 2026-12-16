@@ -7,6 +7,7 @@ import { migrateMissionTaskGraph } from './migrations/missionTaskGraph.js';
 import { migrateDeviceAttributes } from './migrations/deviceAttributes.js';
 import { migrateDeviceCameraHost } from './migrations/deviceCameraHost.js';
 import { migrateDeviceSlowRelay } from './migrations/deviceSlowRelay.js';
+import { migrateElementTypeNames } from './migrations/elementTypeNames.js';
 
 
 logger.info('useExternalDb is ' + useExternalDb);
@@ -78,6 +79,12 @@ try {
   await migrateDeviceSlowRelay(sequelize, logger);
 } catch (error) {
   logger.error('Migration failed: device slow relay', error.message);
+}
+
+try {
+  await migrateElementTypeNames(sequelize, logger);
+} catch (error) {
+  logger.error('Migration failed: element type names', error.message);
 }
 
 try {

@@ -46,6 +46,17 @@ function normalizeLabel(value) {
 }
 
 /**
+ * Same, for an ElementType name, which is stored with hyphens for its inner spaces
+ * (normalizeTypeName): hyphens are dropped too, so a caller's "Wind Turbine" or
+ * "windTurbine" still matches the stored "Wind-Turbine".
+ * @param {*} value
+ * @returns {string}
+ */
+function normalizeTypeLabel(value) {
+  return normalizeLabel(value).replace(/-/g, '');
+}
+
+/**
  * Shape a catalog ElementItem (plus its resolved group/type) into an
  * InspectionTarget. Every field comes from the catalog, never from a caller.
  * @param {Object} item - ElementItem row
@@ -124,7 +135,7 @@ export async function resolveInspectionTargets(entries, globalOrigin) {
     if (wantsCrossCheck) {
       const nameOk = request.name === undefined || normalizeLabel(request.name) === normalizeLabel(item.name);
       const groupOk = request.group === undefined || normalizeLabel(request.group) === normalizeLabel(groupName);
-      const typeOk = request.type === undefined || normalizeLabel(request.type) === normalizeLabel(typeName);
+      const typeOk = request.type === undefined || normalizeTypeLabel(request.type) === normalizeTypeLabel(typeName);
       if (!nameOk || !groupOk || !typeOk) {
         mismatched.push(
           `Target id=${request.id} is invalid: no target exists with that exact combination of devicename, group name and type. Re-check the target list before retrying.`

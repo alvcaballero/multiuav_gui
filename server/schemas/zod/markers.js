@@ -97,13 +97,25 @@ export const TypeAttributesSchema = z
 // extra logic needed.
 export const ItemAttributesSchema = z.object({}).catchall(z.union([z.string(), z.number(), z.boolean()]));
 
+// Canonical form of an ElementType name: no leading/trailing whitespace and every
+// run of inner whitespace turned into ONE hyphen ('  Wind   Turbine ' -> 'Wind-Turbine').
+// Case is kept. The name is matched by equality outside the GCS (the planner sandbox's
+// element_types/targets, PLAN keys), so a stray space made a second, different type
+// ('offshore-wind-turbine '). Applied on every save (this schema and elementTypesModel)
+// and once to the stored rows (common/migrations/elementTypeNames.js).
+export function normalizeTypeName(name) {
+  return String(name ?? '')
+    .trim()
+    .replace(/\s+/g, '-');
+}
+
 export const ElementTypeSchema = z.object({
   // Autoincrement PK — the server assigns it on create; a client-sent id is
   // ignored there (see elementTypesModel.create). Accepted here only so a
   // GET-then-PUT roundtrip (the type editor re-saving its own fetched item)
   // doesn't fail validation.
   id: z.coerce.number().int().positive().optional(),
-  name: z.string(),
+  name: z.string().transform(normalizeTypeName).pipe(z.string().min(1, 'name must not be empty')),
   description: z.string().optional(),
   icon: z.string().nullable().optional(),
   model3d: z.string().nullable().optional(),
