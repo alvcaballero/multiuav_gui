@@ -79,3 +79,21 @@ describe('missionSMModel.deviceStoppedMission', () => {
     assert.equal(edits[0].status, T.ERROR);
   });
 });
+
+// The GCS (not the vehicle) gives up on the task: a lost link or a low battery (taskScheduler._onDeviceEvent).
+describe('missionSMModel.holdDeviceTask', () => {
+  test('closes the task in the air as ERROR with the reason, frees the device and returns the task', async () => {
+    const taskId = running(511);
+    assert.equal(missionSMModel.holdDeviceTask({ deviceId: 511, message: 'link lost' }), taskId);
+    assert.ok(await until(() => edits.length === 1));
+    assert.equal(edits[0].id, taskId);
+    assert.equal(edits[0].status, T.ERROR);
+    assert.equal(edits[0].errorMessage, 'link lost');
+    assert.ok(await until(() => !missionSMModel.deviceHasActorInFlight(511)));
+  });
+
+  test('a device with no task in the air is left alone', () => {
+    assert.equal(missionSMModel.holdDeviceTask({ deviceId: 519, message: 'x' }), null);
+    assert.equal(edits.length, 0);
+  });
+});

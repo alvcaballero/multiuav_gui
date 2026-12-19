@@ -19,6 +19,14 @@ const DEPENDENCY_DONE = [TASK_STATUS.COMPLETED, TASK_STATUS.END];
 // child as pending and dispatch it twice.
 const _queues = new Map();
 
+// Events about a DEVICE (not a task) that make the GCS stop counting on the task it flies.
+const CONTAIN_EVENTS = ['connection_lost', 'battery_low'];
+
+// Tasks the scheduler itself closed because of such an event. Their dependents are BLOCKED (left in `init`
+// with the reason) instead of skipped: a person may still decide what to do with the mission. In memory on
+// purpose: a restart fails every alive mission anyway (failInterruptedMissions).
+const _contained = new Set();
+
 const toGraph = (tasks) => tasks.map((t) => ({ task_id: t.taskKey, depends_on: t.dependsOn ?? [], device: t.deviceId }));
 
 export class taskScheduler {
@@ -26,6 +34,24 @@ export class taskScheduler {
   static init() {
     eventBus.onSafe(EVENTS.TASK_UPDATED, (task) => this._onTaskUpdated(task));
     eventBus.onSafe(EVENTS.TASK_DEVICE_RELEASED, ({ deviceId }) => this._onDeviceReleased(deviceId));
+    eventBus.onSafe(EVENTS.EVENT_CREATED, (event) => this._onDeviceEvent(event));
+  }
+
+  /**
+   * Contain and tell, never re-plan: a device that lost its link or its battery gets the task it flies closed
+   * as ERROR with the reason, and the tasks that depend on it wait (blocked). Other devices' tasks are not touched.
+   * Deciding what happens next is a person's (or the LLM's) call.
+   */
+  static _onDeviceEvent(event) {
+    if (!CONTAIN_EVENTS.includes(event?.type) || event.deviceId == null) return;
+    const reason = event.attributes?.message ?? event.type;
+    const message = `Tarea detenida por ${event.type}: ${reason}`;
+    const taskId = missionSMModel.holdDeviceTask({ deviceId: event.deviceId, message });
+    // Marked right after `holdDeviceTask` and before any await: the task's ERROR (TASK_UPDATED) comes later.
+    if (taskId != null) {
+      _contained.add(taskId);
+      logger.warn(`Scheduler: ${message} (task id=${taskId}, device ${event.deviceId})`);
+    }
   }
 
   /**
@@ -39,7 +65,10 @@ export class taskScheduler {
   static async _onTaskUpdated(task) {
     if (!TASK_TERMINAL_STATUS.includes(task.status) || task.taskKey == null) return;
     if (TASK_FAILED_STATUS.includes(task.status)) {
-      await this._serialize(task.missionId, () => this._skipDependents(task.missionId, task.taskKey));
+      const contained = _contained.delete(task.id);
+      await this._serialize(task.missionId, () =>
+        contained ? this._blockDependents(task) : this._skipDependents(task.missionId, task.taskKey)
+      );
     }
     await this.dispatchReady(task.missionId);
     // A task run without a state machine (manual-flow roots) frees its device here:
@@ -99,6 +128,21 @@ export class taskScheduler {
         id: task.id,
         status: TASK_STATUS.SKIPPED,
         errorMessage: `No se ejecutó: la tarea ${taskKey} de la que depende no se completó`,
+      });
+    }
+  }
+
+  // Same set `_skipDependents` would skip, but they stay in `init`: a task whose dependency is not done is never
+  // dispatched, so nothing more is needed to hold them. The reason is written on each one. Cancelling the mission
+  // (or a restart) still closes them as skipped.
+  static async _blockDependents({ missionId, taskKey, errorMessage }) {
+    const tasks = await missionModel.getTasks({ missionId });
+    const downstream = new Set(descendants(toGraph(tasks), taskKey));
+    for (const task of tasks) {
+      if (!downstream.has(task.taskKey) || task.status !== TASK_STATUS.INIT) continue;
+      await missionModel.editTask({
+        id: task.id,
+        errorMessage: `Bloqueada: la tarea ${taskKey} de la que depende se detuvo (${errorMessage ?? 'sin motivo'})`,
       });
     }
   }

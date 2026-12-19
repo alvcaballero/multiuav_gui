@@ -87,6 +87,19 @@ export class missionSMModel {
     return true;
   }
 
+  /**
+   * The GCS gives up on the task its device is flying (the link dropped, the battery is low): the task
+   * closes as ERROR with `message` and the device is released, same road as a stop the vehicle reports.
+   * The vehicle is NOT told anything: whatever it does on its own (failsafe, finishing the route) is its business.
+   * @returns {number|null} the task that was closed, null when the device flies none
+   */
+  static holdDeviceTask({ deviceId, message }) {
+    const taskId = this._taskIdForDevice(deviceId, 'RunningMission');
+    if (taskId == null) return null;
+    listSM[taskId].send({ type: 'deviceStopped', value: { cancelled: false, message } });
+    return taskId;
+  }
+
   static deviceSyncedFiles(deviceId) {
     const taskId = this._taskIdForDevice(deviceId, 'UAVDownloadFiles');
     if (taskId == null) {

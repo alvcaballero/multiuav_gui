@@ -12,6 +12,14 @@ const actors = new Map(); // taskId -> deviceId
 missionSMModel.createActorMission = (deviceId, _missionId, taskId) => actors.set(taskId, deviceId);
 missionSMModel.hasActor = (taskId) => actors.has(taskId);
 missionSMModel.deviceHasActorInFlight = (deviceId) => [...actors.values()].includes(deviceId);
+// What the real machine does for a task in the air: closes it as ERROR with the reason, then frees the device.
+missionSMModel.holdDeviceTask = ({ deviceId, message }) => {
+  const entry = [...actors].find(([, id]) => id === deviceId);
+  if (!entry) return null;
+  const [taskId] = entry;
+  missionModel.editTask({ id: taskId, status: T.ERROR, errorMessage: message }).then(() => release(taskId));
+  return taskId;
+};
 const release = (taskId) => {
   const deviceId = actors.get(taskId);
   actors.delete(taskId);
@@ -114,6 +122,66 @@ describe('taskScheduler', () => {
     await missionModel.editTask({ id: t.T4.id, status: T.COMPLETED });
     release(t.T4.id);
     assert.ok(await until(async () => (await missionModel.getMissionValue(mission.id)).status === M.COMPLETED_WITH_ERRORS));
+  });
+
+  test('a device that loses its link: its task is ERROR, the tasks that depend on it are blocked (not skipped)', async () => {
+    const [usv, uav, uav2] = d;
+    const { mission, t } = await graph(M.RUNNING, [
+      ['T1', usv],
+      ['T2', uav, ['T1']],
+      ['T3', usv, ['T2']],
+      ['T4', uav2],
+    ]);
+    assert.deepEqual((await taskScheduler.dispatchReady(mission.id)).sort(), ['T1', 'T4']);
+
+    eventBus.emitSafe(EVENTS.EVENT_CREATED, {
+      type: 'connection_lost',
+      deviceId: usv,
+      attributes: { message: 'usv_1: connection lost' },
+    });
+
+    assert.ok(await until(async () => (await status(t.T1)) === T.ERROR));
+    assert.match((await missionModel.getTask(t.T1.id)).errorMessage, /connection_lost/);
+    assert.ok(await until(async () => /Bloqueada/.test((await missionModel.getTask(t.T2.id)).errorMessage ?? '')));
+    assert.match((await missionModel.getTask(t.T2.id)).errorMessage, /T1/);
+    assert.equal(await status(t.T2), T.INIT, 'blocked, not skipped: a person may still resume it');
+    assert.equal(await status(t.T3), T.INIT, 'transitively');
+    assert.ok(!actors.has(t.T2.id), 'a blocked task is not dispatched');
+    assert.ok(actors.has(t.T4.id), 'the task of another device is untouched');
+    assert.equal(await status(t.T4), T.INIT, 'and not closed');
+    assert.equal((await missionModel.getMissionValue(mission.id)).status, M.RUNNING, 'the mission stays open');
+
+    // Cancelling it closes what was blocked (the restart/cancel path), so no later test sees these tasks.
+    await missionModel.editTask({ id: t.T4.id, status: T.COMPLETED });
+    release(t.T4.id);
+    for (const key of ['T2', 'T3']) await missionModel.editTask({ id: t[key].id, status: T.SKIPPED });
+  });
+
+  test('battery_low closes the task in the air the same way', async () => {
+    const [, uav] = d;
+    const { mission, t } = await graph(M.RUNNING, [['T1', uav], ['T2', uav, ['T1']]]);
+    await taskScheduler.dispatchReady(mission.id);
+
+    eventBus.emitSafe(EVENTS.EVENT_CREATED, { type: 'battery_low', deviceId: uav, attributes: { message: 'Battery low: 12%' } });
+
+    assert.ok(await until(async () => (await status(t.T1)) === T.ERROR));
+    assert.match((await missionModel.getTask(t.T1.id)).errorMessage, /battery_low.*12%/);
+    assert.equal(await status(t.T2), T.INIT);
+    await missionModel.editTask({ id: t.T2.id, status: T.SKIPPED });
+  });
+
+  test('other events, and a device that flies no task, change nothing', async () => {
+    const [, uav] = d;
+    const { mission, t } = await graph(M.RUNNING, [['T1', uav]]);
+    await taskScheduler.dispatchReady(mission.id);
+
+    eventBus.emitSafe(EVENTS.EVENT_CREATED, { type: 'warning', deviceId: uav, attributes: { message: 'x' } });
+    eventBus.emitSafe(EVENTS.EVENT_CREATED, { type: 'connection_lost', deviceId: d[2], attributes: { message: 'idle' } });
+    eventBus.emitSafe(EVENTS.EVENT_CREATED, { type: 'connection_lost', deviceId: null, attributes: {} });
+    await new Promise((r) => setTimeout(r, 50));
+    assert.ok(actors.has(t.T1.id));
+    assert.equal(await status(t.T1), T.INIT);
+    await finish(t.T1);
   });
 
   test('a join waits for every parent', async () => {
