@@ -108,10 +108,33 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
   - Entre dos tramos EN MOVIMIENTO el tiempo solo se compara en el punto de máximo acercamiento (±`TIME_WINDOW`); un
     dron detenido sí se compara por todo su intervalo `[arrive, depart]`. Dos UAVs
     que vuelan en paralelo a menos de `SPATIAL_THRESHOLD` durante un tramo largo se miran en un solo instante
-  - Quién lo llama: `POST /missions/validate` (y `/resolve`): la tool MCP `validate_mission` del planner LLM viejo y
-    el gate `validate_and_persist` del planner_sandbox de `gcs_eevee_assistant` (con 2+ drones). Ni
-    `POST /missions/plans`, ni `/missions/load`, ni `initMission` lo corren: una misión manual o la que pide un
-    ExtApp no se chequean entre UAVs
+  - Terreno (`server/models/mission/missionSafety.js`): solo lo corre el validador de misiones (`/load`, `initMission`,
+    `/check`, preview). `POST /missions/validate` (XYZ, el gate del planner_sandbox) todavía NO lo chequea
+  - El terreno usa opentopodata `eudem25m` (solo Europa, 25 m: una torre o un árbol no aparecen). Falta un proveedor
+    local (teselas o GeoTIFF) para offline y más resolución: es una entrada más en `models/terrain/terrainProvider.js`
+    (`PROVIDERS`). Misma decisión que el DEM del mapa 3D, ver "Elevación del terreno en el mapa y en el 3D"
+  - Sin chequear: el ascenso desde el punto de despegue (se mira el primer waypoint, no el suelo bajo los primeros
+    metros) y la rampa de los modos que no vuelan en línea recta
+  - **Pruebas a hacer** (los tests unitarios usan proveedores falsos: nada de esto se probó con datos reales)
+    - Falsos positivos de la separación: ahora es un ERROR que bloquea. Pasar por `POST /missions/check` planes reales de
+      Smart-Flies con 2+ drones (p. ej. dos drones sobre la misma torre) y contar cuántos dan ERROR `separation`. Si
+      bloquea misiones que eran seguras, bajarlo a warning o ajustar `SPATIAL_THRESHOLD` / `TIME_WINDOW`
+    - Dwell y velocidad contra el vuelo real: volar en SITL (`pnpm test:e2e:vtol`, ULog) una misión `mode_trace` 1/2 y
+      comparar el tiempo estimado en cada waypoint con el real; ajustar `INSPECTION_DWELL` (3 s) y la velocidad constante
+    - opentopodata con internet, en Europa: una misión sobre terreno conocido (una ladera) y comprobar que el clearance
+      calculado coincide con la realidad; probar `min_terrain_clearance` distinto de 5 por misión
+    - opentopodata sin internet, fuera de Europa y con `NO_ELEVATION=true` / `TERRAIN_PROVIDER=none`: que la misión cargue
+      y el editor muestre "terrain was NOT checked" (no 0 ni silencio)
+    - Tiempo de carga con una misión grande (~300 puntos = 4 pedidos a 1/s): ver si `/missions/load` y el botón Validate
+      del editor se sienten lentos, y si la API pública corta por límite diario (devuelve error → warning)
+    - Una torre o un árbol cerca del camino: el DEM de 25 m no los ve. Probar una inspección pegada a una torre en
+      ladera con clearance 5 m y ver si hay falso negativo; decidir si hace falta un margen mayor o un DEM mejor
+    - Despegue en una ladera o en una meseta con el dron real/SITL: que la elevación del primer waypoint sea de verdad la
+      del punto de despegue (home) y no un waypoint desplazado
+    - Dron con 2 tareas en cadena: que el home sea el de la primera tarea (grafo) y no el de la segunda
+    - El perfil de elevación del mapa (`POST /map/elevation`) tras pasar al proveedor: que siga dibujando, con más de 99
+      puntos (paso a 1 pedido/s) y con `status: warning` cuando no hay datos
+    - `POST /missions/validate` con una misión XYZ del gate del planner_sandbox: hoy no mira terreno; decidir si se agrega
 
 - [ ] **Gate de energía antes de ejecutar** (Server)
   - Hoy `batteryLevel` solo viaja al planner externo como `settings.battery_level` (`server/models/mission/mission.js:346-349`);

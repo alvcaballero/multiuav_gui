@@ -11,6 +11,7 @@
 // is refused, with where (task, waypoint, field) and why. A device that does not exist is a WARNING:
 // the load goes on and that task fails, so its dependents are skipped (the flows' existing rule).
 import { normalizeMission, TaskGraphError, ALTITUDE_REF } from './taskGraph.js';
+import { separationProblems, terrainProblems, terrainClearanceOf, isAerialVehicleType } from './missionSafety.js';
 import { VEHICLE_TYPE, FLIGHT_PHASE } from '../../config/status.js';
 import { BATTERY_MIN_TAKEOFF_PERCENT } from '../../config/config.js';
 import { categoryModel } from '../category.js';
@@ -266,13 +267,18 @@ export function batteryProblems(task, device, position) {
 }
 
 /**
- * Every problem of a mission, any shape normalizeMission takes.
+ * Every problem of a mission, any shape normalizeMission takes: what each task asks of its device, and
+ * what the whole mission does in the air (missionSafety.js: separation between UAVs, always; clearance over
+ * the terrain, only when a terrain provider is given, because it may call out to the network).
  * @param {object} missionData
  * @param {(name: string) => Promise<object|null>} findDevice
  * @param {(device: object) => object|undefined} [positionOf] the device's cached position, for the battery check
+ * @param {object} [options]
+ * @param {import('../terrain/terrainProvider.js').TerrainProvider} [options.terrain] checks the terrain clearance
+ *   (`min_terrain_clearance` of the mission, default 5 m) when given
  * @returns {Promise<{ ok: boolean, problems: object[] }>} ok = no ERROR (warnings do not block)
  */
-export async function missionProblems(missionData, findDevice, positionOf = () => undefined) {
+export async function missionProblems(missionData, findDevice, positionOf = () => undefined, { terrain } = {}) {
   let tasks;
   try {
     ({ tasks } = normalizeMission(missionData));
@@ -282,6 +288,7 @@ export async function missionProblems(missionData, findDevice, positionOf = () =
     return { ok: false, problems };
   }
   const problems = [];
+  const devices = new Map();
   for (const task of tasks) {
     const device = await findDevice(task.device);
     if (!device) {
@@ -289,18 +296,28 @@ export async function missionProblems(missionData, findDevice, positionOf = () =
       problems.push(problem(PROBLEM_LEVEL.WARNING, task, { wp: null, field: 'device', message }));
       continue;
     }
+    devices.set(task.device, device);
     problems.push(...taskProblems(task, device));
     // Planning is not launching: the battery refuses only when the task is loaded on the device.
     for (const p of batteryProblems(task, device, positionOf(device))) {
       problems.push({ ...p, level: PROBLEM_LEVEL.WARNING });
     }
   }
+
+  // The mission as a whole. A task that already failed on its own is still part of it: the others fly around it.
+  problems.push(...separationProblems(tasks));
+  const { clearance, problems: clearanceProblems } = terrainClearanceOf(missionData);
+  problems.push(...clearanceProblems);
+  if (terrain && clearanceProblems.length === 0) {
+    const isAerial = (task) => isAerialVehicleType(deviceModelsModel.get(devices.get(task.device)?.deviceModel)?.vehicleType);
+    problems.push(...(await terrainProblems(tasks, { provider: terrain, minClearance: clearance, isAerial })));
+  }
   return { ok: !problems.some((p) => p.level === PROBLEM_LEVEL.ERROR), problems };
 }
 
 /** Throws MissionValidationError (400) when the mission has an ERROR; returns the warnings. */
-export async function assertMissionValid(missionData, findDevice, positionOf) {
-  const { ok, problems } = await missionProblems(missionData, findDevice, positionOf);
+export async function assertMissionValid(missionData, findDevice, positionOf, options) {
+  const { ok, problems } = await missionProblems(missionData, findDevice, positionOf, options);
   if (!ok) throw new MissionValidationError(problems);
   return problems;
 }

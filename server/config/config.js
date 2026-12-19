@@ -22,7 +22,9 @@ export const MavlinkEnable = process.env.MAVLINK_CONNECTION === 'true';
 export const MavlinkLinks = process.env.MAVLINK_LINKS || 'udp:0.0.0.0:14550';
 export const StreamServer = process.env.STREAM_SERVER === 'true'; //if use mediamtx server in local host
 export const LocalGlyphs = process.env.LOCAL_GLYPHS === 'true'; // if local server have a glyphs server
-export const NoElevation = process.env.NO_ELEVATION === 'true'; // if local server have a glyphs server
+export const NoElevation = process.env.NO_ELEVATION === 'true'; // no terrain elevation at all (offline): every elevation is unknown
+// Where the terrain elevation comes from (models/terrain/terrainProvider.js PROVIDERS): `opentopodata` | `none`
+export const TerrainProvider = process.env.TERRAIN_PROVIDER || 'opentopodata';
 export const useExternalDb = process.env.DB === 'true';
 export const dbType = process.env.DB_TYPE;
 export const dbUser = process.env.DB_USER;

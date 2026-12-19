@@ -23,6 +23,7 @@ import {
 } from '../../config/status.js';
 import { normalizeMission, missionForTask, TASK_GRAPH_VERSION } from './taskGraph.js';
 import { assertMissionValid, missionProblems, formatProblem } from './missionValidator.js';
+import { terrainProvider } from '../terrain/terrainProvider.js';
 import { taskScheduler } from './taskScheduler.js';
 import { CommandType } from '../../config/commandTypes.js';
 import { commandsModel } from '../commands/commands.js';
@@ -592,7 +593,9 @@ export class missionModel {
       );
     }
 
-    const { problems } = await missionProblems(plan, (deviceName) => devicesController.getByName(deviceName), positionOfDevice);
+    const { problems } = await missionProblems(plan, (deviceName) => devicesController.getByName(deviceName), positionOfDevice, {
+      terrain: terrainProvider(),
+    });
     return {
       planner: planner.id,
       plan: withFormatVersion(plan),
@@ -639,7 +642,9 @@ export class missionModel {
       const { tasks } = normalizeMission(mission);
       // A plan asking a device for what it cannot do fails the mission (catch below), same rule
       // as a manual load.
-      await assertMissionValid(mission, (name) => devicesController.getByName(name), positionOfDevice);
+      await assertMissionValid(mission, (name) => devicesController.getByName(name), positionOfDevice, {
+        terrain: terrainProvider(),
+      });
       const devices = await this._resolveDevices(tasks);
 
       // Every task pointed at an unknown device → nothing to fly. Fail it explicitly
@@ -962,7 +967,9 @@ export class missionModel {
     const graph = normalizeMission(missionData);
     // What a task asks of its device that it cannot do refuses the whole load, before anything
     // is persisted (400 with every problem, the same list POST /missions/check gives the editor).
-    await assertMissionValid(missionData, (name) => devicesController.getByName(name), positionOfDevice);
+    await assertMissionValid(missionData, (name) => devicesController.getByName(name), positionOfDevice, {
+      terrain: terrainProvider(),
+    });
 
     const storedMission = withFormatVersion(missionData);
     const plan = await this.createMissionPlan(storedMission, { source: 'manual' });
@@ -1135,7 +1142,9 @@ export class missionModel {
    * editor's Validate button shows. `{ ok, problems: [{ level, task, device, wp, field, message }] }`.
    */
   static async checkMission(missionData) {
-    return missionProblems(missionData, (name) => devicesController.getByName(name), positionOfDevice);
+    return missionProblems(missionData, (name) => devicesController.getByName(name), positionOfDevice, {
+      terrain: terrainProvider(),
+    });
   }
 
   static convertXYZToGeodetic(missionDataXYZ) {

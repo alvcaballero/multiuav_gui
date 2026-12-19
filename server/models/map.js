@@ -1,49 +1,15 @@
 import * as turf from '@turf/turf';
-import { NoElevation } from '../config/config.js';
+import { terrainProvider } from './terrain/terrainProvider.js';
 import { logger } from '../common/logger.js';
 
 // Constantes de configuración
-const ELEVATION_API_URL = 'https://api.opentopodata.org/v1/eudem25m';
-const MAX_LOCATIONS_PER_REQUEST = 99;
 const MIN_DISTANCE_FOR_INTERPOLATION_METERS = 200;
 
 export class mapModel {
   /**
-   * Divide una lista de ubicaciones en chunks para respetar el límite de la API
-   * @param {Array} locations - Lista de coordenadas [lat, lng]
-   * @returns {Array} Lista de chunks
-   */
-  static splitLocationsIntoChunks(locations) {
-    const chunks = [];
-    for (let i = 0; i < locations.length; i += MAX_LOCATIONS_PER_REQUEST) {
-      chunks.push(locations.slice(i, i + MAX_LOCATIONS_PER_REQUEST));
-    }
-    return chunks;
-  }
-
-  /**
-   * Crea una respuesta de elevación con valor cero para una lista de ubicaciones
-   * @param {Array} locations - Lista de coordenadas [lat, lng]
-   * @returns {Array} Lista de resultados con elevación 0
-   */
-  static createZeroElevationResults(locations) {
-    return locations.map((coord) => ({
-      location: { lat: coord[0], lng: coord[1] },
-      elevation: 0,
-    }));
-  }
-
-  /**
-   * Formatea una lista de ubicaciones para la URL de la API
-   * @param {Array} locations - Lista de coordenadas [lat, lng]
-   * @returns {string} Cadena formateada "lat,lng|lat,lng|..."
-   */
-  static formatLocationsForApi(locations) {
-    return locations.map((coord) => coord.join(',')).join('|');
-  }
-
-  /**
-   * Obtiene datos de elevación desde la API externa
+   * Obtiene la elevación del terreno del proveedor configurado (models/terrain/terrainProvider.js).
+   * Para el perfil del mapa un punto sin dato se dibuja a 0 m, pero el status avisa ('warning'): quien necesite
+   * saber si el dato existe (el validador de misiones) usa el proveedor directamente.
    * @param {Array} locationList - Lista de coordenadas [lat, lng]
    * @returns {Object} Respuesta con status y results
    */
@@ -52,44 +18,14 @@ export class mapModel {
       return { status: 'ok', results: [] };
     }
 
-    const chunks = this.splitLocationsIntoChunks(locationList);
-
-    // Si la API de elevación está deshabilitada, devolver elevaciones en cero
-    if (NoElevation) {
-      logger.info('Elevation API disabled - returning zero elevations');
-      const allResults = chunks.flatMap((chunk) => this.createZeroElevationResults(chunk));
-      return { status: 'warning', results: allResults };
-    }
-
-    logger.info(`Fetching elevation data for ${locationList.length} points in ${chunks.length} request(s)`);
-
-    const allResults = [];
-    let hasErrors = false;
-
-    for (const chunk of chunks) {
-      const queryString = this.formatLocationsForApi(chunk);
-
-      try {
-        const response = await fetch(`${ELEVATION_API_URL}?locations=${queryString}`);
-        const data = await response.json();
-
-        if (data.results) {
-          allResults.push(...data.results);
-        } else {
-          logger.warn('Elevation API returned no results for chunk');
-          allResults.push(...this.createZeroElevationResults(chunk));
-          hasErrors = true;
-        }
-      } catch (error) {
-        logger.error(`Elevation API fetch error: ${error.message}`);
-        allResults.push(...this.createZeroElevationResults(chunk));
-        hasErrors = true;
-      }
-    }
+    logger.info(`Fetching elevation data for ${locationList.length} points`);
+    const points = locationList.map(([lat, lng]) => ({ lat, lng }));
+    const { elevations, reason } = await terrainProvider().elevations(points);
+    if (reason) logger.warn(`Elevation data incomplete: ${reason}`);
 
     return {
-      status: hasErrors ? 'warning' : 'ok',
-      results: allResults,
+      status: elevations.some((e) => e === null) ? 'warning' : 'ok',
+      results: points.map((location, i) => ({ location, elevation: elevations[i] ?? 0 })),
     };
   }
 

@@ -380,8 +380,9 @@ systems: `GET /missions/routes` (MCP `resources.ts`) and `POST /missions/sendTas
 **Known gaps:** planners still emit `route[]` (no dependencies in the automatic flow);
 the UAV-to-UAV separation check (4D: space + time, `findInterRouteCollisions` in
 `models/collision/collisionDetector.js`, called "inter-route": two segments of different UAVs closer than
-`SPATIAL_THRESHOLD` 10 m whose estimated times differ by ≤ `TIME_WINDOW` 10 s) runs only behind
-`POST /missions/validate` and `/resolve`. `/validate` returns the conflicts structured in `interRouteCollisions`
+`SPATIAL_THRESHOLD` 10 m whose estimated times differ by ≤ `TIME_WINDOW` 10 s) runs behind
+`POST /missions/validate` and `/resolve` AND, as an ERROR that blocks, inside `missionValidator` (so on every load,
+`initMission`, `POST /missions/check` and preview: see "Mission safety" below). `/validate` returns the conflicts structured in `interRouteCollisions`
 (`[{ routeA, routeB: { id (task_id), name, uav, segmentIndex, hold? }, point, distance, timeA, timeB, timeDiff }]`,
 `[]` when none; with `collision_objects: []` only the UAV separation can fail; test
 `test/test-validate-collisions-api.js`). It reads `tasks[]` (through `normalizeMission`, via `missionLegs`) and the legacy `route[]`:
@@ -618,6 +619,30 @@ parameter values, each named in its file). Walking the route with its `vtol_tran
 transition to the wing (airspeed × duration), each turn on the wing (R·tan(θ/2) of both legs; past 150° it needs a
 loiter), braking back to the rotors (v²/2a) and the height on the wing (relative heights only). A check whose
 numbers the model lacks is skipped, never guessed.
+
+**Mission safety** (`models/mission/missionSafety.js`, called by `missionProblems`; test `test/test-mission-safety.js`).
+Two checks that need the WHOLE mission, so they run where it is validated (`/missions/load`, `initMission`,
+`POST /missions/check`, preview), not on the one-task `LoadMission` command. Positions are geodetic `[lat, lng, h]`.
+- **Separation between UAVs**: `findInterRouteCollisions` (see Known gaps) over the tasks, projected to a local plane.
+  A conflict is an **ERROR** (the mission is not loaded): one per pair of tasks, the tightest leg pair plus how many there
+  were. It follows `depends_on` and the dwell time, so tasks in sequence never conflict.
+- **Clearance over the terrain**: every waypoint plus a point every 25 m along each leg (at most ~300 per mission, one
+  request) of every AERIAL task (vehicle type multirotor / fixed wing / VTOL / flapping wing) against the ground. A
+  relative height (`altitude_ref`, the default) is over the takeoff point, so the ground there (the device's first
+  waypoint in graph order) is added to it; `amsl` is compared as is. Under the minimum is an **ERROR**, one per leg
+  (the worst 5 per task, then a count). The minimum is the mission's `min_terrain_clearance` (meters, default **5**; a
+  value that is not a number ≥ 0 is an ERROR). **Where the ground is unknown it is a WARNING "terrain was NOT checked: why"**
+  (no internet, outside the dataset, provider `none`), never a pass and never a 0. `missionProblems` takes the provider
+  as `options.terrain`; without it the terrain is not looked at (the unit tests of the validator pass none).
+- **Terrain providers** (`models/terrain/`, factory `createTerrainProvider(name)`, `PROVIDERS`): `opentopodata` (the
+  public API, `eudem25m`: Europe only, 25 m, so a tower or a tree is not in it; 100 points and 1 request/s per call, so a
+  batch is split and paced) and `none`. A new source (local tiles, a GeoTIFF) is one more entry there with
+  `elevations([{ lat, lng }]) → { elevations: (number|null)[], reason }`; nothing else changes. `terrainProvider()` is the
+  one the server uses: `TERRAIN_PROVIDER` (default `opentopodata`), or `none` when `NO_ELEVATION=true`. The map's
+  elevation profile (`mapModel.ApiElevation`) uses the same provider and still draws an unknown point at 0 m, but its
+  `status` says `warning`. `pnpm test` runs with `TERRAIN_PROVIDER=none` so no test goes to the network.
+- Not covered: obstacles with no catalog entry, the climb out of the takeoff point (the first waypoint is checked, the
+  ground under the first meters is not), and `POST /missions/validate` (XYZ, the LLM gate) does not check terrain yet.
 
 The category editor (Settings › Category) edits these four blocks (`subscribers`, `services`,
 `actions`, `publishers`). The keys and types it offers come from `GET /api/category/messages`
@@ -1242,7 +1267,7 @@ Sistema dinámico para registrar tipos de elementos de inspección (torres eléc
 - `ROS_URL`: ROS bridge WS URL (default `ws://127.0.0.1:9090`)
 - `ROS_LAZY_SUBSCRIBE`: subscribe a ROS device only once its topics exist in the ROS graph (default **true**, opt-out `'false'`) / `ROS_DISCOVERY_INTERVAL_MS`: how often pending devices are looked at (default 10000)
 - `DB` / `DB_TYPE` / `DB_HOST` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` / `DB_PORT`: enable + connect to an external DB (unset `DB` → local SQLite)
-- `DB_STORAGE`: local SQLite file (default `server/data/sequelize.sqlite`). `pnpm test` runs with `DB=false DB_STORAGE=:memory:` so tests never open — or run startup migrations on — the real database. Tests that need catalog data read the git-tracked files under `data/`, not DB rows.
+- `DB_STORAGE`: local SQLite file (default `server/data/sequelize.sqlite`). `pnpm test` runs with `DB=false DB_STORAGE=:memory: TERRAIN_PROVIDER=none` so tests never open — or run startup migrations on — the real database. Tests that need catalog data read the git-tracked files under `data/`, not DB rows.
 - `LOG_FILES`: `'false'` keeps the logger on the console only (no `logs/*.log`). Opt-out, read straight from `process.env` by `common/logger.js` (like `LOG_LEVEL`); `pnpm test` sets it so tests never write into the server's real logs. `LOG_DIR`: where the files go (default `server/logs`); `test/test-logger.js` points it at a temp dir. Files rotate under fixed names (`tailable`: `<name>.log` is always the live one, then `<name>1..N-1`)
 - `STREAM_SERVER`: Enable/disable video streaming (MediaMTX)
 - `LLM`: Enable/disable chat features
@@ -1312,7 +1337,7 @@ How to run the server with its dependencies (Docker, ROS bridge, planner, MCP): 
 8. **Git Submodules**: Remember to initialize/update submodules after cloning (`git submodule update --init --recursive`)
 9. **MCP Server**: When developing MCP tools, the server auto-restarts may cause temporary disconnections (auto-reconnection handles this)
 10. **Controller statics share one namespace**: controllers mix HTTP handlers (`(req, res)`) and facade methods for other models as `static` fields of the same class. A second `static` with the same name silently replaces the first — a facade `getMission(missionId)` once overrode the `GET /api/missions` handler and broke the mission list with no error. Give facades distinct names (`getMissionById`), and grep for the name before adding one.
-11. **Tests and the real database**: always run tests through `pnpm test` (it sets `DB=false DB_STORAGE=:memory: LOG_FILES=false`). A plain `node --test` of any file that imports `common/sequelize.js` opens — and runs startup migrations on — `data/sequelize.sqlite`, and anything that logs writes into `logs/`. `--test-force-exit` is there because importing `models/devices.js` starts the `DeviceHealthMonitor` timers at import time, which would keep a test process alive.
+11. **Tests and the real database**: always run tests through `pnpm test` (it sets `DB=false DB_STORAGE=:memory: LOG_FILES=false TERRAIN_PROVIDER=none`). A plain `node --test` of any file that imports `common/sequelize.js` opens — and runs startup migrations on — `data/sequelize.sqlite`, and anything that logs writes into `logs/`. `--test-force-exit` is there because importing `models/devices.js` starts the `DeviceHealthMonitor` timers at import time, which would keep a test process alive.
 12. **`positionsModel.getByDeviceId` is synchronous on purpose**: it only reads the in-memory cache, and `missionSignals` / `events.js` call it without `await`. While it was `async` they read a Promise, so the mission anomalies, `wp_reached` and the event position silently never worked. Keep it synchronous (`test/test-mission-signals.js`).
 13. **Node 20 APIs only**: the server runs on Node 20 (`.nvmrc` v20.19, `pnpm test` uses it), so no
     `Map.groupBy` / `Object.groupBy`, `Set.prototype.union`/`intersection`, `Promise.withResolvers` or
