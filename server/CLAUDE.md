@@ -338,6 +338,13 @@ its dependents are skipped instead of waiting forever.
   running its end-of-mission action (RTL/land) until its machine ends — this is what stops
   two consecutive tasks of one device from overlapping.
 - A failed/cancelled/skipped task skips its whole downstream (transitively, `init` only).
+- **A device event contains, it does not re-plan.** On `EVENT_CREATED` of type `connection_lost` or `battery_low`
+  (`_onDeviceEvent`), the task the device flies (`missionSMModel.holdDeviceTask`: the actor in `RunningMission`) closes
+  as ERROR with the reason and the device is released. Its dependents are NOT skipped but BLOCKED: they stay in `init`
+  with the reason in `errorMessage` (`Bloqueada: …`), and since a dependency is not done they are never dispatched. The
+  mission stays `running` until someone cancels it (which skips them). Tasks of other devices are not touched. The set of
+  contained tasks is in memory (a restart fails every alive mission anyway). The vehicle is told nothing: what it does on
+  its own (failsafe, finishing the route) is its business.
 - Every read-decide-dispatch runs in a **per-mission serialized queue**: that, not a DB
   claim, is what prevents a child from being dispatched twice when two parents complete
   together. Single-process assumption.
@@ -1257,6 +1264,8 @@ Sistema dinámico para registrar tipos de elementos de inspección (torres eléc
 - `PROCESS_THERMAL_IMG`: enable thermal image post-processing pipeline
 - `WS_PING_INTERVAL_MS` / `WS_POSITIONS_INTERVAL_MS` / `WS_STATE_INTERVAL_MS`: client WS timers (heartbeat, position-batch flush, server-state broadcast)
 - `DEVICE_CHECK_INTERVAL_MS` / `DEVICE_UPDATE_INTERVAL_MS` / `DEVICE_TIMEOUT_MS`: device health-check cadence and OFFLINE threshold
+- `BATTERY_LOW_PERCENT` (default 20) / `BATTERY_LOW_RESET_MARGIN` (5): a `battery_low` Event fires once when a device's battery drops below the limit (reducer in `positionReducers.js`) and re-arms after climbing back to limit + margin. `connection_lost` fires once when a device goes ONLINE → OFFLINE (`DeviceHealthMonitor`: position timeout or the transport's last will). Both are Event types of their own, not a severity: the client maps them (`eventSeverity`, `eventStyle.js`)
+- `BATTERY_MIN_TAKEOFF_PERCENT` (default 30): the lowest battery a task may take off with; a device model's `min_takeoff_battery` (%) wins. `missionValidator.batteryProblems` is a LAUNCH rule: an ERROR when the task is loaded on the vehicle (`commandsModel.sendToDevice`, so every dispatched task is checked again with the battery of that moment), only a WARNING while planning (`missionProblems`: Validate, preview, `initMission`). A vehicle already in the air is not checked, and **no reading (absent, or 0) is not checked either: it fails open** so devices without battery telemetry still fly. The operator can take off anyway only through `POST /missions/load?allowLowBattery=true` (the QUERY, never the body: the body is the mission, which a planner or the LLM writes), which `loadMissionManual` passes as the SECOND argument of `sendCommand` (`POST /commands/send` hands `req.body` over as the first one, so no body can carry it). It covers the roots loaded by that request; the automatic flow has no override
 - `WP_ACCEPTANCE_RADIUS_M`: how close (m) to a waypoint counts as reached in `missionWpTracking` (default 2). A device model's `wp_acceptance_radius` wins: a fixed wing cannot pass within 2 m of a waypoint
 - `TELEMETRY_CHECK_INTERVAL_MS` / `TELEMETRY_SLOT_TIMEOUT_MS`: per-slot telemetry watchdog tick (default 2s) and silence threshold (default 5s; per slot: `timeout_s`)
 - `RADIO_AP_HOST`: IP of the GCS's Ubiquiti access point, polled over SNMP for each drone's SNR. **Empty (default) = off**. `RADIO_AP_COMMUNITY` (default `public`), `RADIO_SNMP_VERSION` (`1` default, `2c`: the 2018 AirOS 8 answers v1 only), `RADIO_POLL_INTERVAL_MS` (3000), `RADIO_SNMP_TIMEOUT_MS` (2000). See Radio link quality

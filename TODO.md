@@ -27,15 +27,10 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 ## ALTO — Cabos sueltos de la planificación por vehículo
 
 - [ ] **Commitear los punteros de los submódulos en `llm_planner_gcs`**
-  - `Smart-Flies-MUAVPlanner` (`a30793a`), `mcp_server` (`cb4cb02`) y `multiuav_gcs` están modificados en el repo
-    raíz sin commitear. El checkout bueno de Smart-Flies es `llm_planner_gcs/Smart-Flies-MUAVPlanner`
+  - `Smart-Flies-MUAVPlanner` (`a30793a`), `mcp_server` (`d5c9f7d`, ya en su `main`, sin push: 14 commits
+    adelante de `origin/main`) y `multiuav_gcs` están modificados en el repo raíz sin commitear. El checkout bueno de Smart-Flies es `llm_planner_gcs/Smart-Flies-MUAVPlanner`
   - Smart-Flies: el `missionProfile` por dron (`modules/uav.py`, `modules/yaml.py`, `tests/test_mission_profile.py`)
     está sin commitear en su repo; el GCS ya lo manda (`models/planners/plannerSupport.js`)
-
-- [ ] **Mergear `feat/vehicle-aware-planning` del `mcp_server`** (`87875e2`, `cb4cb02`)
-  - En ese repo el usuario commitea directo en `main`; la rama la abrió una sesión
-  - Lo mismo en `gcs_eevee_assistant`: el lado eve de F6 (`421865e`) está en su rama `feat/vehicle-aware-planning`.
-    Ahí hay cambios ajenos sin commitear (`package.json`, `test/fixtures/`): no mezclarlos
 
 - [ ] **Probar un request real GCS → Smart-Flies con `vehicle`**
   - Los tests de Smart-Flies pasan (`uv run pytest tests/`, 35) pero nunca se corrió el camino completo: el request
@@ -127,28 +122,45 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     (1) umbral mínimo de batería para despegar, configurable por device model; (2) modelo de energía por ruta con los
     datos físicos del device model + reserva de retorno a base. Los dos se pueden omitir tras una confirmación
     explícita del usuario (flag en el request de lanzar, no un setting global; el LLM nunca lo manda solo)
-  - Orden: (1) primero, no depende de nada; (2) después de "Verificar los datos físicos de los device models"
-    (un dato falso estima mal sin avisar)
+  - **(1) hecho** (`batteryProblems`, ver `server/CLAUDE.md` › `BATTERY_MIN_TAKEOFF_PERCENT`): ERROR al cargar la
+    tarea en el dron, WARNING al planificar; override solo por `POST /missions/load?allowLowBattery=true`. Falta:
+    - El diálogo "Take off anyway" del cliente (`useLoadMission`) NO se probó en el navegador. Solo cubre las raíces
+      (las dependientes se re-chequean al despacharse) y los dos "Load" de la pantalla principal; el planning
+      (`planAndFly`) y el flujo de `POST /missions/requests` no tienen diálogo ni override
+    - Sin lectura de batería NO se chequea (abre la puerta a propósito): no se distingue "sin dato" de un 0 % real, porque
+      la caché arranca en 0. Un `batteryLevel: null` hasta la primera muestra lo resolvería
+    - Ningún device model declara `min_takeoff_battery` todavía: todos usan 30 %. Ponerlo por modelo con la química/capacidad real
+    - Sin override en el flujo automático (planner / ExtApp / LLM): un dron bajo bloquea la tarea, sin salida
+    - El umbral de `battery_low` (20 %) sigue siendo global, aparte de este
+  - **(2)** después de "Verificar los datos físicos de los device models" (un dato falso estima mal sin avisar)
 
 - [ ] **Reservas espacio-tiempo entre UAVs (desconflicto 4D)** (Server)
   - Hoy `findInterRouteCollisions` solo detecta cruces con tiempos estimados a velocidad nominal y `detourGenerator`
     desvía en el espacio. No hay reservas de celdas/tramos por ventana de tiempo ni resolución por retardo o espera
   - Depende de "Colisiones respetando el grafo de tareas": los tiempos tienen que contar `depends_on`
 
-- [ ] **Emitir `battery_low` y `connection_lost`** (Server)
-  - Existen en `EVENT_TYPE` (`server/schemas/zod/events.js:8-9`) pero ningún componente los produce. Las señales ya
-    están: `batteryLevel` en `positionReducers.js`, ONLINE/OFFLINE en `devices.js`, `failsafe` en telemetría
-    (`msgDecode.js:159,403`), `telemetryWatchdog` stale/missing
-  - Umbral de batería por device model (hoy hay dos hardcodeados distintos en el cliente, ver "Semáforo de estado")
+- [ ] **`battery_low` y `connection_lost`: lo que quedó** (Server + Client)
+  - Ya se emiten (`positionReducers.js`, `DeviceHealthMonitor`), con test. Falta el umbral de batería POR DEVICE MODEL:
+    hoy es uno global (`BATTERY_LOW_PERCENT`, 20) y el reducer es puro, no conoce el modelo; hay que pasárselo
+  - Nada probado en el navegador: el snackbar de ambos y que `connection_lost` suene la alarma (se trata como `error`)
+  - `connection_lost` no distingue "se cayó" de "el server arrancó y lo encontró ONLINE en la DB con `lastUpdate` viejo":
+    tras un reinicio sale un evento por cada device que estaba ONLINE
+  - Sin evento de vuelta (`connection_restored`) ni por `failsafe` de telemetría (`msgDecode.js:159,424`)
+  - Hay dos umbrales de batería distintos hardcodeados en el cliente (ver "Semáforo de estado")
 
-- [ ] **El scheduler no reacciona a un UAV caído ni a batería baja** (Server)
-  - `taskScheduler.js` y `missionExecutionSM.js` no miran OFFLINE ni heartbeat: el OFFLINE solo rechaza al INICIAR
-    la misión (`mission.js:306`). Una tarea de un dron que se cae queda activa hasta que venza algo
-  - Con los eventos de arriba, definir qué hace el scheduler: pausar tareas dependientes, marcar ERROR, avisar al planner
-  - **Decisión: contener y avisar, sin replanificar solo.** Al llegar `connection_lost` o `battery_low`: (1) la tarea
-    activa del dron pasa a ERROR con el motivo; (2) las tareas que dependen de ella (`depends_on`) quedan bloqueadas,
-    no SKIPPED, para poder reanudarlas; (3) se notifica al chat/LLM con el evento. Decidir la replanificación queda
-    en un humano o en el LLM (ver "Replanificación determinista"). No tocar las tareas de otros drones
+- [ ] **El scheduler contiene un UAV caído o con batería baja: lo que quedó** (Server + Client)
+  - Hecho (`taskScheduler._onDeviceEvent`, ver `server/CLAUDE.md` › Scheduler): la tarea en vuelo pasa a ERROR con el
+    motivo y las dependientes quedan bloqueadas en `init`. Solo cubre la tarea en `RunningMission`: una en carga o en
+    comando falla sola por su timeout, y `stopMission` / `return2home` son inalcanzables (nada les manda eventos)
+  - **No hay cómo reanudar**: la tarea queda en ERROR (terminal) y la misión en `running` hasta que alguien la cancele.
+    Falta la acción de reanudar/reasignar (relanzar la tarea en el mismo dron al volver, o en otro). Sin eso "bloqueadas"
+    es solo "no se saltan"
+  - Falta el punto (3): avisar al chat/LLM. Hoy el evento llega al snackbar y a `GET /events`, pero no se empuja a la
+    conversación ni a un tool del MCP
+  - `battery_low` cierra la tarea en el GCS pero el dron SIGUE volando la misión: el GCS la deja de contar y libera el
+    dron, que otra tarea podría tomar. Conviene que el gate de batería (más abajo) impida lanzar sobre un dron con poca
+  - El cliente no muestra "bloqueada" distinto de "esperando": ambas son `init`; solo el `errorMessage` lo diferencia
+  - Replanificar sigue siendo cosa de un humano o del LLM (ver "Replanificación determinista")
 
 - [ ] **Replanificación determinista en el server** (Server)
   - La reparación vive en el prompt de `planner.md` (CONFLICT RESOLUTION: loop validar→reparar, lote de 6, escalera
@@ -199,10 +211,6 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 - [ ] **Verificar los params `SUPUESTO` contra los .srv**
   - `SetupCamera` (dji_osdk_ros/SetupCameraStream), `CameraFileList` (dji_osdk_ros/FileList), `UploadMission`
     (psdk UploadWaypointV2Mission) en `command_schema.yaml`
-
-- [ ] **El mensaje de error se pierde con ROS deshabilitado**
-  - `server/controllers/ros.js:236,243,249` devuelven `{state, message}` y `server/models/commands/commands.js:118`
-    lee `response.msg`: el Event queda con `undefined`
 
 - [ ] **Preconditions por estado** (diferido a propósito)
   - Arm solo desarmado, Takeoff solo en tierra. Hoy no hay nada en `models/commands/`

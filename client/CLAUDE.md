@@ -82,7 +82,12 @@ client/
     │   ├── mission/        # MissionPanel, MissionStats, MissionElevation, Route/Waypoint lists, tracking.
     │   │                   #   The editor asks the mission catalog FOR THE ROUTE'S DEVICE (`missionCatalogUrl`,
     │   │                   #   `?deviceId=`): it offers only what that vehicle can carry. MissionValidation is the
-    │   │                   #   Validate button: POST /missions/check, the server's rules (never re-implemented here)
+    │   │                   #   Validate button: POST /missions/check, the server's rules (never re-implemented here).
+    │   │                   #   `useLoadMission` is every "Load mission" (Menu and Navbar): it asks first, with the
+    │   │                   #   check's `battery` warnings of the ROOT tasks (`common/util/lowBattery.js`), whether to take
+    │   │                   #   off under the battery minimum, and only then loads, with `?allowLowBattery=true` in the
+    │   │                   #   QUERY (the body is the mission). Asking before matters: a load the server refuses has
+    │   │                   #   already created its Mission/plan/tasks. "No" loads nothing
     │   ├── camera/         # CameraDevice, CameraDevicePanel, CameraMediaMTXPlayer, SocketCameraCanvas
     │   ├── commands/       # CommandCard (send-command dialog). Labels, params, confirm and severity of
     │   │                   #   each command come from GET /api/commands/types (server command_schema.yaml)
