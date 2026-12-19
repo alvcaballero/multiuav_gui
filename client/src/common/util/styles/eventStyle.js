@@ -10,8 +10,17 @@ const EVENT_COLORS = {
   success: STATUS.done,
 };
 
+// Event types that name WHAT happened, not how bad it is (server `EVENT_TYPE`): their severity.
+const TYPE_SEVERITY = {
+  battery_low: 'warning',
+  connection_lost: 'error',
+};
+
+/** The severity (error | warning | info | success) of an event type. */
+export const eventSeverity = (type) => TYPE_SEVERITY[type] ?? type;
+
 const FALLBACK = STATUS.waiting;
 
-export const eventColor = (type) => EVENT_COLORS[type] ?? FALLBACK;
+export const eventColor = (type) => EVENT_COLORS[eventSeverity(type)] ?? FALLBACK;
 /** The text that reads on `eventColor(type)`. */
 export const eventTextColor = (type) => contrastText(eventColor(type));

@@ -111,6 +111,45 @@ describe('updatePosition: attributes', () => {
     assert.equal((await update(newId(), { batteryLevel: 0.4 })).attributes.batteryLevel, 0);
   });
 
+  test('battery_low fires once when the level drops below the limit, with the level in the message', async () => {
+    const id = newId();
+    await update(id, { batteryLevel: 50 });
+    assert.equal(emitted.length, 0);
+    await update(id, { batteryLevel: 19 });
+    assert.equal(emitted.length, 1);
+    assert.equal(emitted[0].type, 'battery_low');
+    assert.equal(emitted[0].deviceId, id);
+    assert.equal(emitted[0].attributes.batteryLevel, 19);
+    await update(id, { batteryLevel: 18 });
+    await update(id, { batteryLevel: 5 });
+    assert.equal(emitted.length, 1, 'a level still below the limit does not repeat the event');
+  });
+
+  test('battery_low: exactly the limit is not low, and a first sample already below it fires', async () => {
+    await update(newId(), { batteryLevel: 20 });
+    assert.equal(emitted.length, 0);
+    await update(newId(), { batteryLevel: 12 });
+    assert.equal(emitted.length, 1);
+  });
+
+  test('battery_low re-arms only after climbing back past the margin', async () => {
+    const id = newId();
+    await update(id, { batteryLevel: 10 });
+    await update(id, { batteryLevel: 24 }); // above the limit but inside the margin (20 + 5)
+    await update(id, { batteryLevel: 15 });
+    assert.equal(emitted.length, 1, 'hovering around the limit does not flood');
+    await update(id, { batteryLevel: 25 });
+    await update(id, { batteryLevel: 15 });
+    assert.equal(emitted.length, 2);
+  });
+
+  test('battery_low ignores a patch without battery and a level that is not a number', async () => {
+    const id = newId();
+    await update(id, { altitude: 10 });
+    await update(id, { batteryLevel: 'n/a' });
+    assert.equal(emitted.length, 0);
+  });
+
   test('gimbal becomes a [x, y, z] array rounded to 1 decimal', async () => {
     const pos = await update(newId(), { gimbal: { x: 1.26, y: -2.04, z: 0 } });
     assert.deepEqual(pos.attributes.gimbal, [1.3, -2, 0]);

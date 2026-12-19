@@ -193,6 +193,11 @@ export const ROS_DISCOVERY_INTERVAL_MS = Number(process.env.ROS_DISCOVERY_INTERV
 export const DEVICE_CHECK_INTERVAL_MS =Number(process.env.DEVICE_CHECK_INTERVAL_MS) || 5000;
 export const DEVICE_UPDATE_INTERVAL_MS = Number(process.env.DEVICE_UPDATE_INTERVAL_MS) || 2000;
 export const DEVICE_TIMEOUT_MS = Number(process.env.DEVICE_TIMEOUT_MS) || 30000;
+// A `battery_low` Event fires once when a device's battery drops below BATTERY_LOW_PERCENT and is armed again when it
+// climbs back to BATTERY_LOW_PERCENT + BATTERY_LOW_RESET_MARGIN (so a level hovering at the limit does not flood).
+// One global value for now; per device model is the next step (see TODO).
+export const BATTERY_LOW_PERCENT = Number(process.env.BATTERY_LOW_PERCENT) || 20;
+export const BATTERY_LOW_RESET_MARGIN = Number(process.env.BATTERY_LOW_RESET_MARGIN) || 5;
 export const WP_ACCEPTANCE_RADIUS_M = Number(process.env.WP_ACCEPTANCE_RADIUS_M) || 2; // a waypoint counts as reached within this distance (missionWpTracking); a device model's `wp_acceptance_radius` wins
 export const TELEMETRY_CHECK_INTERVAL_MS = Number(process.env.TELEMETRY_CHECK_INTERVAL_MS) || 2000; // per-slot watchdog tick (see models/inspect/telemetryWatchdog.js)
 export const TELEMETRY_SLOT_TIMEOUT_MS = Number(process.env.TELEMETRY_SLOT_TIMEOUT_MS) || 5000; // a slot silent this long is stale; a subscriber may override it with `timeout_s`

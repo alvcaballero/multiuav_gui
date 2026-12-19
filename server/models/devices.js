@@ -8,6 +8,7 @@ import { rosController } from '../controllers/ros.js';
 import sequelize, { Op } from '../common/sequelize.js';
 import { cameraModel } from './camera.js';
 import { positionsController } from '../controllers/positions.js';
+import { eventsController } from '../controllers/events.js';
 import { logger } from '../common/logger.js';
 import { eventBus, EVENTS } from '../common/eventBus.js';
 import { readDataFile } from '../common/utils.js';
@@ -123,20 +124,41 @@ class DeviceHealthMonitor {
     }
     this._offlineSince.set(deviceId, now);
     try {
+      const device = await sequelize.models.Device.findOne({ where: { id: deviceId, deletedAt: null } });
       await sequelize.models.Device.update({ status: DEVICE_STATUS.OFFLINE }, { where: { id: deviceId, deletedAt: null } });
+      if (device && device.status !== DEVICE_STATUS.OFFLINE) this._reportConnectionLost(device, 'its transport reported it offline');
       eventBus.emitSafe(EVENTS.DEVICE_UPDATED, await DevicesModel.getAll(deviceId));
     } catch (error) {
       logger.error(`Error al marcar el dispositivo ${deviceId} offline:`, error);
     }
   }
 
+  // The Event the operator sees (snackbar + DB row) and the one the scheduler will react to.
+  _reportConnectionLost(device, reason) {
+    const message = `${device.name}: connection lost (${reason})`;
+    logger.warn(`DeviceHealthMonitor: ${message}`);
+    eventsController.addEvent({
+      type: 'connection_lost',
+      deviceId: device.id,
+      attributes: { action: 'ConnectionLost', message },
+    });
+  }
+
   async _checkDeviceOnline() {
     const cutoffTime = new Date(Date.now() - DEVICE_TIMEOUT_MS);
     try {
+      // Only the ones that WERE online lose the connection now: an already OFFLINE device is not news every tick.
+      const lost = await sequelize.models.Device.findAll({
+        where: { lastUpdate: { [Op.lte]: cutoffTime }, status: { [Op.ne]: DEVICE_STATUS.OFFLINE }, deletedAt: null },
+      });
+      if (lost.length === 0) return;
       await sequelize.models.Device.update(
         { status: DEVICE_STATUS.OFFLINE },
-        { where: { lastUpdate: { [Op.lte]: cutoffTime }, deletedAt: null } }
+        { where: { id: lost.map((d) => d.id) } }
       );
+      for (const device of lost) {
+        this._reportConnectionLost(device, `no telemetry for more than ${DEVICE_TIMEOUT_MS / 1000}s`);
+      }
     } catch (error) {
       logger.error('Error en checkDeviceOnline:', error);
     }

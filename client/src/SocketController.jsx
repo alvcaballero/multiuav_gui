@@ -13,6 +13,7 @@ import {
 import { eventsActions } from './store/events';
 import { loadMissionPlanToEditor } from './common/util/missionPlanLoader';
 import { SnackbarProvider, enqueueSnackbar } from 'notistack';
+import { eventSeverity } from './common/util/styles/eventStyle';
 
 const logoutCode = 4000;
 
@@ -25,12 +26,12 @@ const SocketController = () => {
   const handleEvents = useCallback(
     (events) => {
       dispatch(eventsActions.add(events));
-      if (events.some((e) => e.type === 'error')) {
+      if (events.some((e) => eventSeverity(e.type) === 'error')) {
         new Audio(alarm).play();
       }
       events.forEach((event) => {
         enqueueSnackbar(event.attributes.message ? event.attributes.message : 'unknow error', {
-          variant: event.type,
+          variant: eventSeverity(event.type),
           autoHideDuration: 3000,
           persist: false,
         });

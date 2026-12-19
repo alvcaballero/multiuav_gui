@@ -1,5 +1,6 @@
 import { round } from '../../common/utils.js';
 import { ARM_STATE, FLIGHT_MODE, FLIGHT_PHASE, MISSION_EVENT, MISSION_STOP_REASON } from '../../config/status.js';
+import { BATTERY_LOW_PERCENT, BATTERY_LOW_RESET_MARGIN } from '../../config/config.js';
 
 // Pure merge rules for one telemetry patch into one cached position. No controller
 // imports, so it runs in a test without opening the database: side effects (events, and
@@ -224,6 +225,8 @@ function missionEventLog(event) {
   }
 }
 
+const batteryLowLatched = new WeakSet(); // positions whose battery_low already fired and has not recovered
+
 // Order matters where one reducer reads what an earlier one wrote (`setHome` reads
 // latitude/longitude/altitude). `apply(position, patch, effects, now)` mutates `position`
 // and may push events (or a `{ missionStopped }` signal) to `effects`.
@@ -241,7 +244,21 @@ export const REDUCERS = [
   { when: (p) => has(p, 'speed'), apply: (pos, p) => (pos.speed = p.speed) },
   {
     when: (p) => has(p, 'batteryLevel'),
-    apply: (pos, p) => (pos.attributes.batteryLevel = Math.round(Number.parseFloat(p.batteryLevel))),
+    apply: (pos, p, effects) => {
+      const level = Math.round(Number.parseFloat(p.batteryLevel));
+      pos.attributes.batteryLevel = level;
+      if (!Number.isFinite(level)) return;
+      // Latched per position (not in `attributes`: it is not telemetry): fires on the way down, re-arms with margin.
+      if (level >= BATTERY_LOW_PERCENT + BATTERY_LOW_RESET_MARGIN) batteryLowLatched.delete(pos);
+      else if (level < BATTERY_LOW_PERCENT && !batteryLowLatched.has(pos)) {
+        batteryLowLatched.add(pos);
+        effects.push({
+          type: 'battery_low',
+          deviceId: p.deviceId,
+          attributes: { action: 'BatteryLow', message: `Battery low: ${level}%`, batteryLevel: level },
+        });
+      }
+    },
   },
   {
     when: (p) => has(p, 'gimbal'),
