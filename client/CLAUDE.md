@@ -141,7 +141,10 @@ client/
 
 - `devices`: Device list, selection, follow mode
 - `session`: Positions, camera feeds, markers, planning data, 3D scene, and the server connections the
-  toolbar chips show (`serverROS`; `serverMQTT` is `null` when the server does not run MQTT — no chip)
+  toolbar chips show (`serverROS`; `serverMQTT` is `null` when the server does not run MQTT — no chip).
+  The 3D origin (`scene3d.origin`) survives a reload: `store/scene3dOrigin.js` reads it from localStorage for the
+  initial state and `store/index.js` writes it when it changes (the reducer stays pure; a corrupt or blocked storage is
+  the default, Sevilla)
 - `mission`: Mission editing — the plan being edited, as routes (each route = one task of the server's task graph, see below)
 - `activeMissions`: Live tracking of missions and their tasks, fed by `GET /api/missions/tasks` + WS `taskUpdated`
 - `chat`: LLM conversation histories

@@ -27,10 +27,10 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 ## ALTO — Cabos sueltos de la planificación por vehículo
 
 - [ ] **Commitear los punteros de los submódulos en `llm_planner_gcs`**
-  - `Smart-Flies-MUAVPlanner` (`a30793a`), `mcp_server` (`d5c9f7d`, ya en su `main`, sin push: 14 commits
-    adelante de `origin/main`) y `multiuav_gcs` están modificados en el repo raíz sin commitear. El checkout bueno de Smart-Flies es `llm_planner_gcs/Smart-Flies-MUAVPlanner`
-  - Smart-Flies: el `missionProfile` por dron (`modules/uav.py`, `modules/yaml.py`, `tests/test_mission_profile.py`)
-    está sin commitear en su repo; el GCS ya lo manda (`models/planners/plannerSupport.js`)
+  - `planners/Smart-Flies-MUAVPlanner` (`96e7733`), `mcp_server` (`d5c9f7d`, ya en su `main`, sin push: 14 commits
+    adelante de `origin/main`) y `multiuav_gcs` están modificados en el repo raíz sin commitear
+  - Smart-Flies ya tiene commiteado el `missionProfile` por dron (solo `.gitignore` queda sucio en su repo) y el GCS
+    ya lo manda (`models/planners/plannerSupport.js`). Falta pushear `mcp_server` y commitear los tres punteros
 
 - [ ] **Probar un request real GCS → Smart-Flies con `vehicle`**
   - Los tests de Smart-Flies pasan (`uv run pytest tests/`, 35) pero nunca se corrió el camino completo: el request
@@ -46,8 +46,6 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
   - El modo de fin de misión no se elige: `decodeMissionRequest` fija `landing_mode = 2` (aterrizar). Si hace falta
     otro (volver a casa, quedarse en vuelo), es un setting del tipo de misión en `config.yaml`, y `BaseSettings`
     solo dibuja campos numéricos (un `select` necesita desplegable)
-  - La pestaña Planning tiene un bloque "Meteo" inerte (valores fijos `12`, no se envían; el server usa `meteo = []`):
-    conectarlo o quitarlo
   - "Plan (preview)" deja la petición HTTP abierta hasta que el planner contesta (hasta su `timeoutS`, 120 s): con un
     proxy o un planner lento conviene que sea asíncrono (id + consulta)
   - Enviar el plan visto en el preview sigue siendo el paso manual del editor (Load + Command); falta un botón "enviar
@@ -137,7 +135,7 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     - `POST /missions/validate` con una misión XYZ del gate del planner_sandbox: hoy no mira terreno; decidir si se agrega
 
 - [ ] **Gate de energía antes de ejecutar** (Server)
-  - Hoy `batteryLevel` solo viaja al planner externo como `settings.battery_level` (`server/models/mission/mission.js:346-349`);
+  - Hoy `batteryLevel` solo viaja al planner externo como `settings.battery_level` (`server/models/mission/mission.js:404`);
     `missionValidator.js` no valida energía: nadie comprueba que la misión alcance con la batería actual
   - Falta un modelo de consumo por vehículo (device model) y un check en el validador: estimar energía por ruta
     (distancia, velocidad, altura) contra `batteryLevel` más reserva de retorno a base
@@ -150,10 +148,10 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     - El diálogo "Take off anyway" del cliente (`useLoadMission`) NO se probó en el navegador. Solo cubre las raíces
       (las dependientes se re-chequean al despacharse) y los dos "Load" de la pantalla principal; el planning
       (`planAndFly`) y el flujo de `POST /missions/requests` no tienen diálogo ni override
-    - Sin lectura de batería NO se chequea (abre la puerta a propósito): no se distingue "sin dato" de un 0 % real, porque
-      la caché arranca en 0. Un `batteryLevel: null` hasta la primera muestra lo resolvería
     - Ningún device model declara `min_takeoff_battery` todavía: todos usan 30 %. Ponerlo por modelo con la química/capacidad real
-    - Sin override en el flujo automático (planner / ExtApp / LLM): un dron bajo bloquea la tarea, sin salida
+    - Sin override en el flujo automático (planner / ExtApp / LLM): un dron bajo bloquea la tarea, sin salida. Ahora
+      también un 0 % (la caché arranca en `null`, así que un 0 es una lectura): un simulador o un bridge que publique
+      0 % fijo no despega en automático. Probarlo con los SITL y simuladores que se usan (sjtu, ArduPilot, PX4)
     - El umbral de `battery_low` (20 %) sigue siendo global, aparte de este
   - **(2)** después de "Verificar los datos físicos de los device models" (un dato falso estima mal sin avisar)
 
@@ -207,11 +205,6 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 
 ## Server — Comandos
 
-- [ ] **Gimbal: una fuente sin yaw sigue guardando yaw 0**
-  - Sin muestra `attributes.gimbal` ya es `null` y `gimbalRequest` exige pitch y yaw. Pero el reducer
-    (`positionReducers.js`, `p.gimbal.z == null`) escribe `yaw = 0` cuando la primera muestra trae solo pitch/roll:
-    desde ahí un `Gimbal` con un solo eje manda ese 0 como si fuera el yaw real
-
 - [ ] **Gimbal DJI: OSDK sin verificar, y el comando de psdk con la convención espejada**
   - Telemetría de psdk_ros2 arreglada: la interfaz declara `axes` + `yaw_frame: enu` y `msgDecode` los aplica
     (`dji_M300_PSDK.yaml`). Falta verificar el eje de cada ángulo en dji_osdk_ros (`/dji_osdk_ros/gimbal_angle`,
@@ -225,7 +218,7 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     ARRIBA. Probar con el M300 (o el simulador) antes de tocar el encoder
 
 - [ ] **Límites de los commands**
-  - Los `# TODO límites` de Takeoff `altitude` y MoveRelative `dx/dy/dz/dyaw` en `command_schema.yaml`
+  - Los `# TODO límites` de Takeoff `altitude` y MoveRelative `dx/dy/dz/dyaw` en `server/config/devices/command_schema.yaml`
     (decisión del usuario)
   - Gimbal: ninguna interfaz declara `commands: { Gimbal: … }` y el cliente hardcodea -90/0
     (`client/src/pages/device/manualControl.js:15-16`): leerlos de `/api/commands/types`. Dos drones de la misma
@@ -233,7 +226,7 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 
 - [ ] **Verificar los params `SUPUESTO` contra los .srv**
   - `SetupCamera` (dji_osdk_ros/SetupCameraStream), `CameraFileList` (dji_osdk_ros/FileList), `UploadMission`
-    (psdk UploadWaypointV2Mission) en `command_schema.yaml`
+    (psdk UploadWaypointV2Mission) en `server/config/devices/command_schema.yaml`
 
 - [ ] **Preconditions por estado** (diferido a propósito)
   - Arm solo desarmado, Takeoff solo en tierra. Hoy no hay nada en `models/commands/`
@@ -281,7 +274,7 @@ Decisiones y diseño del lado dron: `docs/decisions/mqtt.md`.
     matar el bridge del dron y que el chip del cliente cambie sin esperar el timeout
 
 - [ ] **Gimbal PX4 por MQTT: el NaN llega como null** (Server + dron)
-  - `MqttServer.js:85` serializa con `JSON.stringify`: `param3/4 = NaN` (`vehicleCommand.js:188`) llega `null` y
+  - `server/models/mqtt/MqttServer.js:93` serializa con `JSON.stringify`: `param3/4 = NaN` (`vehicleCommand.js:188`) llega `null` y
     PX4 no mueve el gimbal. Reusar `stringifyKeepingNaN` (`ros/rosConnection.js:9`) si el parser del
     `mqtt_client` acepta `NaN` (Python sí, nlohmann no), o un centinela acordado
 
@@ -356,7 +349,7 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
   - El bridge robofleet publica sus propios nombres (`/<uav>/configureMission`…): un M300 por robofleet necesita
     una interfaz aparte (`simulationFB`). Que publique los nombres de las interfaces (`'/<device>' + name`) y los
     `.msg` tal cual, como ya espera `decodeFbViaCategory`
-  - Entonces: quitar el fallback `decodeFbMsg` (`models/flatbuffer/fbDecode.js:60`, `FlatbufferServer.js:166-184`)
+  - Entonces: quitar el fallback `decodeFbMsg` (`models/flatbuffer/fbDecode.js:60`, `models/flatbuffer/FlatbufferServer.js:166-184`)
     y los nombres propios de `fbEncode.js`, borrar `simulationFB` y sacarlo de `dji_M300.interfaces`
   - Condición: que el warning de decoder legacy no aparezca con los devices reales. Nada verificado contra un
     device robofleet real (LoadMission por Flatbuffer, marco del `imu`, `velocity` ×0.01)
@@ -364,7 +357,7 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
 - [ ] **Editor de categorías**
   - Pierde los comentarios del archivo (`models/interfaces/interfaceStore.js:52` regenera el YAML)
   - No se puede crear una categoría desde la UI: `client/src/Navigation.jsx:100` no tiene ruta de alta y
-    `EditItemView.jsx:57` haría POST a `/api/category`, que no matchea `routes/category.js:17`
+    `client/src/settings/components/EditItemView.jsx:57` haría POST a `/api/category`, que no matchea `routes/category.js:17`
   - Nunca se probó en el navegador
 
 - [ ] **Versionado de migraciones** (`server/common/sequelize.js`)
@@ -391,7 +384,7 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
     marcado como tal (como ya hace TelemetryGrid)
 
 - [ ] **Semáforo de estado por device** (Client + Server)
-  - Umbrales de batería distintos: `DeviceRow.jsx:122-136` 30/70, `TelemetryGrid.jsx:72-73` 15/30
+  - Umbrales de batería distintos: `DeviceRow.jsx:122-136` 30/70, `TelemetryGrid.jsx:99-100` 15/30
   - Un solo nivel rojo/amarillo/verde con batería, `telemetryWatchdog` stale/missing y altura fuera de límites
     (no existe: definir de dónde sale el límite)
 
@@ -407,13 +400,11 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
   - `client/src/components/layout/menu/MenuCenterStatus.jsx` solo muestra nombre y estado; "WP x/total" solo se ve
     en el popover (`MissionDetailPopover.jsx:61-63`)
 
-- [ ] **Correlacionar el ACK con el command enviado** (Client + Server)
-  - `client/src/pages/device/useDeviceCommands.js:42-53` atribuye cualquier ack a `lastLabelRef`; Gimbal manda
-    CONFIGURE + PITCHYAW (dos acks). Usar `commandAckRaw` (`msgDecode.js:163`) contra el command enviado
-
-- [ ] **`relativeTarget` duplicado** (Client + Server)
-  - `client/src/pages/device/manualControl.js:61` y `server/models/commands/vehicleCommand.js:120` hacen la misma
-    cuenta. Un golden test con los mismos fixtures en los dos lados
+- [ ] **Un segundo ACK idéntico no vuelve a avisar** (Client + Server)
+  - `useDeviceCommands` reacciona cuando cambian `commandAck`, `commandAckRaw` o `resultCmdAck`: dos Arm seguidos con el
+    mismo resultado dejan los tres iguales y el segundo no dispara el toast. Hace falta un sello de cada ACK
+    (`commandAckAt` en el reducer, `positionHistorySampler` ya lista `commandAck`)
+  - El toast del ACK no se probó en el navegador (ni en SITL) tras atribuirlo por `commandIds`
 
 - [ ] **Formato markers en red y YAML: `markersbase` → `bases`** (Client + Server)
   - El storage ya está separado (`server/models/markers/*.js`), pero la forma `{markersbase, elements}` sigue en
@@ -439,9 +430,10 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
     waypoints, las rutas y los devices se asienten sobre el terreno (hoy la altura es relativa a un plano)
   - Bajo el agua: el plano de agua tapa todo. Para el UUV y los elementos sumergidos hace falta agua translúcida (o
     un corte) y batimetría para el fondo; los devices con `pos[2]` negativo hoy quedarían ocultos
-  - Decidir de dónde sale el DEM y la batimetría: el servidor ya calcula `terrain_elevation` para el perfil de la
-    misión; reusar esa fuente, o una de teselas servida por el server (hay modo offline). La batimetría es otro
-    dato distinto del DEM terrestre
+  - Decidir de dónde sale el DEM y la batimetría: el servidor ya tiene una fuente de elevación detrás de un factory
+    (`server/models/terrain/terrainProvider.js`, hoy opentopodata y `none`; la usan el perfil del mapa y el chequeo de
+    terreno del validador). Un DEM propio (teselas o GeoTIFF) es una entrada más en `PROVIDERS`, y sirve a los dos.
+    La batimetría es otro dato distinto del DEM terrestre
   - Hacerlo junto con "Suelo 3D que siga a la cámara" (la grilla de teselas) y "Consolidar la conversión geo↔XYZ"
     (la altitud pasa a depender del terreno)
 
@@ -468,10 +460,6 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
     server para que lo lea. Falta subir el `model.yaml` y el GLB desde la UI y recargar el catálogo sin reiniciar
   - Los devices ya creados guardan su `deviceModel` en la DB: al aparecer un modelo nuevo no se reasignan solos
     (un device creado con el genérico sigue dibujando el genérico hasta que se le cambie el modelo)
-
-- [ ] **Persistir el origen 3D**
-  - `client/src/store/session.js:31` arranca siempre en Sevilla y `updateScene3dOrigin` (`:105`) no persiste.
-    localStorage (con try/catch) o derivarlo de la base / misión activa
 
 - [ ] **Probar en el navegador los formularios de protocolo y System ID**
   - `DeviceIdentityEditor` (MAVLink F5) solo se verificó contra la API
@@ -544,7 +532,7 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
 
 - [ ] **PX4: publicar la actitud del gimbal**
   - `/fmu/out/gimbal_device_attitude_status` en el `dds_topics.yaml` del dron y `pub/gimbal` en el `mqtt_client`
-    (el GCS ya lo suscribe, `px4_ros2.yaml:25-27`). Sin eso, el eje que falta cae a 0
+    (el GCS ya lo suscribe, `px4_ros2.yaml:25-27`). Sin eso, el eje que falta queda desconocido (`null`) y un Gimbal tiene que traer los dos ejes
 
 - [ ] **`mqtt_client`: bridge de servicios y config**
   - Spike F3a (`GenericClient`: CDR o struct, `.srv`) y `ServiceBridge` F3b; plan B `rclpy`. Sin esto ningún
