@@ -4,6 +4,7 @@ import { chatActions } from '../../store';
 import { sendChatMessage } from '../../common/util/sendChatMessage';
 import { cancelChatMessage } from '../../common/util/cancelChatMessage';
 import { fetchPendingApprovals } from '../../common/util/toolApproval';
+import { createChatBody, resolveDraftAgent, sameAgent } from '../../common/util/chatAgents';
 
 const EMPTY_MESSAGES = [];
 
@@ -28,27 +29,20 @@ const useChatLogic = (open = true) => {
   const hasMoreOlder = activeConversation?.hasMoreOlder ?? false;
   const loading = useSelector((state) => state.chat.loading);
   const availableChats = useSelector((state) => state.chat.availableChats);
-  // Whether the eve agent orchestrator (gcs_eevee_assistant) is reachable at all —
-  // gates offering it in the UI, mirrors the server-side EveEnable check in
-  // chatController.createChat.
-  const eveEnabled = useSelector((state) => state.session.server?.eveEnabled ?? false);
-  // "New eve chat" was pressed and nothing was sent yet. The chat is created on the first message,
-  // not on the click: `_resolveEngine` needs its row to exist before that message lands, but a
-  // row made by the click alone is an empty chat that then sits in the history.
-  const [pendingEveChat, setPendingEveChat] = useState(false);
+  // The agent the person picked for the chat that is about to start (`{ name, engine }`), null = the one the server
+  // preselects. Only a new chat has a choice: the chat is created on the first message, not on the click
+  // (`_resolveEngine` needs its row to exist before that message lands, but a row made by the click alone is an
+  // empty chat that then sits in the history), and from then on its agent is fixed.
+  const [draftPick, setDraftPick] = useState(null);
 
   // The open chat as the server lists it (it is the source of truth for chat.metadata: engine,
   // agent, parent). Null for a brand-new chat that has no row yet.
   const activeChat = availableChats.find((c) => c.id === activeChatId) ?? null;
-  // Which engine the active chat runs on — 'legacy' for a brand-new/not-yet-listed chat.
-  const eveDefaultAgent = useSelector((state) => state.session.server?.eveDefaultAgent ?? null);
-  const awaitingEveChat = pendingEveChat && !activeChatId;
-  const activeEngine = awaitingEveChat || activeChat?.engine === 'eve' ? 'eve' : 'legacy';
   // What answers the open chat, for the composer and the assistant label: the agent, and for the
   // legacy engine the provider and model it runs on. All of it is data the client already has;
   // nothing is probed.
-  // The server's agent profiles: their starter prompts (frontmatter `suggestions`) and which one
-  // a chat with no row yet will run (DEFAULT_AGENT).
+  // The agents a chat can start with, legacy profiles and eve agents in one list (their starter prompts come from
+  // the frontmatter `suggestions` of each profile), and the one a chat with no row yet will run.
   const [agentCatalog, setAgentCatalog] = useState(null);
   useEffect(() => {
     let cancelled = false;
@@ -62,24 +56,32 @@ const useChatLogic = (open = true) => {
       cancelled = true;
     };
   }, []);
+  // The agent of a chat that has no row yet. A chat with one is the server's word (`activeChat`), never this.
+  const draftAgent = activeChatId ? null : resolveDraftAgent(agentCatalog, draftPick);
+  // Which engine the active chat runs on — the draft agent's for a brand-new chat, 'legacy' for one not listed yet.
+  const activeEngine = activeChatId
+    ? activeChat?.engine === 'eve'
+      ? 'eve'
+      : 'legacy'
+    : (draftAgent?.engine ?? 'legacy');
   const llmProvider = useSelector((state) => state.session.server?.llmProvider ?? null);
   const llmModel = useSelector((state) => state.session.server?.llmModel ?? null);
-  const describeAgent = (chat) =>
-    awaitingEveChat && !chat
-      ? { name: eveDefaultAgent ?? 'agent', model: 'eve' }
-      : chat?.engine === 'eve'
-        ? { name: chat.agent ?? 'agent', model: 'eve' }
-        : {
-            name: chat?.agent ?? agentCatalog?.default ?? 'default',
-            model: [llmProvider, llmModel].filter(Boolean).join(' · ') || null,
-          };
+  const describeAgent = (chat) => {
+    const engine = (chat ?? draftAgent)?.engine === 'eve' ? 'eve' : 'legacy';
+    const name = chat ? chat.agent : draftAgent?.name;
+    return engine === 'eve'
+      ? { name: name ?? 'agent', model: 'eve' }
+      : {
+          name: name ?? agentCatalog?.default ?? 'default',
+          model: [llmProvider, llmModel].filter(Boolean).join(' · ') || null,
+        };
+  };
   const agentInfo = describeAgent(activeChat);
-  // Starter prompts of the agent that answers; eve has no profiles.
+  // Starter prompts of the agent that answers (an eve agent has none: eve does not describe its agents).
+  const answering = activeChat ? { name: activeChat.agent, engine: activeEngine } : draftAgent;
   const suggestions =
-    activeEngine === 'eve'
-      ? EMPTY_MESSAGES
-      : (agentCatalog?.agents.find((a) => a.name === (activeChat?.agent ?? agentCatalog.default))
-          ?.suggestions ?? EMPTY_MESSAGES);
+    agentCatalog?.agents.find((agent) => sameAgent(agent, answering))?.suggestions ??
+    EMPTY_MESSAGES;
   // A subagent is a chat of its own that points at its parent; the switcher lists the siblings.
   const parentChatId = activeChat?.parentChatId ?? null;
   const rootChatId = parentChatId ?? activeChatId;
@@ -253,7 +255,7 @@ const useChatLogic = (open = true) => {
 
   const handleSelectChat = async (newChatId) => {
     setView('chat');
-    setPendingEveChat(false);
+    setDraftPick(null);
     if (!newChatId || newChatId === activeChatId) return;
     dispatch(chatActions.setActiveChat(newChatId));
     setShowOptions(false);
@@ -419,8 +421,8 @@ const useChatLogic = (open = true) => {
     try {
       dispatch(chatActions.setLoading({ key: 'sendingMessage', value: true }));
       if (!targetChatId) {
-        targetChatId = await createChat(awaitingEveChat ? 'eve' : 'legacy');
-        setPendingEveChat(false);
+        targetChatId = await createChat(draftAgent);
+        setDraftPick(null);
       }
       const chatIdForMessage = targetChatId || '_pending';
       dispatch(
@@ -447,7 +449,8 @@ const useChatLogic = (open = true) => {
           chatId: chatIdForError,
           message: {
             role: 'assistant',
-            content: awaitingEveChat
+            // No chat id: it was creating the chat that failed, and the server says why (an agent that is gone, eve off)
+            content: !targetChatId
               ? `Error: ${error.message}`
               : 'Error: No se pudo enviar el mensaje. Por favor verifica la conexión WebSocket.',
             timestamp: new Date().toISOString(),
@@ -478,9 +481,9 @@ const useChatLogic = (open = true) => {
     }
   };
 
-  // Both engines create their chat lazily, immediately before the first message.
-  const handleNewLegacyChat = () => {
-    setPendingEveChat(false);
+  // A chat is created lazily, immediately before its first message, with the agent picked until then.
+  const handleNewChat = () => {
+    setDraftPick(null);
     dispatch(chatActions.setActiveChat(null));
     setShowOptions(true);
     setView('chat');
@@ -488,16 +491,17 @@ const useChatLogic = (open = true) => {
 
   /**
    * Creates the chat before sending: Stop needs an identity even for the first
-   * legacy response, and the server resolves Eve's engine from this row.
+   * legacy response, and the server resolves the engine from this row.
+   * @param {{ name: string, engine: string } | null} agent the agent of the chat (null: the server's default profile)
    * @returns {Promise<string>} the new chat id, already active
    */
-  const createChat = async (engine) => {
+  const createChat = async (agent) => {
     dispatch(chatActions.setLoading({ key: 'creatingChat', value: true }));
     try {
       const response = await fetch('/api/chat/chats', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(engine === 'eve' ? { engine: 'eve', name: 'Eve chat' } : {}),
+        body: JSON.stringify(createChatBody(agent)),
       });
       if (!response.ok) {
         const err = await response.json().catch(() => ({}));
@@ -514,12 +518,9 @@ const useChatLogic = (open = true) => {
     }
   };
 
-  // Only marks the intent: nothing is created until the first message is sent.
-  const handleNewEveChat = () => {
-    dispatch(chatActions.setActiveChat(null));
-    setPendingEveChat(true);
-    setShowOptions(true);
-    setView('chat');
+  // Only a chat that has no row yet can change agent: once it exists its agent (and so its engine) is fixed.
+  const handleSelectAgent = (agent) => {
+    if (!activeChatId) setDraftPick({ name: agent.name, engine: agent.engine });
   };
 
   const handleDeleteClick = (chatId) => {
@@ -689,9 +690,11 @@ const useChatLogic = (open = true) => {
     deleteDialogOpen: chatToDelete !== null,
     messagesContainerRef,
     messagesContentRef,
-    eveEnabled,
     activeEngine,
     agentInfo,
+    // The agents to choose from, and the one a chat that has no row yet will run (null once it has one)
+    chatAgents: agentCatalog?.agents ?? EMPTY_MESSAGES,
+    draftAgent,
     activity,
     processing,
     stopping,
@@ -710,8 +713,8 @@ const useChatLogic = (open = true) => {
     handleSelectChat,
     handleMessagesScroll,
     handleUserScrollIntent,
-    handleNewLegacyChat,
-    handleNewEveChat,
+    handleNewChat,
+    handleSelectAgent,
     openHistory,
     handleBack,
     setHistoryQuery,

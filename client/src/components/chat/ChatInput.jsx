@@ -1,20 +1,26 @@
 import { useState, useRef } from 'react';
 import {
   Box,
+  ButtonBase,
   Chip,
   CircularProgress,
   IconButton,
   Button,
+  ListItemText,
+  Menu,
+  MenuItem,
   TextField,
   Tooltip,
   Typography,
 } from '@mui/material';
 import AttachFileIcon from '@mui/icons-material/AttachFile';
 import CloseIcon from '@mui/icons-material/Close';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import MicNoneOutlinedIcon from '@mui/icons-material/MicNoneOutlined';
 import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import SmartToyOutlinedIcon from '@mui/icons-material/SmartToyOutlined';
 import StopIcon from '@mui/icons-material/Stop';
+import { sameAgent } from '../../common/util/chatAgents';
 
 const iconButtonSx = { width: 30, height: 30 };
 
@@ -22,8 +28,9 @@ const iconButtonSx = { width: 30, height: 30 };
  * The composer: the message box, and under it what answers (the agent and the model it runs on),
  * the attachments and the send button.
  *
- * The agent is shown, not chosen: a chat's agent is fixed when it is created (a profile for the
- * legacy engine, the eve agent for eve), and switching it halfway would need the server to accept it.
+ * The agent is chosen here, but only for a chat that has not been created yet (`draftAgent`, one list with the
+ * legacy profiles and the eve agents): a chat's agent is fixed when it is created, and switching it halfway would
+ * need the server to accept it (an eve session is bound to its agent). Once the chat exists the chip is a label.
  */
 const ChatInput = ({
   onSendMessage,
@@ -36,8 +43,14 @@ const ChatInput = ({
   onStartRecording,
   onStopRecording,
   agentInfo,
+  agents = [],
+  draftAgent = null,
+  onSelectAgent,
   repliesToApproval,
 }) => {
+  const [agentAnchor, setAgentAnchor] = useState(null);
+  // Only a chat with no row yet can change agent, and only when there is something to change to
+  const choosable = Boolean(draftAgent) && agents.length > 1 && Boolean(onSelectAgent);
   const [inputValue, setInputValue] = useState('');
   const [attachedImages, setAttachedImages] = useState([]);
   const fileInputRef = useRef(null);
@@ -166,7 +179,14 @@ const ChatInput = ({
 
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
         <Box
-          title="Chosen when the chat is created"
+          component={choosable ? ButtonBase : 'div'}
+          title={
+            choosable
+              ? 'Agent of this new chat: pick another before the first message'
+              : 'The agent of a chat is fixed when it is created'
+          }
+          onClick={choosable ? (event) => setAgentAnchor(event.currentTarget) : undefined}
+          aria-haspopup={choosable ? 'listbox' : undefined}
           sx={{
             display: 'flex',
             alignItems: 'center',
@@ -195,7 +215,31 @@ const ChatInput = ({
               {agentInfo.model}
             </Typography>
           )}
+          {choosable && <ExpandMoreIcon sx={{ fontSize: 16, flexShrink: 0 }} />}
         </Box>
+        {choosable && (
+          <Menu
+            anchorEl={agentAnchor}
+            open={Boolean(agentAnchor)}
+            onClose={() => setAgentAnchor(null)}
+          >
+            {agents.map((agent) => (
+              <MenuItem
+                key={`${agent.engine}:${agent.name}`}
+                selected={sameAgent(agent, draftAgent)}
+                onClick={() => {
+                  setAgentAnchor(null);
+                  onSelectAgent(agent);
+                }}
+              >
+                <ListItemText primary={agent.name} secondary={agent.description || undefined} />
+                <Typography variant="caption" sx={{ ml: 2, color: 'text.secondary' }}>
+                  {agent.engine === 'eve' ? 'eve' : 'legacy'}
+                </Typography>
+              </MenuItem>
+            ))}
+          </Menu>
+        )}
 
         <Box sx={{ flex: 1 }} />
 

@@ -63,9 +63,10 @@ const ChatPanel = ({
   deleteDialogOpen,
   messagesContainerRef,
   messagesContentRef,
-  eveEnabled,
   activeEngine,
   agentInfo,
+  chatAgents,
+  draftAgent,
   activity,
   processing,
   stopping,
@@ -82,8 +83,8 @@ const ChatPanel = ({
   handleSelectChat,
   handleMessagesScroll,
   handleUserScrollIntent,
-  handleNewLegacyChat,
-  handleNewEveChat,
+  handleNewChat,
+  handleSelectAgent,
   openHistory,
   handleBack,
   setHistoryQuery,
@@ -149,12 +150,10 @@ const ChatPanel = ({
             subagentCount={subagents.length}
             subagentRunning={subagents.some((subagent) => subagent.status === 'running')}
             subagentMenuOpen={Boolean(subMenuAnchor)}
-            eveEnabled={eveEnabled}
             onBack={handleBack}
             onToggleSubagents={openSubagentMenu}
             onHistory={openHistory}
-            onNewLegacyChat={handleNewLegacyChat}
-            onNewEveChat={handleNewEveChat}
+            onNewChat={handleNewChat}
             chatThemeId={chatThemeId}
             onChatThemeChange={setChatThemeId}
             onClose={onClose}
@@ -240,6 +239,9 @@ const ChatPanel = ({
                 onStartRecording={startRecording}
                 onStopRecording={stopRecording}
                 agentInfo={agentInfo}
+                agents={chatAgents}
+                draftAgent={draftAgent}
+                onSelectAgent={handleSelectAgent}
                 repliesToApproval={repliesToApproval}
               />
             </>

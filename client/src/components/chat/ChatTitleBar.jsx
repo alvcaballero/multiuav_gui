@@ -12,7 +12,6 @@ import {
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
 import AddIcon from '@mui/icons-material/Add';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import CheckIcon from '@mui/icons-material/Check';
 import CloseIcon from '@mui/icons-material/Close';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
@@ -30,8 +29,8 @@ const iconSx = { fontSize: 18 };
 
 /**
  * The title bar of the panel: where you are (the assistant, a subagent, the history), the
- * subagent switcher, and the actions. There are two ways to start a chat — one per engine — and
- * each is its own button, so which engine answers is chosen by the click and never by a setting.
+ * subagent switcher, and the actions. There is ONE way to start a chat: which agent answers (and so
+ * which engine runs it) is picked in the composer, until the first message is sent.
  */
 const ChatTitleBar = ({
   title,
@@ -40,12 +39,10 @@ const ChatTitleBar = ({
   subagentCount,
   subagentRunning,
   subagentMenuOpen,
-  eveEnabled,
   onBack,
   onToggleSubagents,
   onHistory,
-  onNewLegacyChat,
-  onNewEveChat,
+  onNewChat,
   chatThemeId,
   onChatThemeChange,
   onClose,
@@ -136,18 +133,11 @@ const ChatTitleBar = ({
             <HistoryIcon sx={iconSx} />
           </IconButton>
         </Tooltip>
-        <Tooltip title="New chat · legacy">
-          <IconButton aria-label="New legacy chat" onClick={onNewLegacyChat} sx={iconButtonSx}>
+        <Tooltip title="New chat">
+          <IconButton aria-label="New chat" onClick={onNewChat} sx={iconButtonSx}>
             <AddIcon sx={iconSx} />
           </IconButton>
         </Tooltip>
-        {eveEnabled && (
-          <Tooltip title="New chat · eve">
-            <IconButton aria-label="New eve chat" onClick={onNewEveChat} sx={iconButtonSx}>
-              <AutoAwesomeOutlinedIcon sx={iconSx} />
-            </IconButton>
-          </Tooltip>
-        )}
         <Tooltip title="Chat look">
           <IconButton
             aria-label="Chat look"
