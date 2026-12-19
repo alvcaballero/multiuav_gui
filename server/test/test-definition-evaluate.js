@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   evaluateDefinition,
+  isEvaluatedFormat,
   resolveDefinitionModel,
   resolveInstanceJoints,
   DefinitionResolveError,
@@ -121,7 +122,7 @@ describe('evaluateDefinition — one evaluation per type', () => {
     assert.ok(!('<<' in link(doc, 'tower')));
     assert.ok(!('templates' in doc));
     assert.ok(!('old_holder' in doc));
-    assert.equal(doc.format, 'insem/0.2');
+    assert.equal(doc.format, 'insem-evaluated/0.2'); // same version, marked as holding no expression
     assert.deepEqual(doc.asset, { id: 'T-1', name: 'Torre de prueba' });
   });
 
@@ -178,6 +179,18 @@ describe('evaluateDefinition — what it refuses', () => {
     throwsAt(bad('{state: hook_m, offset: "1 - hook_m"}'), /Uses the state/); // scale/offset are constants
   });
 
+  test('a source that does not say insem/<version> (D6: the planner refused it, the GCS did not look)', () => {
+    throwsAt(variant('format: insem/0.2', 'format: wtsem-type/0.2'), /must be insem\/<version>.*wtsem-type/, 'format');
+    throwsAt(variant('format: insem/0.2\n', ''), /must be insem\/<version>, got null/, 'format');
+  });
+
+  test('a document already evaluated: the stored definition is the source', () => {
+    const evaluated = JSON.stringify(evaluateDefinition(BASE));
+    throwsAt(evaluated, /Already evaluated \(format insem-evaluated\/0\.2\)/, 'format');
+    assert.equal(isEvaluatedFormat('insem-evaluated/0.2'), true);
+    assert.equal(isEvaluatedFormat('insem/0.2'), false);
+  });
+
   test('an unknown table', () => {
     throwsAt(variant('offset: {table: chord}', 'offset: {table: thickness}'), /Unknown table "thickness"/);
   });
@@ -217,6 +230,27 @@ describe('the linear form in the per-instance readers (3D scene, editor preview)
   test('a malformed linear form is refused there too', () => {
     const bad = variant('{state: hook_m, offset: "1 - top_z"}', '{state: nope}');
     assert.throws(() => resolveDefinitionModel('t', bad), /"nope" is not a numeric state/);
+  });
+});
+
+describe('upload refuses an evaluated document', () => {
+  test('400 before touching the disk or the database', async () => {
+    const { elementTypesController } = await import('../controllers/markers/elementTypes.js');
+    const reply = {};
+    const res = {
+      status(code) {
+        reply.status = code;
+        return this;
+      },
+      json(body) {
+        reply.body = body;
+        return this;
+      },
+    };
+    const file = { buffer: Buffer.from(JSON.stringify(evaluateDefinition(BASE))) };
+    await elementTypesController.uploadDefinition({ file, params: { id: '999999' } }, res);
+    assert.equal(reply.status, 400);
+    assert.match(reply.body.error, /evaluated document \(format insem-evaluated\/0\.2\)/);
   });
 });
 

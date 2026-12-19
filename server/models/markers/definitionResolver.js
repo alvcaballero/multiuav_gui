@@ -449,6 +449,15 @@ export function resolveDefinitionModel(id, content, overrides) {
 // same for every instance of the type. Unknown keys inside a link are passed through
 // untouched (rejecting them is the 0.3 schema's job, phase 4); unknown top-level keys
 // are dropped, since today they only hold YAML anchors.
+//
+// `format` says which stage a document is: the source is `insem/<version>`, the
+// evaluated one `insem-evaluated/<version>` (same version). "Evaluated" means it holds
+// no expression: only numbers and linear forms, so it is read with no interpreter. It
+// says nothing about any instance: the state is still to be applied.
+
+const SOURCE_FORMAT = /^insem\/(\S+)$/;
+export const EVALUATED_PREFIX = 'insem-evaluated/';
+export const isEvaluatedFormat = (format) => typeof format === 'string' && format.startsWith(EVALUATED_PREFIX);
 
 const TOP_LEVEL_KEYS = [
   'format',
@@ -678,6 +687,18 @@ function checkTree(links) {
 export function evaluateDefinition(source) {
   const doc = parseDefinition(source);
   if (!isPlainObject(doc)) throw new DefinitionResolveError('A definition must be a mapping');
+  if (isEvaluatedFormat(doc.format)) {
+    throw new DefinitionResolveError(
+      `Already evaluated (format ${doc.format}): a stored definition is the source, not an evaluated document`,
+      { link: 'format' }
+    );
+  }
+  const version = typeof doc.format === 'string' ? doc.format.match(SOURCE_FORMAT)?.[1] : undefined;
+  if (!version) {
+    throw new DefinitionResolveError(`\`format\` must be insem/<version>, got ${JSON.stringify(doc.format ?? null)}`, {
+      link: 'format',
+    });
+  }
   if (!Array.isArray(doc.links)) throw new DefinitionResolveError('`links` must be a list');
 
   const state = doc.state || doc.state_defaults || {};
@@ -697,6 +718,7 @@ export function evaluateDefinition(source) {
 
   const out = {};
   for (const key of TOP_LEVEL_KEYS) if (Object.hasOwn(doc, key)) out[key] = doc[key];
+  out.format = `${EVALUATED_PREFIX}${version}`;
   if (doc.parameters) out.parameters = constants(doc.parameters, 'parameters');
   if (doc.derived) out.derived = constants(doc.derived, 'derived');
   const tables = {};

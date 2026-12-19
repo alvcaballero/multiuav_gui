@@ -6,6 +6,7 @@ import { elementTypesModel, ElementTypeError } from '../../models/markers/elemen
 import {
   resolveDefinitionModel,
   evaluateDefinition,
+  isEvaluatedFormat,
   DefinitionResolveError,
 } from '../../models/markers/definitionResolver.js';
 import { validateElementType, validatePartialElementType, normalizeTypeName } from '../../schemas/zod/markers.js';
@@ -242,10 +243,17 @@ export const elementTypesController = {
       const content = req.file.buffer.toString('utf8');
       // Validate BEFORE writing anything — a rejected upload must leave any
       // previously stored definition untouched (see uploadDefinitionFile).
+      let parsed;
       try {
-        parse(content);
+        parsed = parse(content);
       } catch (parseError) {
         return res.status(400).json({ error: `Invalid YAML: ${parseError.message}` });
+      }
+      // What is stored is the source; the evaluated document is only ever served.
+      if (isEvaluatedFormat(parsed?.format)) {
+        return res.status(400).json({
+          error: `This is an evaluated document (format ${parsed.format}): upload the source definition.yaml`,
+        });
       }
       const { id } = req.params;
       const dir = await elementTypesModel.ensureAssetDir(id);
