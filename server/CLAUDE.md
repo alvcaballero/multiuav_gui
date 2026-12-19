@@ -970,7 +970,7 @@ Pending requests live in the DB, so they survive a reload and a server restart.
 - `CHAT_ASSISTANT_MESSAGE` → Broadcasts response to clients via WebSocket
 
 **Stopping a response (both engines):** `POST /api/chat/chats/:chatId/cancel` routes through
-`chatController._resolveEngine`, like sending. Legacy owns one `AbortController` per active turn;
+`chatEngines.engineOf`, like sending. Legacy owns one `AbortController` per active turn;
 its signal reaches session creation, all provider requests (including fallbacks), and MCP calls.
 The same signal follows the entire tool/retry recursion. Stop prevents later tool dispatch and
 assistant output, closes unanswered tool calls with cancelled results, cancels pending/unexecuted
@@ -986,7 +986,7 @@ A second, parallel orchestrator that talks to an `eve` agent (`gcs_eevee_assista
 checkout at `../gcs_eevee_assistant` relative to `llm_planner_gcs/`) over its `<base>/v1/session` HTTP
 API. Opt-in per chat via `chat.metadata.engine === 'eve'` (set at creation, `POST /api/chat/chats
 {agent:"monitor"}` or `{engine:"eve", agent?}`; see "The agents of a chat" below); everything else keeps using `MessageOrchestrator`/`mcpClient.js` unchanged and
-`chatController._resolveEngine` is the only branch point. eve is its own full orchestrator (tool loop,
+`chatEngines.engineOf` (below) is the only branch point. eve is its own full orchestrator (tool loop,
 sub-agents, sandbox): this bridge does not reimplement any of that. Plan (active), decisions and what is
 still unverified: `docs/plans/eve.md` (in `multiuav_gcs/`).
 
@@ -1069,8 +1069,19 @@ profile (what the evaluator sends, planner ones included), `{ agent }` alone →
 a name in both; the server warns), nothing → legacy on the default profile. **Nothing named never means
 `CHAT_DEFAULT_AGENT`**: the panel preselects it and sends the agent explicitly; a caller that names none (MCP, evaluator)
 keeps getting a legacy chat. Refusals are `ChatAgentError` → 400 with the list of agents that do exist.
-The controller still branches on the engine in each handler (`_resolveEngine`); the next step is an engine registry
-(`engineOf(chatId)`) behind the same port — see `TODO.md`.
+
+**The engine of a chat** (`models/chat/chatEngines.js`, test `test-chat-engines.js`). Two engines behind ONE port:
+`name`, `isReady()`/`status()`, `processMessage`, `respondToInput`, `getPendingApprovals`, `cancel`. `legacyEngine` and
+`eveEngine` are adapters over the orchestrators, which stay as they are: the only difference they hide is the approval
+answer (legacy `respondToApproval(chatId, responses, { responderPrincipalId })`, eve `respondToInput(chatId, responses)`,
+the operator not recorded) and readiness (legacy is its LLM provider and answers 503 with `status()`, eve is never "not
+ready": a connection problem comes with the message). `chatEngines.engineOf(chatId)` is the metadata's `engine` (set
+at creation), else legacy: a chat with no id or row, or one that names an engine this server does not have, is legacy.
+The handlers of `controllers/chat.js` ask it and call the port, so none branches on the engine; **a third engine is
+one adapter and one entry in `chatEngines`**. An adapter looks the method up on the orchestrator at each call (they
+are stateful singletons and the tests replace their methods). Creating a chat (`createChat`, which writes the engine
+into the metadata), history, usage, rename, fork and the subagent listing are NOT behind the port: they are the
+chat store, shared by both engines.
 
 Not implemented yet: text streaming (deltas), activity after a page reload, free-text questions.
 `subagent.called`/`childSessionId` do NOT exist any more in eve (removed): a subagent shows as `task.started`
