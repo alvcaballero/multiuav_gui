@@ -164,7 +164,7 @@ export function validateInspectionCoverage(mission, targets, collisionObjects = 
   const covered = [];
   const missing = [];
 
-  const routes = mission?.route ?? [];
+  const routes = mission?.tasks ?? mission?.route ?? [];
 
   for (const target of targets) {
     const radius = resolveEffectiveRadius(target, collisionObjects, baseRadius, sizeMarginFactor);
@@ -178,9 +178,9 @@ export function validateInspectionCoverage(mission, targets, collisionObjects = 
           bestMatch = {
             targetId: target.id,
             targetName: target.name,
-            routeId: route.id,
+            routeId: route.id ?? route.task_id,
             routeName: route.name,
-            uav: route.uav,
+            uav: route.device ?? route.uav,
             waypointIndex: i,
             distance: result.distance,
             radius,

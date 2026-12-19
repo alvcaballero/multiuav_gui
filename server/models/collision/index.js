@@ -25,6 +25,7 @@ export {
   validateMissionCollission,
   findCollidingObstacles,
   findInterRouteCollisions,
+  missionLegs,
   formatMissionReport,
 } from './collisionDetector.js';
 

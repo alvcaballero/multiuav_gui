@@ -4,6 +4,7 @@
  */
 
 import { logger } from '../../common/logger.js';
+import { normalizeMission, routeToTask, topologicalOrder } from '../mission/taskGraph.js';
 import {
   segmentIntersectsAABB,
   pointInAABB,
@@ -91,6 +92,10 @@ const INTER_ROUTE_DEFAULTS = {
   SPATIAL_THRESHOLD: 10, // meters - routes closer than this at closest approach are "the same point"
   TIME_WINDOW: 10, // seconds - both UAVs reaching that point within this window is a collision risk
   FALLBACK_SPEED: 5, // m/s - used when a route has neither idle_vel nor max_vel set
+  // seconds - time a UAV is assumed to hold at a waypoint that takes a photo or moves the gimbal (brake,
+  // orient, shoot). Added to any explicit `action.stay` of that waypoint. A guess, not a measurement:
+  // it exists so a 100+ view inspection does not drift tens of minutes from the estimated times.
+  INSPECTION_DWELL: 3,
 };
 
 /**
@@ -461,33 +466,84 @@ export function validateRoute(waypoints, obstacles) {
   };
 }
 
+const isSet = (v) => v !== undefined && v !== null && v !== false;
+
 /**
- * Estimate cumulative arrival time (seconds from route start) at each waypoint.
+ * Seconds a UAV is assumed to stay at a waypoint: its explicit `action.stay` plus
+ * INSPECTION_DWELL when it takes a photo or moves the gimbal (`action.photo`, `action.gimbal`).
+ * @param {Object} wp
+ * @returns {number}
+ */
+function waypointDwell(wp) {
+  const action = wp?.action ?? {};
+  const stay = Number(action.stay);
+  let dwell = stay > 0 ? stay : 0;
+  if (isSet(action.photo) || isSet(action.gimbal)) dwell += INTER_ROUTE_DEFAULTS.INSPECTION_DWELL;
+  return dwell;
+}
+
+/**
+ * Estimate when the UAV reaches and leaves each waypoint (seconds from route start).
  * Speed is taken from the route's idle_vel (falls back to max_vel, then a fixed
  * default) rather than per-waypoint speed, since idle_vel is the conservative
- * inspection-pass speed shared across the whole route.
- * @param {Object} route - Route object with wp[] and attributes
- * @returns {number[]} times[i] = seconds to reach waypoint i (times[0] = 0)
+ * inspection-pass speed shared across the whole route. Waypoints add their dwell time
+ * (see waypointDwell) between arriving and leaving.
+ * @param {Object} route - Route (uav, attributes) or task (device, params) with wp[]
+ * @returns {{arrive: number[], depart: number[]}} arrive[0] = 0; depart[i] = arrive[i] + dwell of wp i
  */
 function computeRouteTimings(route) {
   const wp = route.wp || [];
-  const speed = route.attributes?.idle_vel ?? route.attributes?.max_vel ?? INTER_ROUTE_DEFAULTS.FALLBACK_SPEED;
+  const flight = route.params ?? route.attributes;
+  const speed = flight?.idle_vel ?? flight?.max_vel ?? INTER_ROUTE_DEFAULTS.FALLBACK_SPEED;
 
-  const times = [0];
-  for (let i = 0; i < wp.length - 1; i++) {
-    const a = normalizePosition(wp[i].pos);
-    const b = normalizePosition(wp[i + 1].pos);
-    const segDuration = speed > 0 ? distance3D(a, b) / speed : 0;
-    times.push(times[i] + segDuration);
+  const arrive = [];
+  const depart = [];
+  for (let i = 0; i < wp.length; i++) {
+    if (i === 0) {
+      arrive.push(0);
+    } else {
+      const a = normalizePosition(wp[i - 1].pos);
+      const b = normalizePosition(wp[i].pos);
+      arrive.push(depart[i - 1] + (speed > 0 ? distance3D(a, b) / speed : 0));
+    }
+    depart.push(arrive[i] + waypointDwell(wp[i]));
   }
-  return times;
+  return { arrive, depart };
+}
+
+/**
+ * Absolute start time of each item. A task starts when the last of its `depends_on` ends
+ * (topological order); items with no task_id/depends_on (legacy route[]) all start at 0.
+ * @param {Object[]} items
+ * @param {{depart: number[]}[]} timings - computeRouteTimings of each item
+ * @returns {number[]}
+ */
+function computeStartTimes(items, timings) {
+  const starts = items.map(() => 0);
+  const hasGraph = items.every((it) => typeof it.task_id === 'string' && Array.isArray(it.depends_on));
+  if (!hasGraph) return starts;
+
+  const index = new Map(items.map((it, i) => [it.task_id, i]));
+  const end = items.map(() => 0);
+  for (const id of topologicalOrder(items)) {
+    const i = index.get(id);
+    starts[i] = Math.max(0, ...items[i].depends_on.map((dep) => end[index.get(dep)] ?? 0));
+    end[i] = starts[i] + (timings[i].depart.at(-1) ?? 0);
+  }
+  return starts;
 }
 
 /**
  * Find UAV-to-UAV collision risks between routes: pairs of segments (from
  * different UAVs) that pass close to each other in space AND whose estimated
- * arrival times at that point are close together.
- * @param {Object[]} routes - Array of route objects (mission.route)
+ * arrival times at that point are close together. This is the GCS's 4D
+ * (x, y, z, time) separation / deconfliction check between drones.
+ * Times follow the task graph: a task (task_id + depends_on) starts when the last of its
+ * dependencies ends, and each waypoint adds its dwell (`action.stay` + INSPECTION_DWELL
+ * for photo/gimbal). Plain routes (no task_id) all start at t=0.
+ * Limit (TODO.md › Colisiones respetando el grafo de tareas): the time is compared
+ * only at each segment pair's closest approach.
+ * @param {Object[]} routes - Tasks (mission.tasks: device, params) or legacy routes (mission.route: uav, attributes)
  * @param {Object} [options]
  * @param {number} [options.spatialThreshold] - Meters; default INTER_ROUTE_DEFAULTS.SPATIAL_THRESHOLD
  * @param {number} [options.timeWindow] - Seconds; default INTER_ROUTE_DEFAULTS.TIME_WINDOW
@@ -503,6 +559,13 @@ export function findInterRouteCollisions(routes, options = {}) {
   }
 
   const timings = routes.map(computeRouteTimings);
+  const starts = computeStartTimes(routes, timings);
+  const label = (r, segmentIndex) => ({
+    id: r.id ?? r.task_id,
+    name: r.name,
+    uav: r.device ?? r.uav,
+    segmentIndex,
+  });
 
   for (let i = 0; i < routes.length; i++) {
     const routeA = routes[i];
@@ -513,7 +576,9 @@ export function findInterRouteCollisions(routes, options = {}) {
       const routeB = routes[j];
       const wpB = routeB.wp || [];
       if (wpB.length < 2) continue;
-      if (routeA.uav && routeB.uav && routeA.uav === routeB.uav) continue; // same UAV can't collide with itself
+      const deviceA = routeA.device ?? routeA.uav;
+      const deviceB = routeB.device ?? routeB.uav;
+      if (deviceA && deviceB && deviceA === deviceB) continue; // same UAV can't collide with itself
 
       for (let a = 0; a < wpA.length - 1; a++) {
         const segA = { start: normalizePosition(wpA[a].pos), end: normalizePosition(wpA[a + 1].pos) };
@@ -524,14 +589,17 @@ export function findInterRouteCollisions(routes, options = {}) {
           const closest = closestPointsBetweenSegments(segA, segB);
           if (closest.distance > spatialThreshold) continue;
 
-          const timeA = timings[i][a] + closest.tA * (timings[i][a + 1] - timings[i][a]);
-          const timeB = timings[j][b] + closest.tB * (timings[j][b + 1] - timings[j][b]);
+          // Flight happens between leaving waypoint a and arriving at a+1 (the dwell is before the leg)
+          const flightA = timings[i].arrive[a + 1] - timings[i].depart[a];
+          const flightB = timings[j].arrive[b + 1] - timings[j].depart[b];
+          const timeA = starts[i] + timings[i].depart[a] + closest.tA * flightA;
+          const timeB = starts[j] + timings[j].depart[b] + closest.tB * flightB;
           const timeDiff = Math.abs(timeA - timeB);
 
           if (timeDiff <= timeWindow) {
             conflicts.push({
-              routeA: { id: routeA.id, name: routeA.name, uav: routeA.uav, segmentIndex: a },
-              routeB: { id: routeB.id, name: routeB.name, uav: routeB.uav, segmentIndex: b },
+              routeA: label(routeA, a),
+              routeB: label(routeB, b),
               point: closest.pointA,
               distance: closest.distance,
               timeA,
@@ -548,11 +616,28 @@ export function findInterRouteCollisions(routes, options = {}) {
 }
 
 /**
+ * The flown legs of a mission, whatever its format. `tasks[]` (v4) goes through normalizeMission
+ * (validated, depends_on kept); a legacy `route[]` is only mapped with routeToTask, with no
+ * validation, so it keeps the permissive behaviour it always had (all legs start at t=0).
+ * @param {Object} mission
+ * @returns {Object[]|null} tasks (device, params, depends_on), or null when there is nothing to check
+ * @throws {TaskGraphError} when tasks[] is not a valid graph
+ */
+export function missionLegs(mission) {
+  if (Array.isArray(mission?.tasks)) return normalizeMission(mission).tasks;
+  if (Array.isArray(mission?.route)) {
+    return mission.route.map((route, i) => ({ ...routeToTask(route, i), id: route.id }));
+  }
+  return null;
+}
+
+/**
  * Validate a complete mission (multiple routes) against obstacles, and check
  * routes against each other for UAV-to-UAV collision risk (see
  * findInterRouteCollisions).
- * @param {Object} mission - Mission object with routes
- * @param {Object[]} mission.route - Array of route objects
+ * @param {Object} mission - Mission with tasks[] (v4) or legacy route[]
+ * @param {Object[]} [mission.tasks] - Task graph (device, params, depends_on, wp)
+ * @param {Object[]} [mission.route] - Legacy route objects (every route starts at t=0)
  * @param {Obstacle[]} obstacles - Array of obstacles
  * @param {Object} [options]
  * @param {Object} [options.interRoute] - Forwarded to findInterRouteCollisions
@@ -568,19 +653,20 @@ export function validateMissionCollission(mission, obstacles, options = {}) {
     interRouteCollisions: [],
   };
 
-  if (!mission?.route || !Array.isArray(mission.route)) {
+  const legs = missionLegs(mission);
+  if (!legs) {
     logger.warn('[CollisionDetector] Mission has no routes');
     return results;
   }
 
-  for (const route of mission.route) {
+  for (const route of legs) {
     const routeResult = validateRoute(route.wp || [], obstacles || []);
     const distance = computeRouteDistance(route.wp || []);
 
     results.routes.push({
-      routeId: route.id,
+      routeId: route.id ?? route.task_id,
       routeName: route.name,
-      uav: route.uav,
+      uav: route.device ?? route.uav,
       distance,
       ...routeResult,
     });
@@ -594,7 +680,7 @@ export function validateMissionCollission(mission, obstacles, options = {}) {
     results.totalDistance += distance;
   }
 
-  results.interRouteCollisions = findInterRouteCollisions(mission.route, options.interRoute);
+  results.interRouteCollisions = findInterRouteCollisions(legs, options.interRoute);
   if (results.interRouteCollisions.length > 0) {
     results.valid = false;
   }

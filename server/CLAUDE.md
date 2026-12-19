@@ -22,7 +22,7 @@ server/
 │   ├── chat/                    # LLM chat orchestrator, provider handlers, agent profiles (see below)
 │   ├── commands/                # Device commands: sendCommand, command schema, encoder registry, PX4 VehicleCommand builder
 │   ├── mission/                 # Mission/route state machines, XYZ<->geodetic conversion, encoders
-│   ├── collision/                # UAV-to-UAV and obstacle collision detection/validation
+│   ├── collision/                # UAV-to-UAV (4D, "inter-route") and obstacle collision detection/validation
 │   ├── radio/                   # Link quality per drone: SNR from the Ubiquiti AP over SNMP + ping to the onboard computer (see Radio link quality)
 │   ├── markers/                 # Inspection element catalog: bases, groups, items, assignments
 │   └── positions/               # Position cache, history sampler, broadcast batcher
@@ -371,8 +371,14 @@ systems: `GET /missions/routes` (MCP `resources.ts`) and `POST /missions/sendTas
 (ExtApp) — remove them once those callers migrate.
 
 **Known gaps:** planners still emit `route[]` (no dependencies in the automatic flow);
-`validateMissionCollission` treats tasks ordered by the graph as concurrent (possible
-false inter-UAV conflicts). `MissionTask.initTime` is created with the graph but `editTask` restamps it the first
+the UAV-to-UAV separation check (4D: space + time, `findInterRouteCollisions` in
+`models/collision/collisionDetector.js`, called "inter-route": two segments of different UAVs closer than
+`SPATIAL_THRESHOLD` 10 m whose estimated times differ by ≤ `TIME_WINDOW` 10 s) runs only behind
+`POST /missions/validate` and `/resolve`. It reads `tasks[]` (through `normalizeMission`, via `missionLegs`) and the legacy `route[]`:
+a task starts when the latest of its `depends_on` ends (a legacy route has none: t=0), and each waypoint adds
+its dwell time (`action.stay` + `INSPECTION_DWELL` 3 s for `action.photo`/`action.gimbal`, a guess). The time is
+compared only at each segment pair's closest approach (see `TODO.md` › Colisiones respetando el grafo de
+tareas). `MissionTask.initTime` is created with the graph but `editTask` restamps it the first
 time the task is `commanded` (its real start), so the report windows of two tasks on one device do not overlap; a
 task that never got commanded keeps the creation time.
 

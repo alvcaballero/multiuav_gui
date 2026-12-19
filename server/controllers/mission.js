@@ -2,6 +2,7 @@ import { missionModel, REQUEST_ERROR } from '../models/mission/mission.js';
 import { PLANNER_ERROR } from '../models/planners/plannersRegistry.js';
 import {
   validateMissionCollission,
+  missionLegs,
   resolveCollisions as resolveCollisionsAlgo,
   formatMissionReport,
   validateInspectionCoverage,
@@ -349,10 +350,12 @@ class missionController {
         return res.status(400).json({ error: 'collision_objects array is required' });
       }
 
-      for (const route of mission.route ?? []) {
-        const device = await devicesController.getByName(route.uav);
+      // An invalid task graph (cycle, unknown dependency...) throws a TaskGraphError: the catch answers 400
+      for (const leg of missionLegs(mission) ?? []) {
+        const name = leg.device ?? leg.uav;
+        const device = await devicesController.getByName(name);
         if (!device) {
-          return res.status(400).json({ error: `El UAV '${route.uav}' no existe. Por favor, intenta de nuevo.` });
+          return res.status(400).json({ error: `El UAV '${name}' no existe. Por favor, intenta de nuevo.` });
         }
       }
 
@@ -395,7 +398,7 @@ class missionController {
       });
     } catch (error) {
       logger.error(`Error validating collisions: ${error.message}`);
-      res.status(500).json({ error: error.message || 'Failed to validate collisions' });
+      res.status(error.status || 500).json({ error: error.message || 'Failed to validate collisions', errors: error.errors });
     }
   };
 
@@ -443,7 +446,7 @@ class missionController {
       });
     } catch (error) {
       logger.error(`Error resolving collisions: ${error.message}`);
-      res.status(500).json({ error: error.message || 'Failed to resolve collisions' });
+      res.status(error.status || 500).json({ error: error.message || 'Failed to resolve collisions', errors: error.errors });
     }
   };
 }

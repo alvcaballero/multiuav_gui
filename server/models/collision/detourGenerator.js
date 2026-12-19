@@ -387,7 +387,10 @@ export function applyDetoursToRoute(waypoints, collisions, obstacles) {
  * @returns {Object} Modified mission with detours applied
  */
 export function resolveCollisions(mission, obstacles) {
-  if (!mission?.route || !Array.isArray(mission.route)) {
+  // tasks[] (v4) or legacy route[]: the detour edits wp in place, so the mission keeps its own shape.
+  // Detours only move waypoints, never depends_on, so the graph stays valid.
+  const key = Array.isArray(mission?.tasks) ? 'tasks' : Array.isArray(mission?.route) ? 'route' : null;
+  if (!key) {
     return { mission, totalDetoursApplied: 0, report: ['No routes in mission'] };
   }
 
@@ -395,9 +398,9 @@ export function resolveCollisions(mission, obstacles) {
   let totalDetoursApplied = 0;
   const report = [];
 
-  for (let i = 0; i < modifiedMission.route.length; i++) {
-    const route = modifiedMission.route[i];
-    report.push(`\n=== Route ${route.id}: ${route.name} (${route.uav}) ===`);
+  for (let i = 0; i < modifiedMission[key].length; i++) {
+    const route = modifiedMission[key][i];
+    report.push(`\n=== Route ${route.id ?? route.task_id}: ${route.name} (${route.device ?? route.uav}) ===`);
 
     // Validate route
     const validation = validateRoute(route.wp || [], obstacles || []);
@@ -412,16 +415,16 @@ export function resolveCollisions(mission, obstacles) {
     // Apply detours
     const result = applyDetoursToRoute(route.wp, validation.collisions, obstacles || []);
 
-    modifiedMission.route[i].wp = result.waypoints;
+    modifiedMission[key][i].wp = result.waypoints;
     totalDetoursApplied += result.detoursApplied;
     report.push(...result.report);
 
     // Final validation
     const finalValidation = validateRoute(result.waypoints, obstacles || []);
     if (finalValidation.valid) {
-      report.push(`Route ${route.id}: All collisions resolved successfully`);
+      report.push(`Route ${route.id ?? route.task_id}: All collisions resolved successfully`);
     } else {
-      report.push(`Route ${route.id}: WARNING - ${finalValidation.collisions.length} collisions remain`);
+      report.push(`Route ${route.id ?? route.task_id}: WARNING -${finalValidation.collisions.length} collisions remain`);
     }
   }
 

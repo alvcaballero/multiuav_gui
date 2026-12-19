@@ -106,14 +106,15 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     (`standard_vtol`: 19.2 m) y de una misión real, no se adivina
 
 - [ ] **Colisiones respetando el grafo de tareas**
-  - `server/models/collision/collisionDetector.js` ignora `depends_on`: dos tareas secuenciales dan un falso
-    conflicto entre UAVs
   - Colisión 2D/3D según el dominio; el desvío vertical (`detourGenerator`) solo para vehículos aéreos
-  - SIN VERIFICAR, posible falso negativo: `validateMissionCollission` (`collisionDetector.js:575,597`) itera
-    `mission.route`, pero `controllers/mission.js:202` acepta `tasks[]`. Si no hay conversión previa, una misión en
-    `tasks[]` pasa sin chequeo UAV-UAV. Probar con un test antes de tocar nada
-  - Solo corre cuando alguien llama al endpoint de validación (el planner LLM); una misión manual no se chequea al
-    lanzarla
+  - El tiempo detenido es una estimación: `action.stay` explícito + `INSPECTION_DWELL` (3 s) por waypoint con
+    `action.photo` o `action.gimbal`. Medirlo en vuelo real y ajustar la constante
+  - El tiempo solo se compara en el punto de máximo acercamiento de cada par de tramos (±`TIME_WINDOW`): dos UAVs
+    que vuelan en paralelo a menos de `SPATIAL_THRESHOLD` durante un tramo largo se miran en un solo instante
+  - Quién lo llama: solo `POST /missions/validate` (y `/resolve`), es decir la tool MCP `validate_mission` del planner
+    LLM viejo. Ni `POST /missions/plans`, ni `/missions/load`, ni `initMission` lo corren: una misión manual o la
+    del planner_sandbox de `gcs_eevee_assistant` (su gate `validate_and_persist` solo convierte y guarda) no se
+    chequean entre UAVs
 
 - [ ] **Gate de energía antes de ejecutar** (Server)
   - Hoy `batteryLevel` solo viaja al planner externo como `settings.battery_level` (`server/models/mission/mission.js:346-349`);
