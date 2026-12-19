@@ -117,6 +117,14 @@ const parseEveAgents = () => {
 export const EveAgents = parseEveAgents();
 export const EveDefaultAgent = process.env.EVE_DEFAULT_AGENT || Object.keys(EveAgents)[0];
 
+/**
+ * The agent a NEW chat of the panel starts with: a legacy profile or an eve agent, by name (`chatAgentRegistry`).
+ * Empty = the legacy `default` profile. A name that matches no agent falls back to the first one, with a warning.
+ * It is the choice the UI preselects, not what `POST /chats` does with no agent: that stays legacy, as it always was.
+ * `EVE_DEFAULT_AGENT` is another thing: which EVE agent answers when only the engine is known.
+ */
+export const ChatDefaultAgent = (process.env.CHAT_DEFAULT_AGENT || '').trim();
+
 const VALID_MCP_TRANSPORTS = ['stdio', 'http', 'sse'];
 let _MCPconfig = {};
 const raw = process.env.MCP_CONFIG;

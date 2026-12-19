@@ -2,9 +2,9 @@ import { MessageOrchestrator } from '../models/chat/chat.js';
 import { EveOrchestrator } from '../models/chat/eveOrchestrator.js';
 import { ChatHistoryManager } from '../models/chat/chatHistoryManager.js';
 import { SubAgentManager } from '../models/chat/subAgentManager.js';
-import { agents, setAgentForChat, describeUserAgents } from '../models/chat/agents/index.js';
+import { setAgentForChat } from '../models/chat/agents/index.js';
+import { chatAgents, ChatAgentError } from '../models/chat/chatAgentRegistry.js';
 import { logger } from '../common/logger.js';
-import { EveAgents, EveDefaultAgent, EveEnable } from '../config/config.js';
 
 export class chatController {
   static initializeLLMProvider(provider, apiKey, options = {}) {
@@ -155,7 +155,7 @@ export class chatController {
   }
 
   static listAgents(_req, res) {
-    res.json(describeUserAgents());
+    res.json(chatAgents.describe());
   }
 
   static async listChats(_req, res) {
@@ -171,32 +171,29 @@ export class chatController {
   static async createChat(req, res) {
     const { name, agentProfile, engine, agent } = req.body;
 
-    if (engine && engine !== 'eve') {
-      return res.status(400).json({ error: `Invalid engine '${engine}'. Only 'eve' is a valid opt-in.` });
-    }
-    if (engine === 'eve' && !EveEnable) {
-      return res.status(400).json({ error: 'The eve engine is disabled (set EVE_ENABLE=true to allow it).' });
-    }
-    // Which eve agent talks. Only the ones configured: eve cannot list them, the registry is ours.
-    const eveAgent = agent ?? EveDefaultAgent;
-    if (engine === 'eve' && !EveAgents[eveAgent]) {
-      return res.status(400).json({
-        error: `Unknown eve agent '${eveAgent}'. Configured: ${Object.keys(EveAgents).join(', ')}.`,
-      });
+    // The registry decides which engine runs the agent that was asked for, and refuses what does not exist
+    // (an unknown agent, an engine that is off): see chatAgentRegistry.choose for the rules.
+    let choice;
+    try {
+      choice = chatAgents.choose({ engine, agent, agentProfile });
+    } catch (error) {
+      if (error instanceof ChatAgentError) return res.status(error.status).json({ error: error.message });
+      throw error;
     }
 
     try {
-      const chat = await MessageOrchestrator.createChat(name, engine === 'eve' ? { engine: 'eve', eveAgent } : {});
-      if (agentProfile) {
-        if (engine === 'eve') {
+      const chat = await MessageOrchestrator.createChat(
+        name,
+        choice.engine === 'eve' ? { engine: 'eve', eveAgent: choice.name } : {}
+      );
+      if (choice.engine === 'eve') {
+        if (agentProfile) {
           logger.warn(`Ignoring agentProfile '${agentProfile}' for eve chat ${chat.id}: eve has no agent profiles.`);
-        } else {
-          logger.info(`Setting agent profile '${agentProfile}' for chat ${chat.id}`);
-          if (!Object.keys(agents).includes(agentProfile)) {
-            return res.status(400).json({ error: `Invalid agentProfile '${agentProfile}'.` });
-          }
-          await setAgentForChat(chat.id, agentProfile);
         }
+      } else if (choice.name) {
+        logger.info(`Setting agent profile '${choice.name}' for chat ${chat.id}`);
+        await setAgentForChat(chat.id, choice.name);
+        chat.agent = choice.name; // createChat answered before the profile was stored
       }
       res.status(201).json(chat);
     } catch (error) {
