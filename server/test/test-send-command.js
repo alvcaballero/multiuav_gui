@@ -61,6 +61,19 @@ describe('sendCommand', () => {
     assert.equal(move.param2, 15); // yaw kept from telemetry: attributes.gimbal = [-30, 0, 15]
   });
 
+  test('the answer carries the firmware command ids it will acknowledge, in the order they were sent', async () => {
+    const takeoff = await commandsModel.sendCommand({ deviceId: 1, type: CommandType.TAKEOFF, attributes: { altitude: '20' } });
+    assert.deepEqual(takeoff.commandIds, [22]);
+    const gimbal = await commandsModel.sendCommand({ deviceId: 1, type: CommandType.GIMBAL, attributes: { pitch: -60 } });
+    assert.deepEqual(gimbal.commandIds, [1001, 1000], 'CONFIGURE then PITCHYAW: two ACKs for one command');
+  });
+
+  test('an endpoint that is not a firmware command acknowledges no id', async () => {
+    const r = await commandsModel.sendCommand({ deviceId: 2, type: CommandType.GIMBAL, attributes: { pitch: -60 } });
+    assert.equal(r.state, 'success');
+    assert.deepEqual(r.commandIds, []);
+  });
+
   test('a sequence stops at the first message that fails: no move without the control', async () => {
     reply = () => ({ state: 'error', msg: 'publish failed' });
     const r = await commandsModel.sendCommand({ deviceId: 1, type: CommandType.GIMBAL, attributes: { pitch: -60 } });

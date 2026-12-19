@@ -32,6 +32,14 @@ function validateMsgEncoders() {
 
 validateMsgEncoders();
 
+// Los ids de comando que el firmware va a confirmar con su ACK (`commandAckRaw` de la telemetría), en el orden en que
+// se mandaron: un Gimbal de PX4 manda dos mensajes (CONFIGURE y PITCHYAW) y recibe dos ACK. Solo los endpoints cuyo
+// mensaje ES un comando del firmware (VehicleCommand de PX4, los `mavlink/*_COMMAND`); un servicio ROS puede traer
+// un campo `command` que no es un id MAVLink. El cliente los usa para atribuir cada ACK al command que mandó.
+const FIRMWARE_COMMAND_MSG_TYPE = /^(px4_msgs\/msg\/VehicleCommand|mavlink\/\w+_COMMAND)$/;
+const firmwareCommandIds = (endpoint, messages) =>
+  FIRMWARE_COMMAND_MSG_TYPE.test(endpoint.msgType) ? messages.map((m) => m?.command).filter(Number.isInteger) : [];
+
 // endpoint resuelto → cómo se lo muestra (/types) y se lo loguea: `publishers.VehicleCommand`.
 const viaOf = (endpoint) => (endpoint ? `${endpoint.block}.${endpoint.key}` : null);
 
@@ -166,6 +174,6 @@ export class commandsModel {
       response = await gateway.sendCommand({ device, endpoint, message });
       if (response?.state !== 'success') return response;
     }
-    return response;
+    return { ...response, commandIds: firmwareCommandIds(endpoint, messages) };
   }
 }
