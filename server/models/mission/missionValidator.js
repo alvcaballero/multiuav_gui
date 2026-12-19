@@ -246,9 +246,10 @@ export function taskProblems(task, device) {
  * of now says nothing about a task that starts hours later in a chain, so `missionProblems` (planning, Validate,
  * preview) turns it into a warning and only `commandsModel.sendToDevice`, when the task is loaded on the device, refuses.
  * - A vehicle already in the air is not taking off: nothing to check (a low battery there is `battery_low`'s business).
- * - No reading (nothing arrived, or the slot reports 0, which is what an empty cache holds) is NOT checked, and says
- *   nothing: a device with no battery telemetry (a simulation, a boat) would never fly otherwise, and a warning on
- *   each of its missions is noise. It fails OPEN on purpose; a real 0% is told from "no data" by nobody (TODO).
+ * - No reading (`batteryLevel` is null until the first sample, or not a number) is NOT checked, and says nothing: a
+ *   device with no battery telemetry (a simulation, a boat) would never fly otherwise, and a warning on each of its
+ *   missions is noise. It fails OPEN on purpose. A 0 IS a reading (an empty battery, or a source that reports 0
+ *   all the time: that one is refused too, and the operator's `allowLowBattery` is the way out).
  * @param {object} task a normalized task
  * @param {object} device ({ name, deviceModel })
  * @param {object} [position] the device's cached position (`attributes.batteryLevel`, `attributes.flightPhase`)
@@ -258,8 +259,10 @@ export function batteryProblems(task, device, position) {
   const phase = position?.attributes?.flightPhase;
   if (phase === FLIGHT_PHASE.TAKEOFF || phase === FLIGHT_PHASE.IN_AIR || phase === FLIGHT_PHASE.LANDING) return [];
 
-  const level = Number(position?.attributes?.batteryLevel);
-  if (!(level > 0)) return [];
+  const reading = position?.attributes?.batteryLevel;
+  if (reading == null) return [];
+  const level = Number(reading);
+  if (!Number.isFinite(level)) return [];
   const minimum = deviceModelsModel.minTakeoffBatteryOf(device.deviceModel) ?? BATTERY_MIN_TAKEOFF_PERCENT;
   if (level >= minimum) return [];
   const message = `${device.name} has ${level}% battery, below the ${minimum}% minimum to take off`;

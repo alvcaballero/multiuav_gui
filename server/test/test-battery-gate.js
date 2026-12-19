@@ -50,7 +50,14 @@ describe('batteryProblems', () => {
   test('no reading is not checked: it fails open, so a device without battery telemetry can still fly', () => {
     assert.deepEqual(batteryProblems(task, device, undefined), []);
     assert.deepEqual(batteryProblems(task, device, { attributes: {} }), []);
-    assert.deepEqual(batteryProblems(task, device, at(0)), [], '0 is what an empty cache holds');
+    assert.deepEqual(batteryProblems(task, device, at(null)), [], 'null is what the cache holds until the first sample');
+    assert.deepEqual(batteryProblems(task, device, at(NaN)), [], 'not a number is no reading either');
+  });
+
+  test('a 0% reading is a reading: an empty battery does not take off', () => {
+    const [problem] = batteryProblems(task, device, at(0));
+    assert.equal(problem.level, PROBLEM_LEVEL.ERROR);
+    assert.match(problem.message, /x500_1 has 0% battery/);
   });
 
   test('a vehicle already in the air is not taking off', () => {
