@@ -7,8 +7,10 @@
 #    x = Este, y = Norte, z = Arriba
 #  La columna con la torre queda en el origen; las otras dos columnas
 #  quedan hacia el Oeste (-x), a ±col_dy en y.
-#  Con nacelle_heading_deg = 90 el rotor mira al Este (+x), alejándose de
-#  las otras dos columnas.
+#  El azimFront de la instancia gira la plataforma (y todo lo que cuelga de
+#  ella). nacelle_heading_deg es un rumbo ABSOLUTO (respecto al norte): con
+#  90 el rotor mira al Este con cualquier azimFront. Solo con azimFront = 0
+#  queda además alejándose de las otras dos columnas.
 #
 #  Jerarquía (réplica de la escena de Blender):
 #    platform
@@ -342,8 +344,15 @@ links:
   - name: nacelle
     class: nacelle
     parent: tower
+    # Forma lineal (insem 0.3): value = 90 - nacelle_heading_deg + azimFront. `azim_front: true`:
+    # nacelle_heading_deg es un rumbo de brújula ABSOLUTO y el joint se mide en el marco de la torre,
+    # que ya está girado por el azimFront de la instancia (mismo criterio que wind-turbine). Sin él,
+    # una instancia con azimFront ≠ 0 apuntaba el rotor desviado ese ángulo.
     joint:
-      { type: revolute, origin: { xyz: [0, 0, 'tower_height'] }, axis: [0, 0, 1], value: '90 - nacelle_heading_deg' }
+      type: revolute
+      origin: { xyz: [0, 0, 'tower_height'] }
+      axis: [0, 0, 1]
+      value: { state: nacelle_heading_deg, scale: -1, offset: 90, azim_front: true }
     semantic:
       material: carcasa GFRP
       description: Góndola. +x local apunta al rotor.
@@ -384,7 +393,7 @@ links:
       type: revolute
       origin: { xyz: ['overhang', 0, 'hub_axis_height'], rpy_deg: [0, '-shaft_tilt_deg', 0] }
       axis: [1, 0, 0]
-      value: 'rotor_azimuth_deg'
+      value: { state: rotor_azimuth_deg }
     semantic:
       material: fundición + spinner GFRP
       typical_defects: [grietas en spinner, tornillería, daño por rayo]
@@ -402,7 +411,7 @@ links:
   - <<: *blade
     name: blade_A
     parent: hub
-    joint: { type: revolute, origin: { xyz: [0, 0, 'hub_radius'] }, axis: [0, 0, 1], value: 'blade_pitch_deg' }
+    joint: { type: revolute, origin: { xyz: [0, 0, 'hub_radius'] }, axis: [0, 0, 1], value: { state: blade_pitch_deg } }
   - <<: *blade
     name: blade_B
     parent: hub
@@ -411,7 +420,7 @@ links:
         type: revolute,
         origin: { xyz: [0, '-hub_radius*sin(radians(120))', 'hub_radius*cos(radians(120))'], rpy_deg: [120, 0, 0] },
         axis: [0, 0, 1],
-        value: 'blade_pitch_deg',
+        value: { state: blade_pitch_deg },
       }
   - <<: *blade
     name: blade_C
@@ -421,5 +430,5 @@ links:
         type: revolute,
         origin: { xyz: [0, '-hub_radius*sin(radians(240))', 'hub_radius*cos(radians(240))'], rpy_deg: [240, 0, 0] },
         axis: [0, 0, 1],
-        value: 'blade_pitch_deg',
+        value: { state: blade_pitch_deg },
       }

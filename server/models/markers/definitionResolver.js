@@ -37,6 +37,7 @@ export class DefinitionResolveError extends Error {
 
 function evalScalar(x, ns) {
   if (x === undefined || x === null) return undefined;
+  if (isLinearForm(x)) return linearValue(x, ns);
   if (typeof x === 'number') return x;
   if (typeof x === 'boolean') return x ? 1 : 0;
   if (typeof x === 'string') {
@@ -210,27 +211,76 @@ function applyStateOverrides(state, ns, overrides) {
 // which draws the model unrotated).
 const AZIM_FRONT = 'azim_front';
 
+// ─── Linear state form (insem 0.3; docs/insem/schema-plan.md › 8) ────────────
+// The state of an instance (and its azimFront) enters a definition ONLY through
+// `{state: <name>, scale?: <expr>, offset?: <expr>, azim_front?: <bool>}` =
+// `offset + scale·state (+ azim_front)`, never inside an expression string. So the
+// GCS evaluates a definition ONCE per type (evaluateDefinition: scale/offset to
+// numbers, the form kept) and each reader resolves the form with the instance's
+// state, without an expression parser (the planner, lib/model.py). A plain object
+// with `state` is recognised by its structure, like a table (`table`/`stations`).
+const LINEAR_KEYS = new Set(['state', 'scale', 'offset', AZIM_FRONT]);
+// The numeric state keys of the definition, kept in the namespace under a symbol:
+// evaluateExpression only reads own STRING keys, so an expression cannot reach it.
+const STATE_KEYS = Symbol('stateKeys');
+
+export function isLinearForm(x) {
+  return x !== null && typeof x === 'object' && !Array.isArray(x) && Object.hasOwn(x, 'state');
+}
+
+const stateDefault = (entry) =>
+  entry && typeof entry === 'object' && !Array.isArray(entry) && 'value' in entry ? entry.value : entry;
+
+function numericStateKeys(state) {
+  return new Set(Object.keys(state).filter((key) => typeof stateDefault(state[key]) === 'number'));
+}
+
+// The shape of a linear form, the same for both modes: unknown keys, a `state`
+// that is not a declared numeric state, or a non-boolean `azim_front` are refused.
+function checkLinearForm(form, ns) {
+  const unknown = Object.keys(form).filter((key) => !LINEAR_KEYS.has(key));
+  if (unknown.length) {
+    throw new DefinitionResolveError(
+      `Linear state form with unknown keys ${JSON.stringify(unknown)} (allowed: state, scale, offset, azim_front)`
+    );
+  }
+  if (typeof form.state !== 'string' || !ns[STATE_KEYS]?.has(form.state)) {
+    throw new DefinitionResolveError(`Linear state form: "${form.state}" is not a numeric state declared in \`state\``);
+  }
+  if (form[AZIM_FRONT] !== undefined && typeof form[AZIM_FRONT] !== 'boolean') {
+    throw new DefinitionResolveError(`Linear state form: "${AZIM_FRONT}" must be true or false`);
+  }
+}
+
+// The value of a linear form for ONE instance: `ns` carries its state and azimFront.
+function linearValue(form, ns) {
+  checkLinearForm(form, ns);
+  const scale = form.scale === undefined ? 1 : evalScalar(form.scale, ns);
+  const offset = form.offset === undefined ? 0 : evalScalar(form.offset, ns);
+  return offset + scale * ns[form.state] + (form[AZIM_FRONT] ? ns[AZIM_FRONT] : 0);
+}
+
 function buildNamespace(doc, overrides, azimFront = 0) {
   const state = doc.state || doc.state_defaults || {};
-  for (const block of [doc.parameters, state, doc.derived]) {
-    if (block && Object.hasOwn(block, AZIM_FRONT)) {
-      throw new DefinitionResolveError(`"${AZIM_FRONT}" is reserved: it is the instance's azimFront`, {
-        link: AZIM_FRONT,
-      });
-    }
-  }
-  const ns = {};
+  checkReserved(doc, state);
+  const ns = { [STATE_KEYS]: numericStateKeys(state) };
   for (const [key, value] of Object.entries(doc.parameters || {})) {
+    if (isLinearForm(value)) {
+      throw new DefinitionResolveError('A parameter cannot depend on the state', { link: `parameters.${key}` });
+    }
     ns[key] = evalScalar(value, ns);
   }
   for (const [key, entry] of Object.entries(state)) {
-    const value = entry && typeof entry === 'object' && !Array.isArray(entry) && 'value' in entry ? entry.value : entry;
+    const value = stateDefault(entry);
     if (typeof value === 'number') ns[key] = value;
   }
   applyStateOverrides(state, ns, overrides);
   ns[AZIM_FRONT] = Number.isFinite(azimFront) ? azimFront : 0;
   for (const [key, expr] of Object.entries(doc.derived || {})) {
     try {
+      if (isLinearForm(expr)) {
+        throw new DefinitionResolveError('A derived value cannot depend on the state');
+      }
       ns[key] = evalScalar(expr, ns);
     } catch (err) {
       if (err instanceof DefinitionResolveError) {
@@ -240,6 +290,16 @@ function buildNamespace(doc, overrides, azimFront = 0) {
     }
   }
   return ns;
+}
+
+function checkReserved(doc, state) {
+  for (const block of [doc.parameters, state, doc.derived]) {
+    if (block && Object.hasOwn(block, AZIM_FRONT)) {
+      throw new DefinitionResolveError(`"${AZIM_FRONT}" is reserved: it is the instance's azimFront`, {
+        link: AZIM_FRONT,
+      });
+    }
+  }
 }
 
 // `capsule`/`beam` don't have a `pose` at all — they run from point `a` to
@@ -380,6 +440,281 @@ export function resolveDefinitionModel(id, content, overrides) {
   return { format: doc.format ?? null, links };
 }
 
+// ─── One evaluation per type: the planner's input ────────────────────────────
+// docs/insem/schema-plan.md › 8. Same document, with every `expr` key turned into a
+// number: only those keys are evaluated (names, vocabulary and text are left as they
+// are, so a text key can never break it: D7). The state never enters an expression
+// here: the namespace is parameters + derived only, and a linear form is kept with
+// numeric scale/offset for the planner to resolve per instance. So the result is the
+// same for every instance of the type. Unknown keys inside a link are passed through
+// untouched (rejecting them is the 0.3 schema's job, phase 4); unknown top-level keys
+// are dropped, since today they only hold YAML anchors.
+
+const TOP_LEVEL_KEYS = [
+  'format',
+  'asset',
+  'parameters',
+  'state',
+  'state_defaults',
+  'derived',
+  'tables',
+  'overview',
+  'links',
+];
+const OFFSET_KEYWORDS = new Set(['half_width', 'half_depth', 'radius']);
+const SCALAR_GEOMETRY_KEYS = ['radius', 'radius_bottom', 'radius_top', 'length', 'segments'];
+const VECTOR_GEOMETRY_KEYS = ['size', 'a', 'b', 'up'];
+
+const isPlainObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+const isTableSpec = (x) => isPlainObject(x) && ('table' in x || 'stations' in x || 'values' in x);
+
+// The state names (and azim_front) an expression mentions, for a useful error.
+function stateNamesIn(expr, ns) {
+  const names = expr.match(/[A-Za-z_][A-Za-z0-9_]*/g) || [];
+  return [...new Set(names.filter((name) => ns[STATE_KEYS].has(name) || name === AZIM_FRONT))];
+}
+
+function constScalar(x, ns, where) {
+  if (typeof x === 'number') return x;
+  if (typeof x === 'string') {
+    try {
+      return evaluateExpression(x, ns);
+    } catch (err) {
+      const used = stateNamesIn(x, ns);
+      const message = used.length
+        ? `Uses the state (${used.join(', ')}) inside an expression: the state only enters through the linear form {state, scale, offset, azim_front}`
+        : err.message;
+      throw new DefinitionResolveError(message, { link: where, expression: x });
+    }
+  }
+  throw new DefinitionResolveError(`Expected a number or expression, got ${JSON.stringify(x)}`, {
+    link: where,
+    expression: String(x),
+  });
+}
+
+// An `expr` key: a number, an expression of constants, or a linear form, kept with
+// numeric scale/offset (defaults written out, so the reader needs none).
+function constSlot(x, ns, where) {
+  if (!isLinearForm(x)) return constScalar(x, ns, where);
+  try {
+    checkLinearForm(x, ns);
+  } catch (err) {
+    err.link = where;
+    throw err;
+  }
+  const form = {
+    state: x.state,
+    scale: x.scale === undefined ? 1 : constScalar(x.scale, ns, `${where}.scale`),
+    offset: x.offset === undefined ? 0 : constScalar(x.offset, ns, `${where}.offset`),
+  };
+  if (x[AZIM_FRONT]) form[AZIM_FRONT] = true;
+  return form;
+}
+
+// A list of `expr` keys, nested lists included (`views`, `axis`).
+function constArray(arr, ns, where) {
+  if (!Array.isArray(arr)) {
+    throw new DefinitionResolveError(`Expected a list, got ${JSON.stringify(arr)}`, { link: where });
+  }
+  return arr.map((v, i) =>
+    Array.isArray(v) ? constArray(v, ns, `${where}[${i}]`) : constSlot(v, ns, `${where}[${i}]`)
+  );
+}
+
+// Copies `src`, replacing the given keys (when present) by fn(value, path).
+function withEvaluated(src, where, fields) {
+  const out = { ...src };
+  for (const [key, fn] of Object.entries(fields)) {
+    if (Object.hasOwn(src, key)) out[key] = fn(src[key], `${where}.${key}`);
+  }
+  return out;
+}
+
+function constPose(pose, ns, where) {
+  if (!isPlainObject(pose)) throw new DefinitionResolveError('Expected {xyz, rpy_deg}', { link: where });
+  const arr = (v, p) => constArray(v, ns, p);
+  return withEvaluated(pose, where, { xyz: arr, rpy_deg: arr });
+}
+
+// `width`/`depth` of a primitive, `offset` given as a table: a named table, an inline
+// table or a scalar/linear form.
+function constTableOrSlot(spec, ns, tables, where) {
+  if (isPlainObject(spec) && 'table' in spec) {
+    if (!Object.hasOwn(tables, spec.table)) {
+      throw new DefinitionResolveError(`Unknown table "${spec.table}"`, { link: where });
+    }
+    return { ...spec };
+  }
+  if (isTableSpec(spec)) {
+    const arr = (v, p) => constArray(v, ns, p);
+    return withEvaluated(spec, where, { stations: arr, values: arr });
+  }
+  return constSlot(spec, ns, where);
+}
+
+function constGeometry(g, ns, tables, where) {
+  if (!isPlainObject(g)) throw new DefinitionResolveError('A primitive must be a mapping', { link: where });
+  const fields = { pose: (v, p) => constPose(v, ns, p) };
+  for (const key of SCALAR_GEOMETRY_KEYS) fields[key] = (v, p) => constSlot(v, ns, p);
+  for (const key of VECTOR_GEOMETRY_KEYS) fields[key] = (v, p) => constArray(v, ns, p);
+  fields.width = (v, p) => constTableOrSlot(v, ns, tables, p);
+  fields.depth = (v, p) => constTableOrSlot(v, ns, tables, p);
+  return withEvaluated(g, where, fields);
+}
+
+// `at`/`at_m`: a fraction (or metres) or a [from, to] range.
+const constPointOrRange = (ns) => (v, p) => (Array.isArray(v) ? constArray(v, ns, p) : constSlot(v, ns, p));
+
+function constSurface(s, ns, tables, where) {
+  const arr = (v, p) => constArray(v, ns, p);
+  return withEvaluated(s, where, {
+    axis: arr,
+    position: arr,
+    views: arr,
+    // `±x/±y/±z` (frame of the primitive) stays; a vector (frame of the link) is evaluated.
+    direction: (v, p) => (Array.isArray(v) ? constArray(v, ns, p) : v),
+    // A keyword stays; a table, a number, an expression or a linear form is evaluated.
+    offset: (v, p) => (typeof v === 'string' && OFFSET_KEYWORDS.has(v) ? v : constTableOrSlot(v, ns, tables, p)),
+  });
+}
+
+function constFeature(f, ns, where) {
+  const arr = (v, p) => constArray(v, ns, p);
+  const slot = (v, p) => constSlot(v, ns, p);
+  return withEvaluated(f, where, {
+    at: constPointOrRange(ns),
+    at_m: constPointOrRange(ns),
+    azimuth_deg: slot,
+    offset: slot,
+    position: arr,
+    views: arr,
+  });
+}
+
+function constList(list, where, fn) {
+  if (!Array.isArray(list)) throw new DefinitionResolveError('Expected a list', { link: where });
+  return list.map((item, i) => {
+    const path = `${where}[${item?.id ?? i}]`;
+    if (!isPlainObject(item)) throw new DefinitionResolveError('Expected a mapping', { link: path });
+    return fn(item, path);
+  });
+}
+
+function constInspection(insp, ns, tables, where) {
+  if (!isPlainObject(insp)) throw new DefinitionResolveError('`inspection` must be a mapping', { link: where });
+  return withEvaluated(insp, where, {
+    recommended: (r, p) => withEvaluated(r, p, { gsd_mm: (v, q) => constSlot(v, ns, q) }),
+    zones: (zones, p) =>
+      Object.fromEntries(
+        Object.entries(zones).map(([name, z]) => [
+          name,
+          withEvaluated(z, `${p}.${name}`, { range: (v, q) => constArray(v, ns, q) }),
+        ])
+      ),
+    surfaces: (list, p) => constList(list, p, (s, q) => constSurface(s, ns, tables, q)),
+    features: (list, p) => constList(list, p, (f, q) => constFeature(f, ns, q)),
+  });
+}
+
+function constLink(link, ns, tables, index) {
+  if (!isPlainObject(link)) throw new DefinitionResolveError(`links[${index}] must be a mapping`);
+  const where = `links[${link.name ?? index}]`;
+  const out = withEvaluated(link, where, {
+    joint: (j, p) =>
+      withEvaluated(j, p, {
+        origin: (v, q) => constPose(v, ns, q),
+        axis: (v, q) => constArray(v, ns, q),
+        value: (v, q) => constSlot(v, ns, q),
+      }),
+    inspection: (v, p) => constInspection(v, ns, tables, p),
+  });
+  if (Object.hasOwn(link, 'geometry')) {
+    // A bare mapping is a list of one, as both readers already treat it.
+    const raw = Array.isArray(link.geometry) ? link.geometry : link.geometry ? [link.geometry] : [];
+    out.geometry = raw.map((g, i) => constGeometry(g, ns, tables, `${where}.geometry[${g?.id ?? i}]`));
+  }
+  return out;
+}
+
+// D8: names unique, every parent a link (or world), no cycles. The planner resolved
+// this late ("Padres no resueltos"); the 3D resolver never looked.
+function checkTree(links) {
+  const names = new Set();
+  for (const link of links) {
+    if (typeof link.name !== 'string' || !link.name) {
+      throw new DefinitionResolveError('Every link needs a `name`');
+    }
+    if (names.has(link.name)) {
+      throw new DefinitionResolveError(`Duplicate link name "${link.name}"`, { link: link.name });
+    }
+    names.add(link.name);
+  }
+  const parentOf = new Map(links.map((l) => [l.name, l.parent ?? 'world']));
+  for (const [name, parent] of parentOf) {
+    if (parent !== 'world' && !names.has(parent)) {
+      throw new DefinitionResolveError(`Unknown parent "${parent}"`, { link: name });
+    }
+  }
+  for (const start of parentOf.keys()) {
+    const seen = new Set([start]);
+    for (let p = parentOf.get(start); p !== 'world'; p = parentOf.get(p)) {
+      if (seen.has(p)) throw new DefinitionResolveError(`Cycle in the link tree through "${p}"`, { link: start });
+      seen.add(p);
+    }
+  }
+}
+
+/**
+ * Evaluates a definition ONCE for its type: the same document with every `expr` key
+ * as a number and the YAML anchors expanded, without any instance state. A linear
+ * state form stays (numeric `scale`/`offset`) for the reader to resolve per instance.
+ * Throws DefinitionResolveError `{message, link (the path), expression}` on an
+ * expression that does not evaluate, one that uses the state, a malformed linear
+ * form, an unknown table, or a broken link tree.
+ * @param {string} source - the definition YAML
+ * @returns {Object} the evaluated document (plain JSON)
+ */
+export function evaluateDefinition(source) {
+  const doc = parseDefinition(source);
+  if (!isPlainObject(doc)) throw new DefinitionResolveError('A definition must be a mapping');
+  if (!Array.isArray(doc.links)) throw new DefinitionResolveError('`links` must be a list');
+
+  const state = doc.state || doc.state_defaults || {};
+  checkReserved(doc, state);
+  const ns = { [STATE_KEYS]: numericStateKeys(state) };
+  const constants = (block, name) => {
+    const out = {};
+    for (const [key, value] of Object.entries(block || {})) {
+      const where = `${name}.${key}`;
+      if (isLinearForm(value)) {
+        throw new DefinitionResolveError(`A ${name} value cannot depend on the state`, { link: where });
+      }
+      out[key] = ns[key] = constScalar(value, ns, where);
+    }
+    return out;
+  };
+
+  const out = {};
+  for (const key of TOP_LEVEL_KEYS) if (Object.hasOwn(doc, key)) out[key] = doc[key];
+  if (doc.parameters) out.parameters = constants(doc.parameters, 'parameters');
+  if (doc.derived) out.derived = constants(doc.derived, 'derived');
+  const tables = {};
+  for (const [key, spec] of Object.entries(doc.tables || {})) {
+    const arr = (v, p) => constArray(v, ns, p);
+    tables[key] = withEvaluated(spec, `tables.${key}`, { stations: arr, values: arr });
+  }
+  if (doc.tables) out.tables = tables;
+  if (doc.overview) {
+    out.overview = withEvaluated(doc.overview, 'overview', {
+      front: (f, p) => withEvaluated(f, p, { axis: (v, q) => constArray(v, ns, q) }),
+    });
+  }
+  out.links = doc.links.map((link, i) => constLink(link, ns, tables, i));
+  checkTree(out.links);
+  return out;
+}
+
 // ─── Per-instance joints (the 3D scene) ──────────────────────────────────────
 // The scene poses each ElementItem's GLB from its own state (see the client's
 // scene3d/models/applyJoints.js). Only the joints are resolved, not the
@@ -399,9 +734,6 @@ function loadStoredDefinition(id) {
   storedDocs.set(filePath, { mtimeMs, doc });
   return doc;
 }
-
-const stateDefault = (entry) =>
-  entry && typeof entry === 'object' && !Array.isArray(entry) && 'value' in entry ? entry.value : entry;
 
 // An item's `attributes` mix the YAML state with other per-item parameters,
 // and a state may be non-numeric (`operational_status: parked`). Only the

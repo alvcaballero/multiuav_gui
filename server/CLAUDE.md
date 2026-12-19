@@ -1254,8 +1254,10 @@ La GCS es el único evaluador de expresiones de un `definition.yaml` (`docs/inse
 forma lineal `{state, scale?, offset?, azim_front?}` = `offset + scale·estado (+ azim_front)`, que se reconoce por
 estructura (un mapa con `state`). `definitionResolver.js` la entiende en los dos caminos por instancia (vista previa
 y joints de la escena 3D) y `evaluateDefinition` evalúa el documento por tipo, dejándola con `scale`/`offset`
-numéricos. Los tres definitions de fábrica todavía usan el estado en expresiones (migración: fase 1, paso 3), así que
-hoy el endpoint `evaluated` les responde 422; la vista previa y la escena siguen funcionando con los dos formatos.
+numéricos. Los definitions de fábrica ya están escritos así (joints de estado de los aerogeneradores, carros y ganchos
+de la grúa) y `test/test-definition-evaluate.js` falla si alguno deja de evaluar por tipo. Un definition del usuario
+que todavía use el estado dentro de una expresión sigue funcionando en la vista previa y la escena, pero el endpoint
+`evaluated` le responde 422 nombrando la clave.
 
 ### Archivos relevantes
 

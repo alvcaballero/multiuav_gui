@@ -30,6 +30,7 @@ markersRouter.delete('/types/:id', elementTypesController.delete);
 markersRouter.get('/types/:id/icon', elementTypesController.serveIcon);
 markersRouter.get('/types/:id/model', elementTypesController.serveModel);
 markersRouter.get('/types/:id/definition', elementTypesController.serveDefinition);
+markersRouter.get('/types/:id/definition/evaluated', elementTypesController.serveEvaluatedDefinition);
 markersRouter.post('/types/:id/definition/model', elementTypesController.resolveDefinition);
 markersRouter.post('/types/:id/icon', setIconAssetType, upload.single('file'), elementTypesController.uploadIcon);
 markersRouter.post('/types/:id/model', setModelAssetType, upload.single('file'), elementTypesController.uploadModel);

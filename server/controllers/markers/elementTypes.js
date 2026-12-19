@@ -3,7 +3,11 @@ import path from 'path';
 import fs from 'fs';
 import { parse } from 'yaml';
 import { elementTypesModel, ElementTypeError } from '../../models/markers/elementTypes.js';
-import { resolveDefinitionModel, DefinitionResolveError } from '../../models/markers/definitionResolver.js';
+import {
+  resolveDefinitionModel,
+  evaluateDefinition,
+  DefinitionResolveError,
+} from '../../models/markers/definitionResolver.js';
 import { validateElementType, validatePartialElementType, normalizeTypeName } from '../../schemas/zod/markers.js';
 import { logger } from '../../common/logger.js';
 
@@ -157,6 +161,24 @@ export const elementTypesController = {
     const filePath = await elementTypesModel.getAssetPathById(req.params.id, 'definition');
     if (!filePath) return res.status(404).json({ error: 'Definition not found' });
     res.type('yaml').sendFile(filePath);
+  },
+
+  // The stored definition evaluated ONCE for its type (evaluateDefinition): every
+  // expression a number, anchors expanded, the state left as linear forms for the
+  // planner to resolve per instance. A stored file that does not evaluate is a 422:
+  // the request is fine, the file is not.
+  async serveEvaluatedDefinition(req, res) {
+    try {
+      const filePath = await elementTypesModel.getAssetPathById(req.params.id, 'definition');
+      if (!filePath) return res.status(404).json({ error: 'Definition not found' });
+      res.json(evaluateDefinition(fs.readFileSync(filePath, 'utf8')));
+    } catch (error) {
+      if (error instanceof DefinitionResolveError) {
+        return res.status(422).json({ error: error.message, link: error.link, expression: error.expression });
+      }
+      logger.error('Error evaluating definition', { error: error.message });
+      res.status(500).json({ error: error.message });
+    }
   },
 
   // Resolves the definition file into a plain link tree (expressions already

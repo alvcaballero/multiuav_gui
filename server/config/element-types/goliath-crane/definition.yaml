@@ -95,7 +95,7 @@ links:
   - name: gantry
     class: frame
     inspectable: false
-    joint: {type: prismatic, axis: [0, 1, 0], value: "gantry_position_m"}
+    joint: {type: prismatic, axis: [0, 1, 0], value: {state: gantry_position_m}}
 
   # ---------------- vigas principales -------------------------------
   - name: girder_north
@@ -117,8 +117,8 @@ links:
         - {id: bottom, pattern: face_grid, prim: box, face: "-z", description: Ala inferior}
         - {id: rail,   pattern: sweep, axis: [["-girder_length/2", 0, "girder_height"], ["girder_length/2", 0, "girder_height"]], direction: [0, 0, 1], offset: 0.3, description: Carril del carro superior}
       features:
-        - {id: weld_rigid_N_out, class: critical_weld, position: ["-span/2 - rigid_section/2 - 0.3", 0, 0], views: [[-1, 0, -0.8], [0, 1, -0.8]], description: Unión viga-pata rígida, cordón exterior}
-        - {id: weld_rigid_N_in,  class: critical_weld, position: ["-span/2 + rigid_section/2 + 0.3", 0, 0], views: [[1, 0, -0.8], [0, 1, -0.8]], description: Unión viga-pata rígida, cordón interior}
+        - {id: weld_rigid_N_out, class: critical_weld, position: ["-span/2 - rigid_section/2 - 0.3", 0, 0], views: [[-1, 0, -0.8], [0, 1, -0.8]], description: "Unión viga-pata rígida, cordón exterior"}
+        - {id: weld_rigid_N_in,  class: critical_weld, position: ["-span/2 + rigid_section/2 + 0.3", 0, 0], views: [[1, 0, -0.8], [0, 1, -0.8]], description: "Unión viga-pata rígida, cordón interior"}
         - {id: weld_flex_N,      class: critical_weld, position: ["span/2 - flex_section/2 - 0.3", 0, 0],  views: [[1, 0, -0.8], [0, 1, -0.8]], description: Unión viga-rótula pata flexible}
         - {id: midspan_N,    class: fatigue_hotspot, position: [0, 0, 0], views: [[0, 0, -1]], description: Ala inferior en centro de vano}
         - {id: light_W,      class: aviation_light, position: ["-girder_length/2 + 1", 0, "girder_height + 0.6"], views: [[0, 0, 1]]}
@@ -236,7 +236,7 @@ links:
   - name: upper_trolley
     class: trolley
     parent: gantry
-    joint: {type: prismatic, origin: {xyz: [0, 0, "girder_top_z"]}, axis: [1, 0, 0], value: "upper_trolley_x"}
+    joint: {type: prismatic, origin: {xyz: [0, 0, "girder_top_z"]}, axis: [1, 0, 0], value: {state: upper_trolley_x}}
     semantic: {description: Carro superior sobre las dos vigas con caseta de maquinaria y tambores de elevación, typical_defects: [ruedas, topes, carcasa, cables de alimentación]}
     geometry:
       - {id: body, type: box, size: ["upper_trolley_len", "upper_trolley_wid", "upper_trolley_hgt"], pose: {xyz: [0, 0, "upper_trolley_hgt/2"]}}
@@ -251,21 +251,23 @@ links:
     parent: upper_trolley
     joint: {type: fixed}
     semantic: {description: Cables de elevación y aparejo del carro superior, typical_defects: [hilos rotos, deformación de cable, desgaste de poleas, gancho]}
+    # La altura del gancho es estado: entra por la forma lineal (insem 0.3), z local = altura - girder_top_z.
+    # El cable baja hasta el gancho, así que su largo sigue al estado y el sweep no inspecciona cable que no está.
     geometry:
-      - {id: ropes, type: capsule, a: [0, 0, 0], b: [0, 0, "upper_hook_height_m - girder_top_z + 2.5"], radius: "rope_radius"}
-      - {id: block, type: box, size: [3, 5, 4], pose: {xyz: [0, 0, "upper_hook_height_m - girder_top_z"]}}
+      - {id: ropes, type: capsule, a: [0, 0, 0], b: [0, 0, {state: upper_hook_height_m, offset: "2.5 - girder_top_z"}], radius: "rope_radius"}
+      - {id: block, type: box, size: [3, 5, 4], pose: {xyz: [0, 0, {state: upper_hook_height_m, offset: "-girder_top_z"}]}}
     inspection:
       recommended: {gsd_mm: 1.0}
       surfaces:
         - {id: ropes_W, pattern: sweep, prim: ropes, direction: [-1, 0, 0], offset: radius}
         - {id: ropes_E, pattern: sweep, prim: ropes, direction: [1, 0, 0], offset: radius}
       features:
-        - {id: hook_U, class: hook_block, position: [0, 0, "upper_hook_height_m - girder_top_z"], offset: 2.5, views: [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]]}
+        - {id: hook_U, class: hook_block, position: [0, 0, {state: upper_hook_height_m, offset: "-girder_top_z"}], offset: 2.5, views: [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]]}
 
   - name: lower_trolley
     class: trolley
     parent: gantry
-    joint: {type: prismatic, origin: {xyz: [0, 0, "girder_bottom_z"]}, axis: [1, 0, 0], value: "lower_trolley_x"}
+    joint: {type: prismatic, origin: {xyz: [0, 0, "girder_bottom_z"]}, axis: [1, 0, 0], value: {state: lower_trolley_x}}
     semantic: {description: Carro inferior que rueda por carriles interiores entre las vigas}
     geometry:
       - {id: body, type: box, size: ["lower_trolley_len", "lower_trolley_wid", "lower_trolley_hgt"], pose: {xyz: [0, 0, "lower_trolley_hgt/2"]}}
@@ -278,9 +280,10 @@ links:
     parent: lower_trolley
     joint: {type: fixed}
     semantic: {description: Cables y aparejo del carro inferior}
+    # Igual que upper_hoist: la altura del gancho entra por la forma lineal, z local = altura - girder_bottom_z.
     geometry:
-      - {id: ropes, type: capsule, a: [0, 0, 0], b: [0, 0, "lower_hook_height_m - girder_bottom_z + 2.5"], radius: "rope_radius"}
-      - {id: block, type: box, size: [3, 4, 4], pose: {xyz: [0, 0, "lower_hook_height_m - girder_bottom_z"]}}
+      - {id: ropes, type: capsule, a: [0, 0, 0], b: [0, 0, {state: lower_hook_height_m, offset: "2.5 - girder_bottom_z"}], radius: "rope_radius"}
+      - {id: block, type: box, size: [3, 4, 4], pose: {xyz: [0, 0, {state: lower_hook_height_m, offset: "-girder_bottom_z"}]}}
     inspection:
       recommended: {gsd_mm: 1.0}
       surfaces:
