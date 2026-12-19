@@ -71,9 +71,9 @@ import {
 
 /**
  * @typedef {Object} InterRouteCollision
- * @property {{id: number, name: string, uav: string, segmentIndex: number}} routeA
- * @property {{id: number, name: string, uav: string, segmentIndex: number}} routeB
- * @property {Point3D} point - Point of closest approach between the two segments
+ * @property {{id: number, name: string, uav: string, segmentIndex: number, hold?: boolean}} routeA - `hold`: this UAV is stopped at waypoint `segmentIndex`
+ * @property {{id: number, name: string, uav: string, segmentIndex: number, hold?: boolean}} routeB
+ * @property {Point3D} point - Point of closest approach between the two segments (the waypoint, for a hold)
  * @property {number} distance - Spatial distance at closest approach (meters)
  * @property {number} timeA - Estimated time routeA's UAV reaches the point (seconds from mission start)
  * @property {number} timeB - Estimated time routeB's UAV reaches the point (seconds from mission start)
@@ -538,6 +538,39 @@ function computeStartTimes(items, timings) {
 }
 
 /**
+ * The waypoints where the UAV stays still, with the absolute time interval it does.
+ * @param {{arrive: number[], depart: number[]}} timing
+ * @param {Object} route
+ * @param {number} start - Absolute start time of the route
+ * @returns {{wp: number, pos: Point3D, t0: number, t1: number}[]}
+ */
+function holdsOf(timing, route, start) {
+  const holds = [];
+  for (let k = 0; k < timing.arrive.length; k++) {
+    if (timing.depart[k] > timing.arrive[k]) {
+      holds.push({
+        wp: k,
+        pos: normalizePosition(route.wp[k].pos),
+        t0: start + timing.arrive[k],
+        t1: start + timing.depart[k],
+      });
+    }
+  }
+  return holds;
+}
+
+/**
+ * The closest pair of instants of two time intervals, one in each. They coincide when the intervals
+ * overlap (the UAVs are in the same place at the same time).
+ * @returns {[number, number]}
+ */
+function closestTimes(a0, a1, b0, b1) {
+  const lo = Math.max(a0, b0);
+  if (lo <= Math.min(a1, b1)) return [lo, lo];
+  return a1 < b0 ? [a1, b0] : [a0, b1];
+}
+
+/**
  * Find UAV-to-UAV collision risks between routes: pairs of segments (from
  * different UAVs) that pass close to each other in space AND whose estimated
  * arrival times at that point are close together. This is the GCS's 4D
@@ -545,8 +578,11 @@ function computeStartTimes(items, timings) {
  * Times follow the task graph: a task (task_id + depends_on) starts when the last of its
  * dependencies ends, and each waypoint adds its dwell (`action.stay` + INSPECTION_DWELL
  * everywhere when `mode_trace` is 1 or 2). Plain routes (no task_id) all start at t=0.
- * Limit (TODO.md › Colisiones respetando el grafo de tareas): the time is compared
- * only at each segment pair's closest approach.
+ * A UAV that stops at a waypoint (dwell) is a still piece with a time interval [arrive, depart]:
+ * it conflicts with another UAV's leg or stop within the same spatial threshold when the time
+ * intervals are within the time window (reported with `hold: true`, `segmentIndex` = the waypoint).
+ * Limit (TODO.md › Colisiones respetando el grafo de tareas): between two MOVING legs the time is
+ * compared only at each segment pair's closest approach.
  * @param {Object[]} routes - Tasks (mission.tasks: device, params) or legacy routes (mission.route: uav, attributes)
  * @param {Object} [options]
  * @param {number} [options.spatialThreshold] - Meters; default INTER_ROUTE_DEFAULTS.SPATIAL_THRESHOLD
@@ -583,6 +619,7 @@ export function findInterRouteCollisions(routes, options = {}) {
       const deviceA = routeA.device ?? routeA.uav;
       const deviceB = routeB.device ?? routeB.uav;
       if (deviceA && deviceB && deviceA === deviceB) continue; // same UAV can't collide with itself
+      const pairStart = conflicts.length;
 
       for (let a = 0; a < wpA.length - 1; a++) {
         const segA = { start: normalizePosition(wpA[a].pos), end: normalizePosition(wpA[a + 1].pos) };
@@ -611,6 +648,56 @@ export function findInterRouteCollisions(routes, options = {}) {
               timeDiff,
             });
           }
+        }
+      }
+
+      // A UAV that STOPS (dwell) sits at one point for a whole interval; the leg check above only sees the
+      // instant it arrives or leaves. Compare each hold with the other UAV's legs and holds. A place where this
+      // pair already has a conflict (a leg crossing or another hold) is not reported twice.
+      const holdsA = holdsOf(timings[i], routeA, starts[i]);
+      const holdsB = holdsOf(timings[j], routeB, starts[j]);
+
+      const pushHold = (holdIsA, hold, otherRoute, otherSegment, otherIsHold, otherT0, otherT1, distance) => {
+        const [tHold, tOther] = closestTimes(hold.t0, hold.t1, otherT0, otherT1);
+        const timeDiff = Math.abs(tHold - tOther);
+        if (timeDiff > timeWindow) return;
+        if (conflicts.slice(pairStart).some((c) => distance3D(c.point, hold.pos) <= spatialThreshold)) return;
+        const mine = { ...label(holdIsA ? routeA : routeB, hold.wp), hold: true };
+        const theirs = { ...label(otherRoute, otherSegment), ...(otherIsHold ? { hold: true } : {}) };
+        conflicts.push({
+          routeA: holdIsA ? mine : theirs,
+          routeB: holdIsA ? theirs : mine,
+          point: hold.pos,
+          distance,
+          timeA: holdIsA ? tHold : tOther,
+          timeB: holdIsA ? tOther : tHold,
+          timeDiff,
+        });
+      };
+
+      // holds of one UAV against the legs of the other
+      for (const [holds, holdIsA, otherRoute, otherWp, otherTimings, otherStart] of [
+        [holdsA, true, routeB, wpB, timings[j], starts[j]],
+        [holdsB, false, routeA, wpA, timings[i], starts[i]],
+      ]) {
+        for (const hold of holds) {
+          for (let k = 0; k < otherWp.length - 1; k++) {
+            const seg = { start: normalizePosition(otherWp[k].pos), end: normalizePosition(otherWp[k + 1].pos) };
+            const closest = closestPointsBetweenSegments({ start: hold.pos, end: hold.pos }, seg);
+            if (closest.distance > spatialThreshold) continue;
+            const flight = otherTimings.arrive[k + 1] - otherTimings.depart[k];
+            const tLeg = otherStart + otherTimings.depart[k] + closest.tB * flight;
+            pushHold(holdIsA, hold, otherRoute, k, false, tLeg, tLeg, closest.distance);
+          }
+        }
+      }
+
+      // a hold against a hold
+      for (const hA of holdsA) {
+        for (const hB of holdsB) {
+          const distance = distance3D(hA.pos, hB.pos);
+          if (distance > spatialThreshold) continue;
+          pushHold(true, hA, routeB, hB.wp, true, hB.t0, hB.t1, distance);
         }
       }
     }

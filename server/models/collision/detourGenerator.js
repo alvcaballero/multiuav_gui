@@ -424,7 +424,7 @@ export function resolveCollisions(mission, obstacles) {
     if (finalValidation.valid) {
       report.push(`Route ${route.id ?? route.task_id}: All collisions resolved successfully`);
     } else {
-      report.push(`Route ${route.id ?? route.task_id}: WARNING -${finalValidation.collisions.length} collisions remain`);
+      report.push(`Route ${route.id ?? route.task_id}: WARNING - ${finalValidation.collisions.length} collisions remain`);
     }
   }
 

@@ -110,6 +110,76 @@ describe('4D UAV-UAV collision check over tasks[]', () => {
     });
   });
 
+  describe('a UAV stopped at a crossing (the whole interval counts, not only arriving/leaving)', () => {
+    // A reaches (0,0,10) at 10 s, stays `stay` s and leaves; B flies the (0,-x)->(0,x) line and passes (0,0) at x/5 s.
+    const stoppedA = (stay) => [
+      { type: 'takeoff', pos: [-50, 0, 10] },
+      { type: 'inspection', pos: [0, 0, 10], action: { stay } },
+      { type: 'transit', pos: [50, 0, 10] },
+    ];
+    const passerB = (crossAt) => [
+      { type: 'takeoff', pos: [0, -SPEED * crossAt, 10] },
+      { type: 'transit', pos: [0, SPEED * crossAt, 10] },
+    ];
+
+    test('B crosses while A is stopped there (A: 10-40 s, B: 25 s) -> one conflict', () => {
+      const conflicts = findInterRouteCollisions([task('T1', 'uav_1', stoppedA(30)), task('T2', 'uav_2', passerB(25))]);
+      assert.equal(conflicts.length, 1);
+      const [c] = conflicts;
+      assert.equal(c.routeA.hold, true);
+      assert.equal(c.routeA.segmentIndex, 1); // the waypoint where it is stopped
+      assert.equal(c.routeB.hold, undefined);
+      assert.equal(c.timeDiff, 0); // B is inside A's interval
+      assert.ok(Math.abs(c.timeB - 25) < 1e-6);
+      assert.deepEqual(c.point, { x: 0, y: 0, z: 10 });
+    });
+
+    test('same flight, A does not stop: arriving at 10 and passing at 25 are 15 s apart -> no conflict', () => {
+      const conflicts = findInterRouteCollisions([task('T1', 'uav_1', stoppedA(0)), task('T2', 'uav_2', passerB(25))]);
+      assert.equal(conflicts.length, 0);
+    });
+
+    test('B passes just after A leaves (A: 10-40 s) inside the window, and out of it', () => {
+      const after = (t) => findInterRouteCollisions([task('T1', 'uav_1', stoppedA(30)), task('T2', 'uav_2', passerB(t))]);
+      const [near] = after(45); // 5 s after A left
+      assert.ok(Math.abs(near.timeDiff - 5) < 1e-6, `timeDiff ${near.timeDiff}`);
+      assert.equal(after(60).length, 0); // 20 s after
+    });
+
+    test('works when the stopped UAV is the second task (T2) too', () => {
+      const [c] = findInterRouteCollisions([task('T1', 'uav_1', passerB(25)), task('T2', 'uav_2', stoppedA(30))]);
+      assert.equal(c.routeB.hold, true);
+      assert.equal(c.routeA.hold, undefined);
+      assert.equal(c.timeDiff, 0);
+    });
+
+    test('both stopped at the same place at overlapping times -> one conflict, not several', () => {
+      // B arrives 3 m away from A's stop at 25 s and stays 5 s: its intervals overlap A's 10-40 s
+      const stoppedB = [
+        { type: 'takeoff', pos: [3, -125, 10] },
+        { type: 'inspection', pos: [3, 0, 10], action: { stay: 5 } },
+        { type: 'transit', pos: [3, 50, 10] },
+      ];
+      const conflicts = findInterRouteCollisions([task('T1', 'uav_1', stoppedA(30)), task('T2', 'uav_2', stoppedB)]);
+      assert.equal(conflicts.length, 1);
+      assert.equal(conflicts[0].timeDiff, 0);
+    });
+
+    test('two stops far apart in space never conflict, however much they overlap in time', () => {
+      const far = [
+        { type: 'takeoff', pos: [0, 500, 10] },
+        { type: 'inspection', pos: [0, 600, 10], action: { stay: 60 } },
+      ];
+      assert.equal(findInterRouteCollisions([task('T1', 'uav_1', stoppedA(30)), task('T2', 'uav_2', far)]).length, 0);
+    });
+
+    test('the stop respects the task graph: T2 depends on T1, so it cannot cross while T1 is stopped', () => {
+      // T2 starts when T1 ends (50 s: 10 + 30 stay + 10): it crosses at 50 + 25 = 75 s, 35 s after T1 left
+      const tasks = [task('T1', 'uav_1', stoppedA(30)), task('T2', 'uav_2', passerB(25), ['T1'])];
+      assert.equal(findInterRouteCollisions(tasks).length, 0);
+    });
+  });
+
   test('a long enough stop takes the conflict away', () => {
     const mission = { tasks: [task('T1', 'uav_1', legA({ stay: 30 })), task('T2', 'uav_2', legB())] };
     assert.equal(validateMissionCollission(mission, []).valid, true);

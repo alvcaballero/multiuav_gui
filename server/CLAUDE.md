@@ -377,8 +377,9 @@ the UAV-to-UAV separation check (4D: space + time, `findInterRouteCollisions` in
 `POST /missions/validate` and `/resolve`. It reads `tasks[]` (through `normalizeMission`, via `missionLegs`) and the legacy `route[]`:
 a task starts when the latest of its `depends_on` ends (a legacy route has none: t=0), and each waypoint adds
 its dwell time (`action.stay` always, plus `INSPECTION_DWELL` 3 s, a guess, at EVERY waypoint when the task's
-`params.mode_trace` is 1 or 2, the "+stop" modes; with 0, 3 or none a photo/gimbal adds nothing). The time is
-compared only at each segment pair's closest approach (see `TODO.md` › Colisiones respetando el grafo de
+`params.mode_trace` is 1 or 2, the "+stop" modes; with 0, 3 or none a photo/gimbal adds nothing). A UAV stopped at a waypoint counts as a still piece over its whole
+`[arrive, depart]` interval (conflict `hold: true`: against another UAV's leg or stop within `SPATIAL_THRESHOLD` and
+`TIME_WINDOW`). Between two MOVING legs the time is compared only at each segment pair's closest approach (see `TODO.md` › Colisiones respetando el grafo de
 tareas). `MissionTask.initTime` is created with the graph but `editTask` restamps it the first
 time the task is `commanded` (its real start), so the report windows of two tasks on one device do not overlap; a
 task that never got commanded keeps the creation time.

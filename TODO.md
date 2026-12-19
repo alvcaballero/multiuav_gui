@@ -110,7 +110,8 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
   - El tiempo detenido es una estimación: `action.stay` explícito (siempre) + `INSPECTION_DWELL` (3 s) en CADA
     waypoint de una tarea con `params.mode_trace` 1 o 2 (los modos "+stop"); con 0, 3 o sin `mode_trace` no suma
     nada, ni por foto ni por gimbal. Medirlo en vuelo real y ajustar la constante
-  - El tiempo solo se compara en el punto de máximo acercamiento de cada par de tramos (±`TIME_WINDOW`): dos UAVs
+  - Entre dos tramos EN MOVIMIENTO el tiempo solo se compara en el punto de máximo acercamiento (±`TIME_WINDOW`); un
+    dron detenido sí se compara por todo su intervalo `[arrive, depart]`. Dos UAVs
     que vuelan en paralelo a menos de `SPATIAL_THRESHOLD` durante un tramo largo se miran en un solo instante
   - Quién lo llama: solo `POST /missions/validate` (y `/resolve`), es decir la tool MCP `validate_mission` del planner
     LLM viejo. Ni `POST /missions/plans`, ni `/missions/load`, ni `initMission` lo corren: una misión manual o la
