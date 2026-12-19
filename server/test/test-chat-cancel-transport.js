@@ -9,7 +9,6 @@ import { GeminiHandler } from '../models/chat/handlers/geminiHandler.js';
 import { MCPclient } from '../models/chat/mcpClient.js';
 import { EveOrchestrator, deps } from '../models/chat/eveOrchestrator.js';
 import { ChatHistoryManager } from '../models/chat/chatHistoryManager.js';
-import { chatController } from '../controllers/chat.js';
 import { MessageOrchestrator } from '../models/chat/chat.js';
 import { chatRouter } from '../routes/chat.js';
 
@@ -170,7 +169,9 @@ describe('Eve cancellation', () => {
 
 describe('chat cancellation HTTP endpoint', () => {
   it('routes the request to the chat engine and exposes cancellation errors', async (t) => {
-    t.mock.method(chatController, '_resolveEngine', async () => 'eve');
+    // The engine of a chat is what its stored metadata opted into (chatEngines.engineOf)
+    const storedEngine = (engine) => t.mock.method(ChatHistoryManager, 'getChatMetadata', async () => ({ engine }));
+    storedEngine('eve');
     t.mock.method(EveOrchestrator, 'cancel', async (id) => ({ cancelled: id === 'chat-route' }));
     const app = express();
     app.use('/api/chat', chatRouter);
@@ -184,12 +185,12 @@ describe('chat cancellation HTTP endpoint', () => {
     const response = await fetch(url, { method: 'POST' });
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { chatId: 'chat-route', cancelled: true });
-    t.mock.method(chatController, '_resolveEngine', async () => 'legacy');
+    storedEngine('legacy');
     t.mock.method(MessageOrchestrator, 'cancel', async () => ({ cancelled: false }));
     const legacy = await fetch(url, { method: 'POST' });
     assert.equal(legacy.status, 200);
     assert.deepEqual(await legacy.json(), { chatId: 'chat-route', cancelled: false });
-    t.mock.method(chatController, '_resolveEngine', async () => 'eve');
+    storedEngine('eve');
     t.mock.method(EveOrchestrator, 'cancel', async () => {
       throw new Error('unavailable');
     });

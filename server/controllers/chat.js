@@ -1,6 +1,6 @@
 import { MessageOrchestrator } from '../models/chat/chat.js';
 import { EveOrchestrator } from '../models/chat/eveOrchestrator.js';
-import { ChatHistoryManager } from '../models/chat/chatHistoryManager.js';
+import { chatEngines } from '../models/chat/chatEngines.js';
 import { SubAgentManager } from '../models/chat/subAgentManager.js';
 import { setAgentForChat } from '../models/chat/agents/index.js';
 import { chatAgents, ChatAgentError } from '../models/chat/chatAgentRegistry.js';
@@ -11,18 +11,8 @@ export class chatController {
     MessageOrchestrator.initializeLLMProvider(provider, apiKey, options);
   }
 
-  /**
-   * Which orchestrator a chat runs on. Defaults to 'legacy' (MessageOrchestrator)
-   * unless the chat's metadata explicitly opted into 'eve' at creation
-   * (see `createChat`). A chat with no row yet (new chatId) is 'legacy'.
-   * @param {string} chatId
-   * @returns {Promise<'legacy'|'eve'>}
-   */
-  static async _resolveEngine(chatId) {
-    if (!chatId) return 'legacy';
-    const metadata = await ChatHistoryManager.getChatMetadata(chatId);
-    return metadata.engine === 'eve' ? 'eve' : 'legacy';
-  }
+  // Which engine runs a chat is `chatEngines.engineOf(chatId)` (models/chat/chatEngines.js): the handlers below ask
+  // it and talk to the engine through its port, none of them knows which one it got.
 
   static async sendMessage(req, res) {
     const { message, chatId } = req.body;
@@ -32,29 +22,19 @@ export class chatController {
       return res.status(400).json({ error: 'Message is required.' });
     }
 
-    const engine = await chatController._resolveEngine(effectiveChatId);
-    if (engine === 'eve') {
-      try {
-        const result = await EveOrchestrator.processMessage(effectiveChatId, message);
-        return res.json(result);
-      } catch (error) {
-        logger.error('Error in chatController.sendMessage (eve):', error);
-        return res.status(500).json({ error: error.message || 'Failed to get eve response.' });
-      }
-    }
-
-    if (!MessageOrchestrator.isReady()) {
-      // 503, not 500: nothing broke in this request, the service is not up (yet): a client may retry.
-      logger.error('LLM Provider not initialized.');
-      return res.status(503).json({ error: 'AI service not ready.', status: MessageOrchestrator.status() });
-    }
-
+    let engine;
     try {
-      const aiResponse = await MessageOrchestrator.processMessage(effectiveChatId, message);
-      res.json({ ...aiResponse });
+      engine = await chatEngines.engineOf(effectiveChatId);
+      if (!engine.isReady()) {
+        // 503, not 500: nothing broke in this request, the service is not up (yet): a client may retry.
+        logger.error(`The ${engine.name} engine is not ready.`);
+        return res.status(503).json({ error: 'AI service not ready.', status: engine.status() });
+      }
+      const aiResponse = await engine.processMessage(effectiveChatId, message);
+      return res.json({ ...aiResponse });
     } catch (error) {
-      logger.error('Error in chatController.sendMessage:', error);
-      res.status(500).json({ error: error.message || 'Failed to get AI response.' });
+      logger.error(`Error in chatController.sendMessage (${engine?.name}):`, error);
+      return res.status(500).json({ error: error.message || 'Failed to get a response.' });
     }
   }
 
@@ -71,14 +51,8 @@ export class chatController {
       logger.info(`Created new chat for message: ${effectiveChatId}`);
     }
 
-    const engine = await chatController._resolveEngine(effectiveChatId);
-    if (engine === 'eve') {
-      const result = await EveOrchestrator.processMessage(effectiveChatId, message);
-      return { ...result, chatId: effectiveChatId };
-    }
-
-    // Process message and return result with chatId
-    const result = await MessageOrchestrator.processMessage(effectiveChatId, message);
+    const engine = await chatEngines.engineOf(effectiveChatId);
+    const result = await engine.processMessage(effectiveChatId, message);
     return { ...result, chatId: effectiveChatId };
   }
 
@@ -90,23 +64,17 @@ export class chatController {
    * yet — until it does, treat the value as an audit hint, not a permission.
    */
   static async respondToApproval({ chatId, responses, responderPrincipalId = null }) {
-    // eve owns the approval of its chats: the answer goes to eve, not to ChatToolApproval. The
-    // operator is not recorded there (the GCS has no users), `responderPrincipalId` is a hint.
-    if ((await chatController._resolveEngine(chatId)) === 'eve') {
-      return EveOrchestrator.respondToInput(chatId, responses);
-    }
-    return MessageOrchestrator.respondToApproval(chatId, responses, { responderPrincipalId });
+    // Where the answer goes is the engine's business: legacy resolves its own ChatToolApproval, eve owns the
+    // approval of its chats and records no operator (the GCS has no users).
+    const engine = await chatEngines.engineOf(chatId);
+    return engine.respondToInput(chatId, responses, { responderPrincipalId });
   }
 
   static async getPendingApprovals(req, res) {
     const { chatId } = req.params;
     try {
-      const engine = await chatController._resolveEngine(chatId);
-      const requests =
-        engine === 'eve'
-          ? await EveOrchestrator.getPendingApprovals(chatId)
-          : await MessageOrchestrator.getPendingApprovals(chatId);
-      res.json({ requests });
+      const engine = await chatEngines.engineOf(chatId);
+      res.json({ requests: await engine.getPendingApprovals(chatId) });
     } catch (error) {
       logger.error('Error in chatController.getPendingApprovals:', error);
       res.status(500).json({ error: error.message || 'Failed to load pending approvals.' });
@@ -116,8 +84,8 @@ export class chatController {
   static async cancelMessage(req, res) {
     const { chatId } = req.params;
     try {
-      const engine = await chatController._resolveEngine(chatId);
-      const result = await (engine === 'eve' ? EveOrchestrator : MessageOrchestrator).cancel(chatId);
+      const engine = await chatEngines.engineOf(chatId);
+      const result = await engine.cancel(chatId);
       // Eve confirms termination over the durable stream; the HTTP response only
       // acknowledges that its cancellation request was accepted.
       return res.json({ chatId, ...result });
