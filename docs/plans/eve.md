@@ -14,7 +14,7 @@ entonces pasan a `TODO.md` y las decisiones a `docs/decisions/eve.md`.
 
 ## 1. Por qué
 
-El bridge actual (`server/models/chat/eveOrchestrator.js`, `eveClient.js`) trata el stream
+El bridge actual (`server/models/chat/eve/eveOrchestrator.js`, `eveClient.js`) trata el stream
 de eve como request/response: lo drena hasta `session.waiting` y devuelve el último
 `message.completed` como texto. Eve es un log de eventos durable, no un request/response.
 Consecuencias verificadas contra capturas reales (eve 0.81.1):
@@ -165,7 +165,7 @@ mismo scratchpad que las anteriores (copiar a `server/test/fixtures/eve/`).
 UI (ChatPanel / ToolApprovalGate)
    ▲  WS: assistant message, busy, tool_approval_requested/resolved (+ eventos nuevos)
    │
-EveRelay  (server/models/chat/eveRelay.js)  ── un lector por chat, en background
+EveRelay  (server/models/chat/eve/eveRelay.js)  ── un lector por chat, en background
    │  reduce eventos → estado de turno, persiste cursor, proyecta a items de chat
    ▼
 eveClient.js ── HTTP ──► eve  (/eve/v1/session…)
@@ -419,10 +419,10 @@ cd server && pnpm test                      # nunca `node --test` pelado (usa la
 | Pieza | Dónde |
 |---|---|
 | Registro de agentes (`EVE_AGENTS`, `EVE_URL` compatible, `EVE_DEFAULT_AGENT`) | `config/config.js` |
-| Cliente HTTP (reintento de `session_not_ready`, `410`, `inputResponses`, `cancel`, URL propia) | `models/chat/eveClient.js` |
-| Reducer puro de eventos | `models/chat/eveEvents.js` |
-| Lector en background con cursor, reconexión y dedupe | `models/chat/eveRelay.js` |
-| Orquestador (no espera), `respondToInput`, `cancel`, `resumeOpenTurns` | `models/chat/eveOrchestrator.js` |
+| Cliente HTTP (reintento de `session_not_ready`, `410`, `inputResponses`, `cancel`, URL propia) | `models/chat/eve/eveClient.js` |
+| Reducer puro de eventos | `models/chat/eve/eveEvents.js` |
+| Lector en background con cursor, reconexión y dedupe | `models/chat/eve/eveRelay.js` |
+| Orquestador (no espera), `respondToInput`, `cancel`, `resumeOpenTurns` | `models/chat/eve/eveOrchestrator.js` |
 | Auditoría para los dos motores | `ChatInputAudit` + `models/chat/inputAudit.js`; hooks en `chat.js` |
 | Eventos nuevos: `CHAT_ACTIVITY`, `CHAT_TOOL_APPROVAL_FAILED` | `eventBus.js`, `chatEvents.js`, `websocketSubscriber.js` |
 | Tarjeta única generalizada, actividad, fallos de aprobación | `client/` (`ToolApprovalGate.jsx`, `inputRequest.js`, `store/chat.js`) |

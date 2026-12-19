@@ -19,7 +19,7 @@ server/
 │   ├── mavlink/                 # MAVLink device protocol (MavlinkServer, links, mavlinkMessages)
 │   ├── lidar/                   # On-demand 3D point cloud for a viewer: PointCloud2 parse, reduce by level, binary frame (see On-demand slots)
 │   ├── gateways/                # One command gateway per device protocol (see Device Communication Protocols)
-│   ├── chat/                    # LLM chat orchestrator, provider handlers, agent profiles (see below)
+│   ├── chat/                    # LLM chat: legacy/ (own turn loop + providers), eve/ (eve bridge), shared stores and registries, agents/ (see below)
 │   ├── commands/                # Device commands: sendCommand, command schema, encoder registry, PX4 VehicleCommand builder
 │   ├── mission/                 # Mission/route state machines, XYZ<->geodetic conversion, encoders
 │   ├── collision/                # UAV-to-UAV (4D, "inter-route") and obstacle collision detection/validation
@@ -905,8 +905,19 @@ never cancel by raw goalId outside it, or the registry goes stale. HTTP routes:
 
 **Architecture** (`models/chat/`):
 
-- **Message Orchestrator** (`chat.js`, `MessageOrchestrator`): central turn loop — builds context, calls the LLM, dispatches tool calls (MCP + local), recurses until the turn finishes or hits the iteration cap
-- **LLM Factory** (`handlers/llmFactory.js`, `LLMFactory`): picks a handler by `LLMProvider` (`config.js`). Three transports, not one class per vendor:
+Where a file lives says which engine it belongs to (the engines are explained below, under "The engine of a chat"):
+
+| Folder | What | Files |
+| ------ | ---- | ----- |
+| `legacy/` | the engine the GCS runs itself: its LLM turn loop, tools and approvals | `chat.js` (`MessageOrchestrator`), `mcpClient.js`, `toolApproval.js`, `toolApprovalStore.js`, `approvalSweeper.js`, `subAgentManager.js`, `subAgentRegistry.js`, `subAgentSweeper.js`, `turnContext.js`, `allowedTools.js`, `runRecord.js`, `handlers/` (the LLM providers) |
+| `eve/` | the bridge to an eve agent, which runs its own loop | `eveClient.js`, `eveEvents.js`, `eveRelay.js`, `eveOrchestrator.js` |
+| root | what BOTH engines use, and the registries that tell them apart | `chatHistoryManager.js`, `chatEvents.js`, `inputAudit.js`, `messageProjection.js` (stores and events); `chatEngines.js`, `chatAgentRegistry.js` (registries) |
+| `agents/` | the legacy agent profiles (`*.md`). Stays at the root: other repos name this path (`mcp_server`, `llm_mission_evaluator`, `gcs_eevee_assistant`) | `index.js`, `*.md` |
+
+A file that both engines import goes in the root, never in one engine's folder; `legacy/` and `eve/` never import each other (they meet in `chatEngines.js` and in the controller). The names below are given without their folder.
+
+- **Message Orchestrator** (`legacy/chat.js`, `MessageOrchestrator`): central turn loop — builds context, calls the LLM, dispatches tool calls (MCP + local), recurses until the turn finishes or hits the iteration cap
+- **LLM Factory** (`legacy/handlers/llmFactory.js`, `LLMFactory`): picks a handler by `LLMProvider` (`config.js`). Three transports, not one class per vendor:
   - **Responses API** → `openaiHandler.js` (OpenAI only — no third party implements it, so it keeps server-side conversations, `reasoning` items and `allowed_tools`)
   - **Chat Completions** → `openaiCompatibleHandler.js` (`ollama`, `llamacpp`, `openai-compatible`), parametrized by `baseURL` + a preset from `handlers/compatibleProviders.js`
   - **Vendor APIs** → `geminiHandler.js`, `antropicHandler.js`
@@ -915,7 +926,7 @@ never cancel by raw goalId outside it, or the registry goes stale. HTTP routes:
 - **Two parsing invariants** for compatible servers: detect tool calls by the PRESENCE of `tool_calls` (llama.cpp reports `finish_reason: "tool"`, not `"tool_calls"`), and accept `arguments` as string OR object.
 - **Agent profiles** (`agents/*.md`): system prompts as Markdown files with YAML frontmatter, loaded by `agents/index.js`. Each `.md` is a distinct agent persona/tool-set (e.g. `default.md`/`default2.md` general chat, `defaultFast.md`/`plannerFast.md` lighter/faster profiles, `planner.md` the full mission-planning agent — see `mip_planner`/MCP `submit_mission_plan` flow, `verification-mission.md`, `agv.md` for ground vehicles). **`planner.md` is the source of truth; `plannerFast.md` must stay in sync with it** — see PR history for past drift bugs.
 - **Sub-agents** (`subAgentManager.js`, `subAgentRegistry.js`): a chat can spawn child agents (e.g. a verification pass) tracked in an in-memory registry keyed by parent `chatId`; `getContextParams`/`removeSubAgent` let the orchestrator resolve/clean them up
-- **Chat history** (`chatHistoryManager.js`, `messageProjection.js`, `turnContext.js`): persistence and per-provider message-shape projection, so history stored once in DB can be replayed into any provider's expected format
+- **Chat history** (`chatHistoryManager.js`, `messageProjection.js`; `legacy/turnContext.js` builds each turn's context from it): persistence and per-provider message-shape projection, so history stored once in DB can be replayed into any provider's expected format
 - **MCP Client** (`mcpClient.js`): Model Context Protocol client for UAV-specific tools, backed by the `mcp_server/` submodule
 - **Usage tracking** (`chatEvents.js` + `ChatUsage` model): token usage tracked per request/turn/chat
 
@@ -980,7 +991,7 @@ durable `turn.cancelled` event confirms termination; a Stop during initial sessi
 for the accepted message before cancelling it. Errors return HTTP 500 so the UI can retry.
 Cancelling processing does not reverse device commands already dispatched or completed tool effects.
 
-**eve Agent Bridge (`eveClient.js`, `eveEvents.js`, `eveRelay.js`, `eveOrchestrator.js`):**
+**eve Agent Bridge (`eve/`: `eveClient.js`, `eveEvents.js`, `eveRelay.js`, `eveOrchestrator.js`):**
 
 A second, parallel orchestrator that talks to an `eve` agent (`gcs_eevee_assistant`, a sibling
 checkout at `../gcs_eevee_assistant` relative to `llm_planner_gcs/`) over its `<base>/v1/session` HTTP
@@ -1271,8 +1282,8 @@ Sistema dinámico para registrar tipos de elementos de inspección (torres eléc
 | GET    | `/api/markers/types/:id/model`           | Sirve el modelo 3D (`model.glb\|gltf`)                       |
 | POST   | `/api/markers/types/:id/model`           | Sube/reemplaza el modelo 3D                                  |
 | GET    | `/api/markers/types/:id/definition`      | Sirve la definición YAML (`definition.yaml\|yml`)            |
-| GET    | `/api/markers/types/:id/definition/evaluated` | La definición evaluada UNA vez por tipo (`evaluateDefinition`): JSON con cada expresión como número y las anclas expandidas; el estado queda como forma lineal `{state, scale, offset, azim_front}` para que el planner lo resuelva por instancia. 422 si el archivo guardado no evalúa (p. ej. una expresión que usa el estado) |
-| POST   | `/api/markers/types/:id/definition`      | Valida y sube `definition.yaml`                              |
+| GET    | `/api/markers/types/:id/definition/evaluated` | La definición evaluada UNA vez por tipo (`evaluateDefinition`): JSON con cada expresión como número y las anclas expandidas; el estado queda como forma lineal `{state, scale, offset, azim_front}` para que el planner lo resuelva por instancia. `format` pasa de `insem/<v>` a `insem-evaluated/<v>`. 422 si el archivo guardado no evalúa (una expresión que usa el estado, un `format` que no es `insem/<v>`) |
+| POST   | `/api/markers/types/:id/definition`      | Valida y sube `definition.yaml` (400 si es un documento evaluado, `insem-evaluated/`: se guarda la fuente) |
 | POST   | `/api/markers/types/:id/definition/model`| Resuelve la definición a árbol de links/geometrías para preview 3D |
 
 ### La definición: un solo evaluador

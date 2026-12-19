@@ -24,10 +24,10 @@ Rutas relativas a `/home/grvc/work/px4/llm_planner_gcs/multiuav_gcs` (GCS) salvo
 
 ### 1.1 Flujo completo (legacy; eve aparte en 1.6)
 
-1. **Decisión de qué tool se gatea.** `requiresApproval(toolName)` = `TOOL_APPROVAL_REQUIRED.includes(toolName)` (`server/models/chat/toolApproval.js:90`).
+1. **Decisión de qué tool se gatea.** `requiresApproval(toolName)` = `TOOL_APPROVAL_REQUIRED.includes(toolName)` (`server/models/chat/legacy/toolApproval.js:90`).
    La lista sale de la variable de entorno `TOOL_APPROVAL_REQUIRED`, por defecto `load_mission_to_uav,start_mission` (`server/config/config.js:131`).
    `TOOL_APPROVAL_ENFORCE` es opt-out (por defecto activo, `config.js:142`).
-2. **Aparcar el turno.** Cuando el LLM emite tool calls, `_parkForApproval` filtra las gateadas (`server/models/chat/chat.js:557`). Si hay alguna,
+2. **Aparcar el turno.** Cuando el LLM emite tool calls, `_parkForApproval` filtra las gateadas (`server/models/chat/legacy/chat.js:557`). Si hay alguna,
    **aparca todo el lote** (también las de solo lectura; comentario en `chat.js:515-517`). Por cada llamada gateada:
    - construye el input *resuelto* (args del LLM + `contextParams` del subagente; `chat.js:566-570`),
    - lo congela con `freezeToolCall` → `requestId`, `inputHash` sha256 del JSON canónico, `expiresAt` (`toolApproval.js:100-112`; canonización en `:62-85`),

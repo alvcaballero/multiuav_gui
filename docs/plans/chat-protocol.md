@@ -83,14 +83,14 @@ herramientas: `content.mission || content.missionId` → `"Created Mission"`. Qu
 herramienta sabe qué hizo; el cliente no debería deducirlo del shape.
 
 **No existe ningún gate de aprobación humana.**
-El loop de herramientas de `server/models/chat/chat.js` ejecuta `load_mission_to_uav` /
+El loop de herramientas de `server/models/chat/legacy/chat.js` ejecuta `load_mission_to_uav` /
 `start_mission` directamente. El único "gate" es prosa en los prompts `.md` de los agentes,
 no código.
 
 ### 1.2 Lo que sí está bien y no se toca
 
 El server ya normaliza el protocolo de cada proveedor a un vocabulario interno común antes
-de persistir o emitir (`server/models/chat/handlers/antropicHandler.js:158-185` y sus pares
+de persistir o emitir (`server/models/chat/legacy/handlers/antropicHandler.js:158-185` y sus pares
 de OpenAI/Gemini/Ollama). El cliente nunca ve bloques crudos de Anthropic ni de OpenAI. Esa
 capa de abstracción funciona y queda intacta.
 
