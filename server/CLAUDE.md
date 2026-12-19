@@ -374,7 +374,10 @@ systems: `GET /missions/routes` (MCP `resources.ts`) and `POST /missions/sendTas
 the UAV-to-UAV separation check (4D: space + time, `findInterRouteCollisions` in
 `models/collision/collisionDetector.js`, called "inter-route": two segments of different UAVs closer than
 `SPATIAL_THRESHOLD` 10 m whose estimated times differ by ≤ `TIME_WINDOW` 10 s) runs only behind
-`POST /missions/validate` and `/resolve`. It reads `tasks[]` (through `normalizeMission`, via `missionLegs`) and the legacy `route[]`:
+`POST /missions/validate` and `/resolve`. `/validate` returns the conflicts structured in `interRouteCollisions`
+(`[{ routeA, routeB: { id (task_id), name, uav, segmentIndex, hold? }, point, distance, timeA, timeB, timeDiff }]`,
+`[]` when none; with `collision_objects: []` only the UAV separation can fail; test
+`test/test-validate-collisions-api.js`). It reads `tasks[]` (through `normalizeMission`, via `missionLegs`) and the legacy `route[]`:
 a task starts when the latest of its `depends_on` ends (a legacy route has none: t=0), and each waypoint adds
 its dwell time (`action.stay` always, plus `INSPECTION_DWELL` 3 s, a guess, at EVERY waypoint when the task's
 `params.mode_trace` is 1 or 2, the "+stop" modes; with 0, 3 or none a photo/gimbal adds nothing). A UAV stopped at a waypoint counts as a still piece over its whole

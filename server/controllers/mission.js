@@ -393,6 +393,7 @@ class missionController {
         totalCollisions: result.totalCollisions,
         totalWarnings: result.totalWarnings,
         routes: result.routes,
+        interRouteCollisions: result.interRouteCollisions,
         inspection,
         report,
       });
