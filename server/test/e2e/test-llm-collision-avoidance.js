@@ -7,7 +7,7 @@
  * using the real MCP server (validate_mission) and persisting
  * everything in the real SQLite DB.
  *
- * Follows the subAgentPlannerChat pattern from chat.js.
+ * Follows the turn loop of models/chat/legacy/chat.js (MessageOrchestrator), driven by hand.
  *
  * Prerequisites:
  * - MCP server running: cd mcp_server && pnpm dev:http
@@ -32,15 +32,15 @@ process.env.MCP_CONFIG = JSON.stringify({
 process.env.LLM = 'true';
 
 // Dynamic imports (config.js reads env vars at import time)
-const { MCPclient } = await import('../models/chat/mcpClient.js');
-const { LLMFactory } = await import('../models/chat/handlers/llmFactory.js');
-const { ChatHistoryManager } = await import('../models/chat/chatHistoryManager.js');
-const { setAgentForChat, resolveAgentForChat, resolveAgent } = await import('../models/chat/agents/index.js');
-const _sequelize = (await import('../common/sequelize.js')).default;
+const { MCPclient } = await import('../../models/chat/legacy/mcpClient.js');
+const { LLMFactory } = await import('../../models/chat/legacy/handlers/llmFactory.js');
+const { ChatHistoryManager } = await import('../../models/chat/chatHistoryManager.js');
+const { setAgentForChat, resolveAgentForChat, resolveAgent } = await import('../../models/chat/agents/index.js');
+const _sequelize = (await import('../../common/sequelize.js')).default;
 const { encode } = await import('@toon-format/toon');
 const { decode } = await import('@toon-format/toon');
-const { LLMApiKeys, LLMProvider } = await import('../config/config.js');
-const { forceFinishItem } = await import('../models/chat/handlers/baseLLMhandler.js');
+const { LLMApiKeys, LLMProvider } = await import('../../config/config.js');
+const { forceFinishItem } = await import('../../models/chat/legacy/handlers/baseLLMhandler.js');
 
 // ═══════════════════════════════════════════════════════════════════
 // Paths & fixtures
@@ -49,7 +49,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const jsonDir = join(__dirname, '..', 'api', 'json');
 
-const collisionFixture = JSON.parse(readFileSync(join(jsonDir, 'collision_validate.json'), 'utf-8'));
+const collisionFixture = JSON.parse(
+  readFileSync(join(jsonDir, 'llm_validate_mission', 'collision_validate.json'), 'utf-8')
+);
 const verificationPromptBase = resolveAgent('verification-mission').systemPrompt;
 
 // ═══════════════════════════════════════════════════════════════════
