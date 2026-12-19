@@ -7,21 +7,16 @@ import { map } from '../../map/core/mapInstance';
 import { usePreference } from '../../common/util/preferences';
 import { useMissionFile } from '../../common/util/useMissionFile';
 import {
-  commandLoadMission,
   commandMission,
   commandStopMission,
   commandPauseMission,
   commandResumeMission,
 } from '../../common/util/fetchs';
 import { useCatchCallback } from '../../reactHelper';
-import {
-  missionActions,
-  activeMissionsActions,
-  sessionActions,
-  getCommandableMissionId,
-} from '../../store';
+import { missionActions, sessionActions, getCommandableMissionId } from '../../store';
 import { getMissionCentroid } from '../../common/util/missionGeo';
 import SwipeConfirm from '../../common/components/SwipeConfirm';
+import { useLoadMission } from '../mission/useLoadMission';
 import MissionDetailPopover from './menu/MissionDetailPopover';
 import ActiveMissionsPopover from './menu/ActiveMissionsPopover';
 import EventsPopover from './menu/EventsPopover';
@@ -184,22 +179,13 @@ const MenuComponent = () => {
   const defaultZoom = usePreference('zoom', 10);
 
   const commandableMissionId = useSelector(getCommandableMissionId);
-  // Guards against double-click/double-tap firing loadMission twice in a row,
-  // which would create duplicate Mission/Plan/Route rows server-side and
-  // re-send configureMission to the same drones for no reason.
-  const [loadingMission, setLoadingMission] = useState(false);
-  const handleLoadMission = useCatchCallback(async () => {
-    if (loadingMission) return;
-    setLoadingMission(true);
-    try {
-      const res = await commandLoadMission(store.getState().mission);
-      // Select the created mission so it becomes the one commandMission will command.
-      if (res?.missionId != null) dispatch(activeMissionsActions.selectMission(res.missionId));
-      return res;
-    } finally {
-      setLoadingMission(false);
-    }
-  }, [loadingMission, store, dispatch]);
+  // `loading` guards against a double click firing the load twice (duplicate Mission/Plan/Route rows server-side and
+  // configureMission re-sent to the same drones); the hook also asks about a low battery first.
+  const {
+    loadMission: handleLoadMission,
+    loading: loadingMission,
+    lowBatteryDialog,
+  } = useLoadMission();
   const handleCommandMission = useCatchCallback(
     () => commandMission(commandableMissionId),
     [commandableMissionId],
@@ -343,6 +329,7 @@ const MenuComponent = () => {
       <EventsPopover anchor={eventsAnchor} onClose={() => setEventsAnchor(null)} />
 
       {/* ── Confirmaciones ── */}
+      {lowBatteryDialog}
       <SwipeConfirm
         enable={confirmFly}
         onClose={() => setConfirmFly(false)}

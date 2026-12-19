@@ -186,7 +186,9 @@ class missionController {
   static loadMissionManual = async (req, res) => {
     const missionData = req.body?.tasks || req.body?.route ? req.body : (req.body?.mission ?? {});
     try {
-      const response = await missionModel.loadMissionManual(missionData);
+      // `?allowLowBattery=true`: the operator's confirmation in the UI. In the QUERY, never the body: the body IS the
+      // mission (or wraps it), which a planner or the LLM writes, so a flag there would be theirs to set.
+      const response = await missionModel.loadMissionManual(missionData, { allowLowBattery: req.query?.allowLowBattery === 'true' });
       res.json(response);
     } catch (error) {
       logger.error(`Error in loadMissionManual: ${error.message}`);

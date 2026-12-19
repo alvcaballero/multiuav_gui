@@ -1,12 +1,13 @@
-import React, { useRef, Fragment, useEffect } from 'react';
+import React, { Fragment, useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import { AppBar, Toolbar, Container, Typography, Button } from '@mui/material';
 
-import { missionActions, sessionActions, activeMissionsActions } from '../../store';
+import { missionActions, sessionActions } from '../../store';
 import { map } from '../../map/core/mapInstance';
 import MenuItems from './MenuItems';
-import { connectRos, commandLoadMission } from '../../common/util/fetchs';
+import { connectRos } from '../../common/util/fetchs';
+import { useLoadMission } from '../mission/useLoadMission';
 import { useCatch } from '../../reactHelper';
 import { usePreference } from '../../common/util/preferences';
 import { readTextFile, parseKmlElements } from '../../common/util/fileService';
@@ -22,21 +23,9 @@ const Navbar = React.memo(
     const llmEnabled = useSelector((state) => state.session.server?.llmEnabled ?? false);
 
     const handleConnectRos = useCatch(connectRos);
-    // Guards against firing loadMission twice in a row (menu item has no disabled
-    // state to show) — would create duplicate Mission/Plan/Route rows server-side.
-    const loadingMissionRef = useRef(false);
-    const handleCommandLoadMission = useCatch(async () => {
-      if (loadingMissionRef.current) return;
-      loadingMissionRef.current = true;
-      try {
-        const res = await commandLoadMission(mission);
-        // Select the created mission so it becomes the one commandMission will command.
-        if (res?.missionId != null) dispatch(activeMissionsActions.selectMission(res.missionId));
-        return res;
-      } finally {
-        loadingMissionRef.current = false;
-      }
-    });
+    // The hook guards against firing the load twice in a row (this menu item has no disabled state to show) and asks
+    // about a low battery before loading.
+    const { loadMission: handleCommandLoadMission, lowBatteryDialog } = useLoadMission();
     const handleMissionFile = useMissionFile();
     const defaultLatitude = usePreference('latitude', 0);
     const defaultLongitude = usePreference('longitude', 0);
@@ -182,6 +171,8 @@ const Navbar = React.memo(
             ))}
           </Toolbar>
         </Container>
+        {/* A portal: it does not take room in the bar */}
+        {lowBatteryDialog}
       </AppBar>
     );
   },

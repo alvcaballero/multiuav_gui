@@ -198,6 +198,9 @@ export const DEVICE_TIMEOUT_MS = Number(process.env.DEVICE_TIMEOUT_MS) || 30000;
 // One global value for now; per device model is the next step (see TODO).
 export const BATTERY_LOW_PERCENT = Number(process.env.BATTERY_LOW_PERCENT) || 20;
 export const BATTERY_LOW_RESET_MARGIN = Number(process.env.BATTERY_LOW_RESET_MARGIN) || 5;
+// The lowest battery (%) a task may take off with (missionValidator.batteryProblems); a device model's `min_takeoff_battery`
+// wins. Above BATTERY_LOW_PERCENT on purpose: a drone must not launch only to raise `battery_low` at once.
+export const BATTERY_MIN_TAKEOFF_PERCENT = Number(process.env.BATTERY_MIN_TAKEOFF_PERCENT) || 30;
 export const WP_ACCEPTANCE_RADIUS_M = Number(process.env.WP_ACCEPTANCE_RADIUS_M) || 2; // a waypoint counts as reached within this distance (missionWpTracking); a device model's `wp_acceptance_radius` wins
 export const TELEMETRY_CHECK_INTERVAL_MS = Number(process.env.TELEMETRY_CHECK_INTERVAL_MS) || 2000; // per-slot watchdog tick (see models/inspect/telemetryWatchdog.js)
 export const TELEMETRY_SLOT_TIMEOUT_MS = Number(process.env.TELEMETRY_SLOT_TIMEOUT_MS) || 5000; // a slot silent this long is stale; a subscriber may override it with `timeout_s`

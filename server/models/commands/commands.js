@@ -8,7 +8,7 @@ import { CommandType } from '../../config/commandTypes.js';
 import { logger } from '../../common/logger.js';
 import { commandSchema, resolveCommand, validateAttributes } from './commandSchema.js';
 import { commandRegistry, missionTaskForDevice } from './commandRegistry.js';
-import { formatProblem, PROBLEM_LEVEL, taskProblems } from '../mission/missionValidator.js';
+import { formatProblem, PROBLEM_LEVEL, taskProblems, batteryProblems } from '../mission/missionValidator.js';
 import { contentsOf } from './commandEncoders.js';
 import { encodeMsg, hasMsgEncoder } from '../msgEncode.js';
 
@@ -62,7 +62,9 @@ export class commandsModel {
   // manda por ESE endpoint. Un command local (SaveHome) corre en el server, sin endpoint.
   // LoadMission/CommandMission son POR-DEVICE: el fan-out de flota + plan/mission/tasks vive
   // en missionModel (flujo manual) o initMission + missionExecutionSM (flujo automático).
-  static async sendCommand({ deviceId, type, attributes }) {
+  // `options` is the SECOND argument on purpose: `POST /commands/send` hands `req.body` over as the first one, so a flag
+  // inside it would be reachable by any caller of the API (the MCP, the LLM). Only server code passes `options`.
+  static async sendCommand({ deviceId, type, attributes }, { allowLowBattery = false } = {}) {
     logger.info(`sendCommand deviceId=${deviceId} type=${type}`);
     logger.debug(`sendCommand attributes: ${JSON.stringify(attributes)}`);
     if (!(deviceId >= 0)) {
@@ -103,7 +105,7 @@ export class commandsModel {
 
     const endpoint = commands.get(type);
     const response = endpoint
-      ? await this.sendToDevice(device, type, endpoint, attributes)
+      ? await this.sendToDevice(device, type, endpoint, attributes, { allowLowBattery })
       : commandRegistry.localRun(type)({ deviceId, attributes, positions: positionsController });
 
     eventsController.addEvent({
@@ -118,7 +120,7 @@ export class commandsModel {
 
   // Encoder del endpoint → mensaje → gateway del protocolo del device. Un encoder que
   // rechaza (ej. Takeoff sin posición conocida, misión sin task para el device) es un error.
-  static async sendToDevice(device, type, endpoint, attributes) {
+  static async sendToDevice(device, type, endpoint, attributes, { allowLowBattery = false } = {}) {
     // A device without a stored protocol is a ROS one: same default as DeviceSchema and devices.create.
     const protocol = device.protocol ?? 'ros';
     const gateway = getGateway(protocol);
@@ -136,7 +138,11 @@ export class commandsModel {
       try {
         const task = missionTaskForDevice(attributes, device, vehicleType);
         // Only errors refuse: the geometry warnings (estimates) never block a load.
-        const errors = taskProblems(task, device).filter((p) => p.level === PROBLEM_LEVEL.ERROR);
+        const found = taskProblems(task, device);
+        // Taking off is where the battery counts: this is the moment the task is loaded on the vehicle. Only an
+        // operator's manual load may skip it (`allowLowBattery`, never reachable from the HTTP command body).
+        if (!allowLowBattery) found.push(...batteryProblems(task, device, position));
+        const errors = found.filter((p) => p.level === PROBLEM_LEVEL.ERROR);
         if (errors.length > 0) {
           return { state: 'error', msg: `Mission refused: ${errors.map(formatProblem).join('; ')}` };
         }

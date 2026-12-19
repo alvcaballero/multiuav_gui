@@ -95,6 +95,9 @@ export const deviceModelSchema = z
     // m: how close to a waypoint counts as reaching it (the GCS's own tracking, missionWpTracking). A fixed wing
     // cannot pass within the default (WP_ACCEPTANCE_RADIUS_M). Not part of what a planner is told.
     wp_acceptance_radius: positive.optional(),
+    // %: the lowest battery the GCS lets a task take off with (missionValidator.batteryProblems). Not part of what a
+    // planner is told. Absent = BATTERY_MIN_TAKEOFF_PERCENT.
+    min_takeoff_battery: z.number().min(0).max(100).optional(),
     vtol: vtol.optional(),
     obstacle_sensor: obstacleSensor.optional(),
   })

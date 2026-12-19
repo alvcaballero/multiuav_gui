@@ -53,6 +53,9 @@ export class MissionRequestError extends Error {
 // A preview is planned under an id of its own, far from the primary keys of the missions: the planner keys its
 // results by it, and a preview has no row.
 const PREVIEW_ID_BASE = 2_000_000_000;
+
+// The cached position of a device (battery, flight phase): what the validator's battery check reads.
+const positionOfDevice = (device) => positionsController.getByDeviceId(device.id);
 let previewSeq = 0;
 
 // Plans are stored as received, tagged with their format: consumers (client RuteConvert)
@@ -589,7 +592,7 @@ export class missionModel {
       );
     }
 
-    const { problems } = await missionProblems(plan, (deviceName) => devicesController.getByName(deviceName));
+    const { problems } = await missionProblems(plan, (deviceName) => devicesController.getByName(deviceName), positionOfDevice);
     return {
       planner: planner.id,
       plan: withFormatVersion(plan),
@@ -636,7 +639,7 @@ export class missionModel {
       const { tasks } = normalizeMission(mission);
       // A plan asking a device for what it cannot do fails the mission (catch below), same rule
       // as a manual load.
-      await assertMissionValid(mission, (name) => devicesController.getByName(name));
+      await assertMissionValid(mission, (name) => devicesController.getByName(name), positionOfDevice);
       const devices = await this._resolveDevices(tasks);
 
       // Every task pointed at an unknown device → nothing to fly. Fail it explicitly
@@ -950,13 +953,16 @@ export class missionModel {
    * dependents. Returns { missionId, planId, results } (one result per root).
    * Throws TaskGraphError (status 400) on an invalid graph.
    * @param {object} missionData - { tasks: [...] } or legacy { route: [...] }
+   * @param {{ allowLowBattery?: boolean }} [options] the operator's explicit "take off anyway" for the roots loaded
+   *   by THIS request. The tasks the scheduler loads later (dependents) are checked again, and the automatic flow
+   *   has no such option at all.
    */
-  static async loadMissionManual(missionData) {
+  static async loadMissionManual(missionData, { allowLowBattery = false } = {}) {
     logger.info('===== loadMissionManual =====');
     const graph = normalizeMission(missionData);
     // What a task asks of its device that it cannot do refuses the whole load, before anything
     // is persisted (400 with every problem, the same list POST /missions/check gives the editor).
-    await assertMissionValid(missionData, (name) => devicesController.getByName(name));
+    await assertMissionValid(missionData, (name) => devicesController.getByName(name), positionOfDevice);
 
     const storedMission = withFormatVersion(missionData);
     const plan = await this.createMissionPlan(storedMission, { source: 'manual' });
@@ -994,11 +1000,14 @@ export class missionModel {
       let response;
       try {
         response = await withRetry(() =>
-          commandsController.sendCommandDevice({
-            deviceId: device.id,
-            type: CommandType.LOAD_MISSION,
-            attributes: missionForTask(graph, task.task_id),
-          })
+          commandsController.sendCommandDevice(
+            {
+              deviceId: device.id,
+              type: CommandType.LOAD_MISSION,
+              attributes: missionForTask(graph, task.task_id),
+            },
+            { allowLowBattery }
+          )
         );
       } catch (err) {
         response = { state: 'error', msg: err instanceof Error ? err.message : String(err) };
@@ -1126,7 +1135,7 @@ export class missionModel {
    * editor's Validate button shows. `{ ok, problems: [{ level, task, device, wp, field, message }] }`.
    */
   static async checkMission(missionData) {
-    return missionProblems(missionData, (name) => devicesController.getByName(name));
+    return missionProblems(missionData, (name) => devicesController.getByName(name), positionOfDevice);
   }
 
   static convertXYZToGeodetic(missionDataXYZ) {

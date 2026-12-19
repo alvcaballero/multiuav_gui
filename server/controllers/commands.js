@@ -10,8 +10,9 @@ export class commandsController {
     let response = await commandsModel.sendCommand(req.body);
     res.json(response);
   }
-  static async sendCommandDevice({ deviceId, type, attributes }) {
-    let response = await commandsModel.sendCommand({ deviceId, type, attributes });
+  // `options` (server code only, see commandsModel.sendCommand): `{ allowLowBattery }`.
+  static async sendCommandDevice({ deviceId, type, attributes }, options) {
+    let response = await commandsModel.sendCommand({ deviceId, type, attributes }, options);
     return response;
   }
 }

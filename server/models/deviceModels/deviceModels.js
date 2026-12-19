@@ -296,6 +296,16 @@ export class deviceModelsModel {
     return models[deviceModel]?.wp_acceptance_radius ?? null;
   }
 
+  /**
+   * The lowest battery (%) a task may take off with, as the model declares it; null when it does not
+   * (the caller falls back to `BATTERY_MIN_TAKEOFF_PERCENT`).
+   * @param {string|undefined} deviceModel
+   * @returns {number|null}
+   */
+  static minTakeoffBatteryOf(deviceModel) {
+    return models[deviceModel]?.min_takeoff_battery ?? null;
+  }
+
   static platformOf(deviceModel) {
     const model = models[deviceModel];
     if (!model) return null;

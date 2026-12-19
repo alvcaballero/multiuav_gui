@@ -11,7 +11,8 @@
 // is refused, with where (task, waypoint, field) and why. A device that does not exist is a WARNING:
 // the load goes on and that task fails, so its dependents are skipped (the flows' existing rule).
 import { normalizeMission, TaskGraphError, ALTITUDE_REF } from './taskGraph.js';
-import { VEHICLE_TYPE } from '../../config/status.js';
+import { VEHICLE_TYPE, FLIGHT_PHASE } from '../../config/status.js';
+import { BATTERY_MIN_TAKEOFF_PERCENT } from '../../config/config.js';
 import { categoryModel } from '../category.js';
 import { deviceModelsModel } from '../deviceModels/deviceModels.js';
 import { capabilityOfMissionItem } from '../capabilities/capabilityCatalog.js';
@@ -240,12 +241,38 @@ export function taskProblems(task, device) {
 }
 
 /**
+ * Whether the device has enough battery to take this task off. It is a LAUNCH rule, not a plan rule: the battery
+ * of now says nothing about a task that starts hours later in a chain, so `missionProblems` (planning, Validate,
+ * preview) turns it into a warning and only `commandsModel.sendToDevice`, when the task is loaded on the device, refuses.
+ * - A vehicle already in the air is not taking off: nothing to check (a low battery there is `battery_low`'s business).
+ * - No reading (nothing arrived, or the slot reports 0, which is what an empty cache holds) is NOT checked, and says
+ *   nothing: a device with no battery telemetry (a simulation, a boat) would never fly otherwise, and a warning on
+ *   each of its missions is noise. It fails OPEN on purpose; a real 0% is told from "no data" by nobody (TODO).
+ * @param {object} task a normalized task
+ * @param {object} device ({ name, deviceModel })
+ * @param {object} [position] the device's cached position (`attributes.batteryLevel`, `attributes.flightPhase`)
+ * @returns {object[]} problems, at most one
+ */
+export function batteryProblems(task, device, position) {
+  const phase = position?.attributes?.flightPhase;
+  if (phase === FLIGHT_PHASE.TAKEOFF || phase === FLIGHT_PHASE.IN_AIR || phase === FLIGHT_PHASE.LANDING) return [];
+
+  const level = Number(position?.attributes?.batteryLevel);
+  if (!(level > 0)) return [];
+  const minimum = deviceModelsModel.minTakeoffBatteryOf(device.deviceModel) ?? BATTERY_MIN_TAKEOFF_PERCENT;
+  if (level >= minimum) return [];
+  const message = `${device.name} has ${level}% battery, below the ${minimum}% minimum to take off`;
+  return [error(task, { wp: null, field: 'battery', message })];
+}
+
+/**
  * Every problem of a mission, any shape normalizeMission takes.
  * @param {object} missionData
  * @param {(name: string) => Promise<object|null>} findDevice
+ * @param {(device: object) => object|undefined} [positionOf] the device's cached position, for the battery check
  * @returns {Promise<{ ok: boolean, problems: object[] }>} ok = no ERROR (warnings do not block)
  */
-export async function missionProblems(missionData, findDevice) {
+export async function missionProblems(missionData, findDevice, positionOf = () => undefined) {
   let tasks;
   try {
     ({ tasks } = normalizeMission(missionData));
@@ -263,13 +290,17 @@ export async function missionProblems(missionData, findDevice) {
       continue;
     }
     problems.push(...taskProblems(task, device));
+    // Planning is not launching: the battery refuses only when the task is loaded on the device.
+    for (const p of batteryProblems(task, device, positionOf(device))) {
+      problems.push({ ...p, level: PROBLEM_LEVEL.WARNING });
+    }
   }
   return { ok: !problems.some((p) => p.level === PROBLEM_LEVEL.ERROR), problems };
 }
 
 /** Throws MissionValidationError (400) when the mission has an ERROR; returns the warnings. */
-export async function assertMissionValid(missionData, findDevice) {
-  const { ok, problems } = await missionProblems(missionData, findDevice);
+export async function assertMissionValid(missionData, findDevice, positionOf) {
+  const { ok, problems } = await missionProblems(missionData, findDevice, positionOf);
   if (!ok) throw new MissionValidationError(problems);
   return problems;
 }

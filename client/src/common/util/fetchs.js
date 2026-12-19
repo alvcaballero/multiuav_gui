@@ -1,5 +1,6 @@
 import { routesToTasks } from './missionConvert';
 import { CommandType } from './commandTypes';
+import { lowBatteryOfRoots } from './lowBattery';
 
 // Command an already-loaded mission by its id. The mission + tasks were created
 // by commandLoadMission; the server commands each LOADED root task and the
@@ -44,14 +45,31 @@ export const checkMission = async (missions) => {
   return response.json();
 };
 
-export const commandLoadMission = async (missions) => {
+// The low-battery problems the operator must confirm before this mission is loaded (see `lowBattery.js`). A check
+// that cannot be done answers [] on purpose: the load itself says what is wrong with the mission.
+export const lowBatteryProblems = async (missions) => {
+  const tasks = routesToTasks(missions.route);
+  try {
+    const { problems } = await checkMission(missions);
+    return lowBatteryOfRoots(problems, tasks);
+  } catch {
+    return [];
+  }
+};
+
+// `allowLowBattery`: the operator confirmed taking off under the battery minimum. It goes in the QUERY: the body is the
+// mission itself, which a planner or the LLM may write (the server reads it only from the query).
+export const commandLoadMission = async (missions, { allowLowBattery = false } = {}) => {
   const data = { name: missions.name, tasks: routesToTasks(missions.route) };
 
-  const response = await fetch('/api/missions/load', {
-    method: 'POST',
-    body: JSON.stringify(data),
-    headers: { 'Content-Type': 'application/json' },
-  });
+  const response = await fetch(
+    `/api/missions/load${allowLowBattery ? '?allowLowBattery=true' : ''}`,
+    {
+      method: 'POST',
+      body: JSON.stringify(data),
+      headers: { 'Content-Type': 'application/json' },
+    },
+  );
   if (response.ok) {
     const myresponse = await response.json();
     if (myresponse.state === 'error') {
