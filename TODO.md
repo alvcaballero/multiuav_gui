@@ -113,10 +113,10 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
   - Entre dos tramos EN MOVIMIENTO el tiempo solo se compara en el punto de máximo acercamiento (±`TIME_WINDOW`); un
     dron detenido sí se compara por todo su intervalo `[arrive, depart]`. Dos UAVs
     que vuelan en paralelo a menos de `SPATIAL_THRESHOLD` durante un tramo largo se miran en un solo instante
-  - Quién lo llama: solo `POST /missions/validate` (y `/resolve`), es decir la tool MCP `validate_mission` del planner
-    LLM viejo. Ni `POST /missions/plans`, ni `/missions/load`, ni `initMission` lo corren: una misión manual o la
-    del planner_sandbox de `gcs_eevee_assistant` (su gate `validate_and_persist` solo convierte y guarda) no se
-    chequean entre UAVs
+  - Quién lo llama: `POST /missions/validate` (y `/resolve`): la tool MCP `validate_mission` del planner LLM viejo y
+    el gate `validate_and_persist` del planner_sandbox de `gcs_eevee_assistant` (con 2+ drones). Ni
+    `POST /missions/plans`, ni `/missions/load`, ni `initMission` lo corren: una misión manual o la que pide un
+    ExtApp no se chequean entre UAVs
 
 - [ ] **Gate de energía antes de ejecutar** (Server)
   - Hoy `batteryLevel` solo viaja al planner externo como `settings.battery_level` (`server/models/mission/mission.js:346-349`);
