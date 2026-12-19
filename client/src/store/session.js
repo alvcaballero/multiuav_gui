@@ -1,5 +1,6 @@
 import { createSlice } from '@reduxjs/toolkit';
 import { migrateMarkers, migratePlanning, generateLocalId } from './sessionMigration';
+import { loadScene3dOrigin } from './scene3dOrigin';
 
 const { reducer, actions } = createSlice({
   name: 'session',
@@ -28,7 +29,7 @@ const { reducer, actions } = createSlice({
       settingsSchema: {},
     },
     scene3d: {
-      origin: { lat: 37.410381, lng: -6.002094, alt: 400 },
+      origin: loadScene3dOrigin(),
       range: 1000,
     },
   },

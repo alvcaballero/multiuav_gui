@@ -9,6 +9,7 @@ import { chatReducer as chat } from './chat';
 import { activeMissionsReducer as activeMissions } from './activeMissions';
 
 import throttleMiddleware from './throttleMiddleware';
+import { saveScene3dOrigin } from './scene3dOrigin';
 
 const reducer = combineReducers({
   errors,
@@ -39,6 +40,15 @@ export { planningToLegacy, migratePlanning, migrateMarkers } from './sessionMigr
 const store = configureStore({
   reducer,
   middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(throttleMiddleware),
+});
+
+// The reducer stays pure: the 3D origin is written from here, only when it actually changed.
+let lastScene3dOrigin = store.getState().session.scene3d.origin;
+store.subscribe(() => {
+  const origin = store.getState().session.scene3d.origin;
+  if (origin === lastScene3dOrigin) return;
+  lastScene3dOrigin = origin;
+  saveScene3dOrigin(origin);
 });
 
 export { store };
