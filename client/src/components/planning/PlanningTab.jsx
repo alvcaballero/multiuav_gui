@@ -3,7 +3,6 @@ import {
   AccordionSummary,
   AccordionDetails,
   Box,
-  Divider,
   TextField,
   Typography,
 } from '@mui/material';
@@ -99,54 +98,6 @@ const PlanningTab = ({
             )}
             <SelectList Data={missionRequest.loc} setData={setLocations} />
           </div>
-        </AccordionDetails>
-      </Accordion>
-      <Divider />
-      <Accordion>
-        <AccordionSummary expandIcon={<ExpandMore />}>
-          <Typography>Meteo</Typography>
-        </AccordionSummary>
-        <AccordionDetails className={classes.details}>
-          <TextField
-            required
-            fullWidth
-            label="wind speed"
-            type="number"
-            variant="standard"
-            value={12}
-          />
-          <TextField
-            required
-            fullWidth
-            label="Wind direction"
-            type="number"
-            variant="standard"
-            value={12}
-          />
-          <TextField
-            required
-            fullWidth
-            label="Temperature"
-            type="number"
-            variant="standard"
-            value={12}
-          />
-          <TextField
-            required
-            fullWidth
-            label="Humidity"
-            type="number"
-            variant="standard"
-            value={12}
-          />
-          <TextField
-            required
-            fullWidth
-            label="Pressure"
-            type="number"
-            variant="standard"
-            value={12}
-          />
         </AccordionDetails>
       </Accordion>
     </Box>
