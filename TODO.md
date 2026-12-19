@@ -107,8 +107,9 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 
 - [ ] **Colisiones respetando el grafo de tareas**
   - Colisión 2D/3D según el dominio; el desvío vertical (`detourGenerator`) solo para vehículos aéreos
-  - El tiempo detenido es una estimación: `action.stay` explícito + `INSPECTION_DWELL` (3 s) por waypoint con
-    `action.photo` o `action.gimbal`. Medirlo en vuelo real y ajustar la constante
+  - El tiempo detenido es una estimación: `action.stay` explícito (siempre) + `INSPECTION_DWELL` (3 s) en CADA
+    waypoint de una tarea con `params.mode_trace` 1 o 2 (los modos "+stop"); con 0, 3 o sin `mode_trace` no suma
+    nada, ni por foto ni por gimbal. Medirlo en vuelo real y ajustar la constante
   - El tiempo solo se compara en el punto de máximo acercamiento de cada par de tramos (±`TIME_WINDOW`): dos UAVs
     que vuelan en paralelo a menos de `SPATIAL_THRESHOLD` durante un tramo largo se miran en un solo instante
   - Quién lo llama: solo `POST /missions/validate` (y `/resolve`), es decir la tool MCP `validate_mission` del planner

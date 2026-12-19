@@ -13,12 +13,12 @@ const legB = () => [
   { type: 'takeoff', pos: [0, -50, 10] },
   { type: 'inspection', pos: [0, 50, 10] },
 ];
-const task = (task_id, device, wp, depends_on = []) => ({
+const task = (task_id, device, wp, depends_on = [], params = {}) => ({
   task_id,
   device,
   action: 'NAVIGATE',
   depends_on,
-  params: { idle_vel: SPEED },
+  params: { idle_vel: SPEED, ...params },
   wp,
 });
 const route = (id, uav, wp) => ({ id, name: `r${id}`, uav, attributes: { idle_vel: SPEED }, wp });
@@ -67,23 +67,47 @@ describe('4D UAV-UAV collision check over tasks[]', () => {
     assert.equal(fromTasks.interRouteCollisions[0].timeDiff, fromRoutes.interRouteCollisions[0].timeDiff);
   });
 
-  test('time stopped at a waypoint moves the times', () => {
-    // 3 s for the photo (INSPECTION_DWELL) on UAV 1's first waypoint
-    const photo = [task('T1', 'uav_1', legA({ photo: true })), task('T2', 'uav_2', legB())];
-    const [withPhoto] = findInterRouteCollisions(photo);
-    assert.ok(Math.abs(withPhoto.timeA - 13) < 1e-6, `timeA ${withPhoto.timeA}`);
-    assert.ok(Math.abs(withPhoto.timeB - 10) < 1e-6);
+  describe('time stopped at a waypoint follows mode_trace', () => {
+    const timeAOf = (a, b, options) => findInterRouteCollisions([a, b], options)[0]?.timeA;
+    const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-6, `got ${actual}, expected ${expected}`);
 
-    // gimbal 0 is a real angle, still counts
-    const [withGimbal] = findInterRouteCollisions([task('T1', 'uav_1', legA({ gimbal: 0 })), task('T2', 'uav_2', legB())]);
-    assert.ok(Math.abs(withGimbal.timeA - 13) < 1e-6);
+    for (const mode_trace of [1, 2]) {
+      test(`mode_trace ${mode_trace}: INSPECTION_DWELL (3 s) at the waypoints, takeoff included`, () => {
+        const [c] = findInterRouteCollisions([task('T1', 'uav_1', legA(), [], { mode_trace }), task('T2', 'uav_2', legB())]);
+        near(c.timeA, 13); // 3 s at the takeoff waypoint, then 10 s of flight to the crossing
+        near(c.timeB, 10); // the other task (no mode_trace) does not stop
+      });
+    }
 
-    // explicit stay + photo add up: 20 + 3
-    // (23 s apart: widen the window so the pair is still reported and its times can be read)
-    const [withBoth] = findInterRouteCollisions([task('T1', 'uav_1', legA({ stay: 20, photo: true })), task('T2', 'uav_2', legB())], {
-      timeWindow: 100,
+    test('mode_trace 1 delays the dependents by the dwell of EVERY waypoint', () => {
+      // T1 has 2 waypoints: it ends at 3 + 20 + 3 = 26 s, so T2 crosses at 26 + 10 = 36 s
+      const t1 = task('T1', 'uav_1', legA(), [], { mode_trace: 1 });
+      const [c] = findInterRouteCollisions([t1, task('T2', 'uav_2', legB(), ['T1'])], { timeWindow: 100 });
+      near(c.timeB, 36);
     });
-    assert.ok(Math.abs(withBoth.timeA - 33) < 1e-6);
+
+    for (const mode_trace of [0, 3, undefined]) {
+      test(`mode_trace ${mode_trace}: no dwell, not even with a photo, a gimbal or wp.gimbal`, () => {
+        const wps = [
+          { type: 'takeoff', pos: [-50, 0, 10], gimbal: -45, action: { photo: true, gimbal: 0 } },
+          { type: 'inspection', pos: [50, 0, 10], gimbal: -45 },
+        ];
+        near(timeAOf(task('T1', 'uav_1', wps, [], { mode_trace }), task('T2', 'uav_2', legB())), 10);
+      });
+    }
+
+    test('action.stay always adds up, with or without a stop mode', () => {
+      // widen the window: the pair is far apart in time and its times must still be readable
+      const opts = { timeWindow: 100 };
+      near(timeAOf(task('T1', 'uav_1', legA({ stay: 20 }), [], { mode_trace: 0 }), task('T2', 'uav_2', legB()), opts), 30);
+      near(timeAOf(task('T1', 'uav_1', legA({ stay: 20 }), [], { mode_trace: 1 }), task('T2', 'uav_2', legB()), opts), 33);
+    });
+
+    test('legacy route[] attributes.mode_trace is read too', () => {
+      const r1 = { ...route(1, 'uav_1', legA()), attributes: { idle_vel: SPEED, mode_trace: 2 } };
+      const [c] = findInterRouteCollisions([r1, route(2, 'uav_2', legB())]);
+      near(c.timeA, 13);
+    });
   });
 
   test('a long enough stop takes the conflict away', () => {

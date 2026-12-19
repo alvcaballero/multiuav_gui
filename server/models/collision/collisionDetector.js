@@ -92,9 +92,9 @@ const INTER_ROUTE_DEFAULTS = {
   SPATIAL_THRESHOLD: 10, // meters - routes closer than this at closest approach are "the same point"
   TIME_WINDOW: 10, // seconds - both UAVs reaching that point within this window is a collision risk
   FALLBACK_SPEED: 5, // m/s - used when a route has neither idle_vel nor max_vel set
-  // seconds - time a UAV is assumed to hold at a waypoint that takes a photo or moves the gimbal (brake,
-  // orient, shoot). Added to any explicit `action.stay` of that waypoint. A guess, not a measurement:
-  // it exists so a 100+ view inspection does not drift tens of minutes from the estimated times.
+  // seconds - time a UAV is assumed to hold at EVERY waypoint of a task flown with mode_trace 1 or 2
+  // (the "+stop" modes: brake, orient, shoot). Added to any explicit `action.stay`. A guess, not a
+  // measurement: it exists so a 100+ view inspection does not drift tens of minutes from the estimated times.
   INSPECTION_DWELL: 3,
 };
 
@@ -466,19 +466,23 @@ export function validateRoute(waypoints, obstacles) {
   };
 }
 
-const isSet = (v) => v !== undefined && v !== null && v !== false;
+// params.mode_trace (FLIGHT_PATH_MODE_*): 0 Curve, 1 Curve+stop, 2 Straight+stop, 3 Coordinate turn.
+// The "+stop" modes make the UAV brake at every waypoint; the others fly through.
+const STOP_MODE_TRACES = new Set([1, 2]);
 
 /**
- * Seconds a UAV is assumed to stay at a waypoint: its explicit `action.stay` plus
- * INSPECTION_DWELL when it takes a photo or moves the gimbal (`action.photo`, `action.gimbal`).
+ * Seconds a UAV is assumed to stay at a waypoint: its explicit `action.stay` (always) plus
+ * INSPECTION_DWELL at EVERY waypoint (takeoff and landing included) when the task flies in a
+ * stop mode (`mode_trace` 1 or 2). In mode_trace 0/3, or with none, a photo or gimbal action
+ * adds nothing: the flight mode decides whether the UAV stops.
  * @param {Object} wp
+ * @param {Object} [flight] - The task's params (or a legacy route's attributes)
  * @returns {number}
  */
-function waypointDwell(wp) {
-  const action = wp?.action ?? {};
-  const stay = Number(action.stay);
+function waypointDwell(wp, flight) {
+  const stay = Number(wp?.action?.stay);
   let dwell = stay > 0 ? stay : 0;
-  if (isSet(action.photo) || isSet(action.gimbal)) dwell += INTER_ROUTE_DEFAULTS.INSPECTION_DWELL;
+  if (STOP_MODE_TRACES.has(Number(flight?.mode_trace))) dwell += INTER_ROUTE_DEFAULTS.INSPECTION_DWELL;
   return dwell;
 }
 
@@ -506,7 +510,7 @@ function computeRouteTimings(route) {
       const b = normalizePosition(wp[i].pos);
       arrive.push(depart[i - 1] + (speed > 0 ? distance3D(a, b) / speed : 0));
     }
-    depart.push(arrive[i] + waypointDwell(wp[i]));
+    depart.push(arrive[i] + waypointDwell(wp[i], flight));
   }
   return { arrive, depart };
 }
@@ -540,7 +544,7 @@ function computeStartTimes(items, timings) {
  * (x, y, z, time) separation / deconfliction check between drones.
  * Times follow the task graph: a task (task_id + depends_on) starts when the last of its
  * dependencies ends, and each waypoint adds its dwell (`action.stay` + INSPECTION_DWELL
- * for photo/gimbal). Plain routes (no task_id) all start at t=0.
+ * everywhere when `mode_trace` is 1 or 2). Plain routes (no task_id) all start at t=0.
  * Limit (TODO.md › Colisiones respetando el grafo de tareas): the time is compared
  * only at each segment pair's closest approach.
  * @param {Object[]} routes - Tasks (mission.tasks: device, params) or legacy routes (mission.route: uav, attributes)
