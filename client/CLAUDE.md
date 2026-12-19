@@ -459,9 +459,10 @@ What answers the open chat is shown in the composer and in the assistant label o
 `useChatLogic`): `eve · <agent>`, or `<agent profile> · <provider> · <model>` for the legacy engine. `chat.agent`
 is the eve agent or the legacy profile (`agents/*.md`, `default` when none was chosen); the server state's
 `llmModel` is the model really in use, which is the handler's default when `LLM_MODEL` is empty.
-It is a label, not a status: nothing is probed, and it is not a selector (a chat's agent is fixed when it is
-created). A connection problem shows up when a message is sent, as an error in the chat (`explainEveError` for
-eve: "The eve agent … is not reachable. Is it running?").
+It is a label, not a status: nothing is probed (the list of eve agents is what `EVE_AGENTS` says, not what is alive).
+It is a selector only while the chat has not been created (see "One way to start a chat" below): a chat's agent is
+fixed when it is created. A connection problem shows up when a message is sent, as an error in the chat
+(`explainEveError` for eve: "The eve agent … is not reachable. Is it running?").
 
 ### The assistant panel (design handoff "AI Assistant Panel")
 
@@ -500,8 +501,13 @@ is 100%, not 1px — write `'1px'`.
 
 - **Docked, as tall as the map**: `ChatDrawer` starts under the navbar (`theme.dimensions.navbarHeight`); only its
   width is resizable.
-- **Two ways to start a chat, one per engine**: a button for legacy (`+`) and one for eve (sparkles, only when
-  `eveEnabled`). The engine is chosen by the click, never by a setting.
+- **One way to start a chat, and the agent picks the engine**: a single `+`. The chat that has not been created yet
+  (`draftAgent` in `useChatLogic`, the agent the server preselects unless the person picked another) shows its agent in the
+  composer's chip, which opens a menu with ONE list (legacy profiles and eve agents, each tagged with its engine, from
+  `GET /api/chat/agents`) until the first message is sent; from then on the chip is a label, because the agent (and so the
+  engine) is fixed when the chat is created. An agent is told apart by engine + name (`common/util/chatAgents.js`, tested
+  from `server/test/test-chat-agents-client.js`); the chat is created on the first message with `createChatBody(agent)`, and
+  if that fails the server's reason is what the thread shows (an agent that is gone, eve off).
 - **History** replaces the thread (`view` in `useChatLogic`): top-level chats only, grouped by day
   (`common/util/chatHistory.js`). `listChats` gives it `preview`, `subagentCount` and `parentChatId`.
 - **Subagents** are chats with `metadata.parentChatId`. The title-bar switcher lists them (the DB list plus the

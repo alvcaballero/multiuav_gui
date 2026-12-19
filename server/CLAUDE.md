@@ -985,7 +985,7 @@ Cancelling processing does not reverse device commands already dispatched or com
 A second, parallel orchestrator that talks to an `eve` agent (`gcs_eevee_assistant`, a sibling
 checkout at `../gcs_eevee_assistant` relative to `llm_planner_gcs/`) over its `<base>/v1/session` HTTP
 API. Opt-in per chat via `chat.metadata.engine === 'eve'` (set at creation, `POST /api/chat/chats
-{engine:"eve", agent?}`); everything else keeps using `MessageOrchestrator`/`mcpClient.js` unchanged and
+{agent:"monitor"}` or `{engine:"eve", agent?}`; see "The agents of a chat" below); everything else keeps using `MessageOrchestrator`/`mcpClient.js` unchanged and
 `chatController._resolveEngine` is the only branch point. eve is its own full orchestrator (tool loop,
 sub-agents, sandbox): this bridge does not reimplement any of that. Plan (active), decisions and what is
 still unverified: `docs/plans/eve.md` (in `multiuav_gcs/`).
@@ -1052,8 +1052,25 @@ Requires, for local dev: `mcp_server` in `http` transport (`:3001/mcp`) and `gcs
 (`pnpm dev:assistant` on `:2000`, or `dev:all` on `:3300` with one path per agent; needs Node 24, this
 server runs on Node 20). Env: `EVE_ENABLE`; `EVE_AGENTS` (JSON `{"assistant":"http://localhost:3300/eve/assistant"}`)
 or, for the single `dev:assistant` agent, `EVE_URL` (default `http://127.0.0.1:2000`; the `/eve` mount is added
-if missing); `EVE_DEFAULT_AGENT`. In production eve rejects everything but Vercel OIDC unless the agent's
+if missing); `EVE_DEFAULT_AGENT` (which EVE agent answers when only the engine is known: `{engine:"eve"}` with no
+`agent`, a chat whose metadata lost its agent) — NOT the agent a new chat of the panel starts with, that is `CHAT_DEFAULT_AGENT`.
+In production eve rejects everything but Vercel OIDC unless the agent's
 `channels/eve.ts` configures `eveChannel({auth})` with service auth.
+
+**The agents of a chat** (`models/chat/chatAgentRegistry.js`, test `test-chat-agent-registry.js`; HTTP in
+`test-chat-create-agent.js`). ONE list of what a person can start a chat with, whatever engine runs it: the legacy profiles a
+user may pick (`userAgents`: `default`, `defaultFast`, `agv`) first, then the eve agents of `EVE_AGENTS` (only with
+`EVE_ENABLE`). `GET /api/chat/agents` → `{ default, defaultEngine, agents: [{ name, engine: 'legacy'|'eve', description,
+suggestions }] }`; an eve agent has no description or suggestions (eve does not describe its agents). An agent is
+identified by `engine + name`, the two namespaces being separate. `default` is `CHAT_DEFAULT_AGENT`; one that matches no
+agent falls back to the first with a warning. `POST /api/chat/chats` resolves the engine from the agent
+(`chatAgents.choose`): `{ engine:'eve', agent? }` → eve (the eve default when no agent), `{ agentProfile }` → ANY legacy
+profile (what the evaluator sends, planner ones included), `{ agent }` alone → whichever engine the list says (legacy wins
+a name in both; the server warns), nothing → legacy on the default profile. **Nothing named never means
+`CHAT_DEFAULT_AGENT`**: the panel preselects it and sends the agent explicitly; a caller that names none (MCP, evaluator)
+keeps getting a legacy chat. Refusals are `ChatAgentError` → 400 with the list of agents that do exist.
+The controller still branches on the engine in each handler (`_resolveEngine`); the next step is an engine registry
+(`engineOf(chatId)`) behind the same port — see `TODO.md`.
 
 Not implemented yet: text streaming (deltas), activity after a page reload, free-text questions.
 `subagent.called`/`childSessionId` do NOT exist any more in eve (removed): a subagent shows as `task.started`
@@ -1311,6 +1328,7 @@ que todavía use el estado dentro de una expresión sigue funcionando en la vist
 - `TELEMETRY_CHECK_INTERVAL_MS` / `TELEMETRY_SLOT_TIMEOUT_MS`: per-slot telemetry watchdog tick (default 2s) and silence threshold (default 5s; per slot: `timeout_s`)
 - `RADIO_AP_HOST`: IP of the GCS's Ubiquiti access point, polled over SNMP for each drone's SNR. **Empty (default) = off**. `RADIO_AP_COMMUNITY` (default `public`), `RADIO_SNMP_VERSION` (`1` default, `2c`: the 2018 AirOS 8 answers v1 only), `RADIO_POLL_INTERVAL_MS` (3000), `RADIO_SNMP_TIMEOUT_MS` (2000). See Radio link quality
 - `PING_ENABLE`: ping to the onboard computer of every device with `attributes.companionIp` (default **on**, opt-out `'false'`; it needs Linux `ping` on the host) / `PING_INTERVAL_MS` (2000) / `PING_WINDOW`: samples kept per device (20)
+- `CHAT_DEFAULT_AGENT`: the agent a NEW chat of the panel starts with, a legacy profile or an eve agent by name (default: the legacy `default` profile; an unknown name falls back to the first agent, with a warning). See "The agents of a chat"
 - `MAP_LATITUDE` / `MAP_LONGITUDE` / `MAP_ZOOM`: default map center for the local-origin ENU conversion
 
 **Devices** live in the DB (`Device` model), created from the UI or `POST /api/devices`; there is no device

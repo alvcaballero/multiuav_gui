@@ -240,6 +240,21 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 
 eve tiene su propio plan activo: `docs/plans/eve.md`.
 
+- [ ] **Probar el selector de agente del chat en el navegador** (Client)
+  - Un solo `+`; el chip del compositor abre la lista (legacy + eve) mientras el chat no existe y queda como etiqueta
+    después. Sin probar: crear un chat con un agente eve y con uno legacy (`agv`), que las sugerencias cambien al
+    elegir, que `CHAT_DEFAULT_AGENT` (incluso uno eve) preseleccione bien, y el mensaje de error en el hilo cuando el
+    server rechaza el agente (uno que ya no está en `EVE_AGENTS`, eve apagado)
+  - Los agentes eve se listan según `EVE_AGENTS`, no según estén vivos, y no traen descripción ni sugerencias (eve no
+    las expone). Si molesta, declararlas en la config junto a la URL
+
+- [ ] **Registro de motores del chat (`engineOf`)** (Server)
+  - El catálogo de agentes ya es uno solo (`chatAgentRegistry.js`), pero el controlador sigue ramificando por motor
+    en seis handlers (`_resolveEngine`). El paso que falta es Strategy + Registry: `engineOf(chatId)` devuelve el
+    orquestador y un Adapter iguala `respondToInput` con `respondToApproval` y el `isReady()` (503) de legacy
+  - Hacerlo sin mezclar con otros cambios del controlador: `createChat` y `getChatHistory` hoy pasan siempre por
+    `MessageOrchestrator`, también para eve
+
 - [ ] **Probar el chat contra un MCP y un proveedor reales que fallan** (P1)
   - Con fakes: el MCP que no está al arrancar se reintenta con backoff, un turno sin tools avisa, `executeTool`
     reintenta una vez, el deadline del turno (`CHAT_TURN_DEADLINE_MS`, 10 min) libera el lock. Sin probar: apagar el
