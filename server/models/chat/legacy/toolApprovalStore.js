@@ -1,6 +1,6 @@
-import sequelize from '../../common/sequelize.js';
+import sequelize from '../../../common/sequelize.js';
 import { Op } from 'sequelize';
-import { chatLogger } from '../../common/logger.js';
+import { chatLogger } from '../../../common/logger.js';
 
 const model = () => sequelize.models.ChatToolApproval;
 

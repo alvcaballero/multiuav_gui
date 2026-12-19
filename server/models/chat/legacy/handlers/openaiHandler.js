@@ -7,9 +7,9 @@ import {
   firstKeptImageIndex,
   OLD_IMAGE_PLACEHOLDER,
 } from './baseLLMhandler.js';
-import { SystemPrompts } from '../agents/index.js';
-import { chatLogger } from '../../../common/logger.js';
-import { LLMRequestTimeoutMs } from '../../../config/config.js';
+import { SystemPrompts } from '../../agents/index.js';
+import { chatLogger } from '../../../../common/logger.js';
+import { LLMRequestTimeoutMs } from '../../../../config/config.js';
 
 //suported roles= 'assistant', 'system', 'developer', and 'user'
 // models: gpt-4.1, gpt-4o, o4-mini, gpt-5, gpt-5-mini,, gpt-5-nano gpt-5.2,etc.

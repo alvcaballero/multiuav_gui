@@ -1,7 +1,7 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { AuditUnavailableError, deps, EveOrchestrator } from '../models/chat/eveOrchestrator.js';
-import { normalizeInputRequest } from '../models/chat/eveEvents.js';
+import { AuditUnavailableError, deps, EveOrchestrator } from '../models/chat/eve/eveOrchestrator.js';
+import { normalizeInputRequest } from '../models/chat/eve/eveEvents.js';
 import { eventBus, EVENTS } from '../common/eventBus.js';
 
 const CHAT = 'chat_orch';

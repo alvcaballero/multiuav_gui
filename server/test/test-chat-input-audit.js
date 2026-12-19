@@ -2,9 +2,9 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import sequelize from '../common/sequelize.js';
 import { InputAudit } from '../models/chat/inputAudit.js';
-import { MessageOrchestrator } from '../models/chat/chat.js';
-import { ToolApprovalStore } from '../models/chat/toolApprovalStore.js';
-import { freezeToolCall } from '../models/chat/toolApproval.js';
+import { MessageOrchestrator } from '../models/chat/legacy/chat.js';
+import { ToolApprovalStore } from '../models/chat/legacy/toolApprovalStore.js';
+import { freezeToolCall } from '../models/chat/legacy/toolApproval.js';
 
 // Real SQL on purpose: the unique index is what makes replaying an eve stream safe, and an
 // in-memory fake would prove nothing about it.

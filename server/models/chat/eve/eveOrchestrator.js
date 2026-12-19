@@ -1,7 +1,7 @@
 import { eveClient, explainEveError } from './eveClient.js';
 import { EveRelay } from './eveRelay.js';
-import { ChatHistoryManager } from './chatHistoryManager.js';
-import { InputAudit } from './inputAudit.js';
+import { ChatHistoryManager } from '../chatHistoryManager.js';
+import { InputAudit } from '../inputAudit.js';
 import {
   emitAssistantError,
   emitAssistantMessage,
@@ -10,9 +10,9 @@ import {
   emitToolApprovalFailed,
   emitToolApprovalRequested,
   emitToolApprovalResolved,
-} from './chatEvents.js';
-import { EveDefaultAgent } from '../../config/config.js';
-import { chatLogger } from '../../common/logger.js';
+} from '../chatEvents.js';
+import { EveDefaultAgent } from '../../../config/config.js';
+import { chatLogger } from '../../../common/logger.js';
 import { TURN_PHASE } from './eveEvents.js';
 import { createHash } from 'node:crypto';
 

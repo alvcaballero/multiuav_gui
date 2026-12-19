@@ -1,9 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { MessageOrchestrator, legacyDeps } from '../models/chat/chat.js';
+import { MessageOrchestrator, legacyDeps } from '../models/chat/legacy/chat.js';
 import { ChatHistoryManager } from '../models/chat/chatHistoryManager.js';
-import { TurnContext } from '../models/chat/turnContext.js';
-import { ToolApprovalStore } from '../models/chat/toolApprovalStore.js';
+import { TurnContext } from '../models/chat/legacy/turnContext.js';
+import { ToolApprovalStore } from '../models/chat/legacy/toolApprovalStore.js';
 import { eventBus, EVENTS } from '../common/eventBus.js';
 
 const deferred = () => {

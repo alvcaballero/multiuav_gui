@@ -1,7 +1,7 @@
-import { MessageOrchestrator } from '../models/chat/chat.js';
-import { EveOrchestrator } from '../models/chat/eveOrchestrator.js';
+import { MessageOrchestrator } from '../models/chat/legacy/chat.js';
+import { EveOrchestrator } from '../models/chat/eve/eveOrchestrator.js';
 import { chatEngines } from '../models/chat/chatEngines.js';
-import { SubAgentManager } from '../models/chat/subAgentManager.js';
+import { SubAgentManager } from '../models/chat/legacy/subAgentManager.js';
 import { setAgentForChat } from '../models/chat/agents/index.js';
 import { chatAgents, ChatAgentError } from '../models/chat/chatAgentRegistry.js';
 import { logger } from '../common/logger.js';

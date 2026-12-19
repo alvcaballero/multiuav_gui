@@ -1,12 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import dotenv from 'dotenv';
-import { LLMFactory } from '../models/chat/handlers/llmFactory.js';
-import { OpenAIHandler } from '../models/chat/handlers/openaiHandler.js';
-import { GeminiHandler } from '../models/chat/handlers/geminiHandler.js';
-import { AnthropicHandler } from '../models/chat/handlers/antropicHandler.js';
-import { OpenAICompatibleHandler } from '../models/chat/handlers/openaiCompatibleHandler.js';
-import { normalizeBaseURL, COMPATIBLE_PROVIDERS } from '../models/chat/handlers/compatibleProviders.js';
+import { LLMFactory } from '../models/chat/legacy/handlers/llmFactory.js';
+import { OpenAIHandler } from '../models/chat/legacy/handlers/openaiHandler.js';
+import { GeminiHandler } from '../models/chat/legacy/handlers/geminiHandler.js';
+import { AnthropicHandler } from '../models/chat/legacy/handlers/antropicHandler.js';
+import { OpenAICompatibleHandler } from '../models/chat/legacy/handlers/openaiCompatibleHandler.js';
+import { normalizeBaseURL, COMPATIBLE_PROVIDERS } from '../models/chat/legacy/handlers/compatibleProviders.js';
 
 // Load .env from server root
 dotenv.config();

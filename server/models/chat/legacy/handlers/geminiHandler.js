@@ -7,9 +7,9 @@ import {
   IMAGE_PLACEHOLDER,
   OLD_IMAGE_PLACEHOLDER,
 } from './baseLLMhandler.js';
-import { SystemPrompts } from '../agents/index.js';
-import { logger, chatLogger } from '../../../common/logger.js';
-import { LLMRequestTimeoutMs } from '../../../config/config.js';
+import { SystemPrompts } from '../../agents/index.js';
+import { logger, chatLogger } from '../../../../common/logger.js';
+import { LLMRequestTimeoutMs } from '../../../../config/config.js';
 
 // Models:
 // gemini-3.1-pro-preview, thinking_level=[low, medium, high*] I2.0,O12.0

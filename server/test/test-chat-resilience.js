@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import sequelize from '../common/sequelize.js';
-import { MCPclient, MCP_STATE, isConnectionError } from '../models/chat/mcpClient.js';
+import { MCPclient, MCP_STATE, isConnectionError } from '../models/chat/legacy/mcpClient.js';
 import {
   normalizeAllowedTools,
   selectTools,
@@ -9,15 +9,15 @@ import {
   allTools,
   noTools,
   onlyTools,
-} from '../models/chat/allowedTools.js';
-import { promptHashOf, classifyToolError, toolResultError } from '../models/chat/runRecord.js';
+} from '../models/chat/legacy/allowedTools.js';
+import { promptHashOf, classifyToolError, toolResultError } from '../models/chat/legacy/runRecord.js';
 import { ChatHistoryManager, isToolItem } from '../models/chat/chatHistoryManager.js';
-import { ToolApprovalStore } from '../models/chat/toolApprovalStore.js';
+import { ToolApprovalStore } from '../models/chat/legacy/toolApprovalStore.js';
 import { InputAudit } from '../models/chat/inputAudit.js';
-import { freezeToolCall } from '../models/chat/toolApproval.js';
-import { MessageOrchestrator, legacyDeps } from '../models/chat/chat.js';
-import { SubAgentManager } from '../models/chat/subAgentManager.js';
-import { registerSubAgent, getSubAgent, removeSubAgent } from '../models/chat/subAgentRegistry.js';
+import { freezeToolCall } from '../models/chat/legacy/toolApproval.js';
+import { MessageOrchestrator, legacyDeps } from '../models/chat/legacy/chat.js';
+import { SubAgentManager } from '../models/chat/legacy/subAgentManager.js';
+import { registerSubAgent, getSubAgent, removeSubAgent } from '../models/chat/legacy/subAgentRegistry.js';
 import { eventBus, EVENTS } from '../common/eventBus.js';
 import { MCPenable, TOOL_APPROVAL_ENFORCE } from '../config/config.js';
 

@@ -1,8 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createChatEngines, legacyEngine, eveEngine } from '../models/chat/chatEngines.js';
-import { MessageOrchestrator } from '../models/chat/chat.js';
-import { EveOrchestrator } from '../models/chat/eveOrchestrator.js';
+import { MessageOrchestrator } from '../models/chat/legacy/chat.js';
+import { EveOrchestrator } from '../models/chat/eve/eveOrchestrator.js';
 import { ChatHistoryManager } from '../models/chat/chatHistoryManager.js';
 import { chatController } from '../controllers/chat.js';
 

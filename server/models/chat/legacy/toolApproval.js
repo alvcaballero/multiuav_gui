@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { TOOL_APPROVAL_REQUIRED, TOOL_APPROVAL_TTL_MS } from '../../config/config.js';
+import { TOOL_APPROVAL_REQUIRED, TOOL_APPROVAL_TTL_MS } from '../../../config/config.js';
 
 /**
  * A tool call was approved with one input and reached execution with another.

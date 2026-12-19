@@ -1,5 +1,5 @@
-import { EveAgents, EveDefaultAgent } from '../../config/config.js';
-import { chatLogger } from '../../common/logger.js';
+import { EveAgents, EveDefaultAgent } from '../../../config/config.js';
+import { chatLogger } from '../../../common/logger.js';
 
 /**
  * Thin HTTP client for an eve agent (`gcs_eevee_assistant`), over its `<base>/v1/session` API.

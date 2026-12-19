@@ -8,7 +8,7 @@ import {
   reduceEvent,
   toAuditOutcome,
   TURN_PHASE,
-} from '../models/chat/eveEvents.js';
+} from '../models/chat/eve/eveEvents.js';
 import { eveEvent, loadEveFixture } from './helpers/eveFixtures.js';
 
 /** Runs events through the reducer; returns the last state and every effect, in order. */

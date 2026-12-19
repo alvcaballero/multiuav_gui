@@ -22,7 +22,7 @@ process.env.MCP_CONFIG = JSON.stringify({
 });
 
 // Dynamic import so config.js reads the env vars we just set
-const { MCPclient } = await import('../models/chat/mcpClient.js');
+const { MCPclient } = await import('../models/chat/legacy/mcpClient.js');
 
 // Get directory path for loading JSON test files
 const __filename = fileURLToPath(import.meta.url);

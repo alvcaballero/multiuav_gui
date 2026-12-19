@@ -7,8 +7,8 @@ import {
   firstKeptImageIndex,
   OLD_IMAGE_PLACEHOLDER,
 } from './baseLLMhandler.js';
-import { SystemPrompts } from '../agents/index.js';
-import { chatLogger } from '../../../common/logger.js';
+import { SystemPrompts } from '../../agents/index.js';
+import { chatLogger } from '../../../../common/logger.js';
 
 // A `tool` message is text-only in Chat Completions, so the base64 of a photo never goes
 // in it (it would fill the context window as TEXT). With `capabilities.vision` the photo

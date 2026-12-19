@@ -2,8 +2,8 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import sequelize from '../common/sequelize.js';
 import { ChatHistoryManager } from '../models/chat/chatHistoryManager.js';
-import { EveOrchestrator, eveRelay } from '../models/chat/eveOrchestrator.js';
-import { MessageOrchestrator } from '../models/chat/chat.js';
+import { EveOrchestrator, eveRelay } from '../models/chat/eve/eveOrchestrator.js';
+import { MessageOrchestrator } from '../models/chat/legacy/chat.js';
 import { eveEvent, loadEveFixture } from './helpers/eveFixtures.js';
 
 describe('Eve child sessions through the bridge and SQL history', () => {

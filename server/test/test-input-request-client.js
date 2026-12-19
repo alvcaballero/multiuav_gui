@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { toInputRequest } from '../models/chat/toolApprovalStore.js';
-import { normalizeInputRequest } from '../models/chat/eveEvents.js';
+import { toInputRequest } from '../models/chat/legacy/toolApprovalStore.js';
+import { normalizeInputRequest } from '../models/chat/eve/eveEvents.js';
 import {
   activityText,
   displayToolName,

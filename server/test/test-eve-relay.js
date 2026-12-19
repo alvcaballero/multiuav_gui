@@ -1,8 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { EveRelay } from '../models/chat/eveRelay.js';
-import { EveSessionExpiredError } from '../models/chat/eveClient.js';
-import { TURN_PHASE } from '../models/chat/eveEvents.js';
+import { EveRelay } from '../models/chat/eve/eveRelay.js';
+import { EveSessionExpiredError } from '../models/chat/eve/eveClient.js';
+import { TURN_PHASE } from '../models/chat/eve/eveEvents.js';
 import { eveEvent, loadEveFixture } from './helpers/eveFixtures.js';
 
 const CHAT = 'chat_test';

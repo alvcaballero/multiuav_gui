@@ -8,7 +8,7 @@ import {
   toAuditOutcome,
   TURN_PHASE,
 } from './eveEvents.js';
-import { chatLogger } from '../../common/logger.js';
+import { chatLogger } from '../../../common/logger.js';
 
 // The cursor and turn state are saved on every event that changes something, and at least this
 // often while only noise (text deltas) goes by, so a restart never re-reads more than this.

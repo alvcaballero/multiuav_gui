@@ -7,9 +7,9 @@ import {
   firstKeptImageIndex,
   OLD_IMAGE_PLACEHOLDER,
 } from './baseLLMhandler.js';
-import { SystemPrompts } from '../agents/index.js';
-import { chatLogger } from '../../../common/logger.js';
-import { LLMRequestTimeoutMs } from '../../../config/config.js';
+import { SystemPrompts } from '../../agents/index.js';
+import { chatLogger } from '../../../../common/logger.js';
+import { LLMRequestTimeoutMs } from '../../../../config/config.js';
 
 // Models: claude-opus-4-6, claude-haiku-4-5-20251001, claude-sonnet-4-5-20250929, etc.
 class AnthropicHandler extends BaseLLMHandler {

@@ -1,6 +1,6 @@
 import { SubAgentManager } from './subAgentManager.js';
-import { chatLogger } from '../../common/logger.js';
-import { SUBAGENT_TTL_MS, SUBAGENT_SWEEP_INTERVAL_MS } from '../../config/config.js';
+import { chatLogger } from '../../../common/logger.js';
+import { SUBAGENT_TTL_MS, SUBAGENT_SWEEP_INTERVAL_MS } from '../../../config/config.js';
 
 /**
  * Gives up the subagents that never made their final call (see SubAgentManager.sweepExpired).

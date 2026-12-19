@@ -3,8 +3,8 @@ import { MCPclient, MCP_STATE } from './mcpClient.js';
 import { selectTools, normalizeAllowedTools } from './allowedTools.js';
 import { promptHashOf, classifyToolError, toolResultError } from './runRecord.js';
 import { LLMFactory } from './handlers/llmFactory.js';
-import { chatLogger } from '../../common/logger.js';
-import { ChatTurnDeadlineMs, EveDefaultAgent, LLM, MCPenable, TOOL_APPROVAL_ENFORCE } from '../../config/config.js';
+import { chatLogger } from '../../../common/logger.js';
+import { ChatTurnDeadlineMs, EveDefaultAgent, LLM, MCPenable, TOOL_APPROVAL_ENFORCE } from '../../../config/config.js';
 import {
   requiresApproval,
   assertApprovedInputMatches,
@@ -12,7 +12,7 @@ import {
   ToolApprovalRequiredError,
 } from './toolApproval.js';
 import { TurnContext } from './turnContext.js';
-import { ChatHistoryManager } from './chatHistoryManager.js';
+import { ChatHistoryManager } from '../chatHistoryManager.js';
 import {
   emitAssistantError,
   emitAssistantNotice,
@@ -20,10 +20,10 @@ import {
   emitChatBusy,
   emitToolApprovalRequested,
   emitToolApprovalResolved,
-} from './chatEvents.js';
+} from '../chatEvents.js';
 import { ToolApprovalStore, toInputRequest } from './toolApprovalStore.js';
-import { InputAudit } from './inputAudit.js';
-import { DEFAULT_AGENT } from './agents/index.js';
+import { InputAudit } from '../inputAudit.js';
+import { DEFAULT_AGENT } from '../agents/index.js';
 import { getContextParams, removeSubAgent } from './subAgentRegistry.js';
 import { forceFinishItem, RETRY_AFTER_TOOL_ERROR_MESSAGE } from './handlers/baseLLMhandler.js';
 

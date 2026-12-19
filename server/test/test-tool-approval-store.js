@@ -1,8 +1,8 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import sequelize from '../common/sequelize.js';
-import { ToolApprovalStore, toInputRequest } from '../models/chat/toolApprovalStore.js';
-import { freezeToolCall } from '../models/chat/toolApproval.js';
+import { ToolApprovalStore, toInputRequest } from '../models/chat/legacy/toolApprovalStore.js';
+import { freezeToolCall } from '../models/chat/legacy/toolApproval.js';
 
 // Exercises the real SQL, because the properties under test ARE the atomicity of
 // the UPDATE ... WHERE status='pending' — an in-memory fake would prove nothing.

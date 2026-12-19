@@ -3,7 +3,7 @@ import { GeminiHandler } from './geminiHandler.js';
 import { AnthropicHandler } from './antropicHandler.js';
 import { OpenAICompatibleHandler } from './openaiCompatibleHandler.js';
 import { COMPATIBLE_PROVIDERS, isCompatibleProvider, normalizeBaseURL } from './compatibleProviders.js';
-import { SystemPrompts } from '../agents/index.js';
+import { SystemPrompts } from '../../agents/index.js';
 
 /**
  * Factory para crear instancias de manejadores de LLM.

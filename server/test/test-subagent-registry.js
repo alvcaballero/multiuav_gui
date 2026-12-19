@@ -8,7 +8,7 @@ import {
   listSubAgentsForParent,
   removeSubAgent,
   expireStaleSubAgents,
-} from '../models/chat/subAgentRegistry.js';
+} from '../models/chat/legacy/subAgentRegistry.js';
 
 describe('subAgentRegistry', () => {
   const chatId = 'sub-1';

@@ -1,7 +1,7 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import sequelize from '../common/sequelize.js';
-import { MessageOrchestrator } from '../models/chat/chat.js';
+import { MessageOrchestrator } from '../models/chat/legacy/chat.js';
 import { DEFAULT_AGENT } from '../models/chat/agents/index.js';
 import { EveDefaultAgent } from '../config/config.js';
 

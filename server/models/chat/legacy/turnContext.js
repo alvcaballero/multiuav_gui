@@ -1,6 +1,6 @@
-import { chatLogger } from '../../common/logger.js';
-import { resolveAgentForChat } from './agents/index.js';
-import { ChatHistoryManager } from './chatHistoryManager.js';
+import { chatLogger } from '../../../common/logger.js';
+import { resolveAgentForChat } from '../agents/index.js';
+import { ChatHistoryManager } from '../chatHistoryManager.js';
 import { describeAllowedTools } from './allowedTools.js';
 
 /**

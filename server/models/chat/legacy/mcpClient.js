@@ -4,9 +4,9 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
-import { logger, chatLogger } from '../../common/logger.js';
+import { logger, chatLogger } from '../../../common/logger.js';
 
-import { MCPconfig, MCPToolTimeoutMs } from '../../config/config.js';
+import { MCPconfig, MCPToolTimeoutMs } from '../../../config/config.js';
 
 /** What the chat can say about its tool server: `ready` has tools, `degraded` is trying to come back, `failed` gave up. */
 export const MCP_STATE = Object.freeze({ READY: 'ready', DEGRADED: 'degraded', FAILED: 'failed' });

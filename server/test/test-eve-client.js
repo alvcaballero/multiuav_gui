@@ -1,6 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createEveClient, EveHttpError, EveSessionExpiredError, explainEveError } from '../models/chat/eveClient.js';
+import {
+  createEveClient,
+  EveHttpError,
+  EveSessionExpiredError,
+  explainEveError,
+} from '../models/chat/eve/eveClient.js';
 import { normalizeEveBase } from '../config/config.js';
 
 const AGENTS = { assistant: 'http://gcs:3300/eve/assistant', solo: 'http://gcs:2000/eve' };

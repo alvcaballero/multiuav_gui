@@ -1,6 +1,6 @@
 import { MessageOrchestrator } from './chat.js';
-import { chatLogger } from '../../common/logger.js';
-import { TOOL_APPROVAL_ENFORCE, TOOL_APPROVAL_SWEEP_INTERVAL_MS } from '../../config/config.js';
+import { chatLogger } from '../../../common/logger.js';
+import { TOOL_APPROVAL_ENFORCE, TOOL_APPROVAL_SWEEP_INTERVAL_MS } from '../../../config/config.js';
 
 /**
  * Ages out tool approvals nobody answered and unparks the turns waiting on them.

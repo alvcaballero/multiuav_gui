@@ -11,7 +11,7 @@ import {
 } from '../config/config.js';
 import * as ServerSetting from '../config/config.js';
 import { checkFile, readDataFile } from '../common/utils.js';
-import { MessageOrchestrator } from './chat/chat.js';
+import { MessageOrchestrator } from './chat/legacy/chat.js';
 import { logger } from '../common/logger.js';
 
 const buildingImages = readDataFile('../data/elements.json');

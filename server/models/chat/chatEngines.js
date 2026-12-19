@@ -1,5 +1,5 @@
-import { MessageOrchestrator } from './chat.js';
-import { EveOrchestrator } from './eveOrchestrator.js';
+import { MessageOrchestrator } from './legacy/chat.js';
+import { EveOrchestrator } from './eve/eveOrchestrator.js';
 import { ChatHistoryManager } from './chatHistoryManager.js';
 
 // The engines a chat can run on, behind ONE port, and the registry that says which one runs a chat.

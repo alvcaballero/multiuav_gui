@@ -8,7 +8,7 @@ import {
   assertApprovedInputMatches,
   ToolApprovalMismatchError,
   ToolApprovalExpiredError,
-} from '../models/chat/toolApproval.js';
+} from '../models/chat/legacy/toolApproval.js';
 
 describe('canonicalizeInput', () => {
   it('is independent of key insertion order', () => {

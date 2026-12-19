@@ -1,9 +1,9 @@
-import { chatLogger } from '../../common/logger.js';
-import { ChatHistoryManager } from './chatHistoryManager.js';
-import { setAgentForChat, resolveAgent } from './agents/index.js';
+import { chatLogger } from '../../../common/logger.js';
+import { ChatHistoryManager } from '../chatHistoryManager.js';
+import { setAgentForChat, resolveAgent } from '../agents/index.js';
 import { MessageOrchestrator } from './chat.js';
 import { buildSystemPrompt } from './turnContext.js';
-import { emitAssistantError } from './chatEvents.js';
+import { emitAssistantError } from '../chatEvents.js';
 import {
   registerSubAgent,
   getSubAgent,
@@ -11,7 +11,7 @@ import {
   listSubAgentsForParent,
   expireStaleSubAgents,
 } from './subAgentRegistry.js';
-import { SUBAGENT_TTL_MS } from '../../config/config.js';
+import { SUBAGENT_TTL_MS } from '../../../config/config.js';
 
 /**
  * Resolves subagent info by chatId: in-memory registry first (fast path, the
