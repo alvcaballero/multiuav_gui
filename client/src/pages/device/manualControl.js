@@ -31,7 +31,9 @@ export const KEY_MAP = {
   j: ['gy', -1],
 };
 
-const EARTH_RADIUS = 6378137;
+// The server's own (common/geo.js EARTH_RADIUS_M): the move it sends is computed with it, so the preview must be too.
+// server/test/test-relative-target-golden.js fails when they drift.
+const EARTH_RADIUS = 6371000;
 const toRad = (deg) => (deg * Math.PI) / 180;
 const toDeg = (rad) => (rad * 180) / Math.PI;
 const round1 = (v) => Math.round(v * 10) / 10;

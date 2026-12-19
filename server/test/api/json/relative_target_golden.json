@@ -1,0 +1,59 @@
+{
+  "_doc": "Golden cases of the body-frame relative move. Used by test-relative-target-golden.js on BOTH sides: server/models/commands/vehicleCommand.js (relativeTarget, the one that flies) and client/src/pages/device/manualControl.js (the preview). Body frame: fwd forward, right to the right, up (m); yaw degrees clockwise; position.course is the heading (0 = north). `expected.course` is the heading after the move, 0..360.",
+  "cases": [
+    {
+      "name": "heading north, forward 10 m",
+      "position": { "latitude": 37.41, "longitude": -6, "altitude": 50, "course": 0 },
+      "move": { "fwd": 10, "right": 0, "up": 0, "yaw": 0 },
+      "expected": { "latitude": 37.41008993216059, "longitude": -6, "altitude": 50, "course": 0 }
+    },
+    {
+      "name": "heading east, forward 10 m",
+      "position": { "latitude": 37.41, "longitude": -6, "altitude": 50, "course": 90 },
+      "move": { "fwd": 10, "right": 0, "up": 0, "yaw": 0 },
+      "expected": { "latitude": 37.41, "longitude": -5.999886779319223, "altitude": 50, "course": 90 }
+    },
+    {
+      "name": "heading west, right 5 m (it goes north)",
+      "position": { "latitude": 37.41, "longitude": -6, "altitude": 50, "course": 270 },
+      "move": { "fwd": 0, "right": 5, "up": 0, "yaw": 0 },
+      "expected": { "latitude": 37.41004496608029, "longitude": -6, "altitude": 50, "course": 270 }
+    },
+    {
+      "name": "diagonal with climb",
+      "position": { "latitude": 37.41, "longitude": -6, "altitude": 50, "course": 45 },
+      "move": { "fwd": 7, "right": -3, "up": 4, "yaw": 0 },
+      "expected": { "latitude": 37.4100635916406, "longitude": -5.999967976355541, "altitude": 54, "course": 45 }
+    },
+    {
+      "name": "yaw past north wraps to 0..360",
+      "position": { "latitude": 37.41, "longitude": -6, "altitude": 50, "course": 350 },
+      "move": { "fwd": 0, "right": 0, "up": 0, "yaw": 30 },
+      "expected": { "latitude": 37.41, "longitude": -6, "altitude": 50, "course": 20 }
+    },
+    {
+      "name": "negative yaw wraps to 0..360",
+      "position": { "latitude": 37.41, "longitude": -6, "altitude": 50, "course": 10 },
+      "move": { "fwd": 0, "right": 0, "up": 0, "yaw": -30 },
+      "expected": { "latitude": 37.41, "longitude": -6, "altitude": 50, "course": 340 }
+    },
+    {
+      "name": "high latitude (a degree of longitude is shorter)",
+      "position": { "latitude": 60, "longitude": 10, "altitude": 120, "course": 90 },
+      "move": { "fwd": 25, "right": 10, "up": 0, "yaw": 0 },
+      "expected": { "latitude": 59.99991006783941, "longitude": 10.000449660802959, "altitude": 120, "course": 90 }
+    },
+    {
+      "name": "southern and western hemisphere, backwards and down",
+      "position": { "latitude": -33.9, "longitude": -70.7, "altitude": 600, "course": 200 },
+      "move": { "fwd": -8, "right": 0, "up": -2, "yaw": 15 },
+      "expected": { "latitude": -33.89993239312985, "longitude": -70.69997035358536, "altitude": 598, "course": 215 }
+    },
+    {
+      "name": "no course reported counts as north",
+      "position": { "latitude": 37.41, "longitude": -6, "altitude": 50 },
+      "move": { "fwd": 10, "right": 4, "up": 0, "yaw": 90 },
+      "expected": { "latitude": 37.41008993216059, "longitude": -5.999954711727689, "altitude": 50, "course": 90 }
+    }
+  ]
+}
