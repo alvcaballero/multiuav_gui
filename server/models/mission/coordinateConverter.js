@@ -243,7 +243,8 @@ async function convertMissionBriefingToXYZ(missionBriefing) {
         category: dbDevice.category,
         // What it is, what it can do and its model's numbers (deviceModelsModel.planningProfileOf)
         vehicle: deviceModelsModel.planningProfileOf(dbDevice),
-        batteryLevel: position.attributes?.batteryLevel,
+        // null (no reading yet) is left out: the planners declare it `number | undefined`, never null
+        batteryLevel: position.attributes?.batteryLevel ?? undefined,
         location: {
           lat: position.latitude,
           lng: position.longitude,

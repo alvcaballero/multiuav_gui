@@ -76,9 +76,12 @@ export function createDefaultPosition(deviceId) {
     speed: 0.0,
     course: 0.0,
     attributes: {
-      batteryLevel: 0,
+      // percent. null until the first sample: 0 could not be told from a battery that really is empty
+      // (batteryProblems in missionValidator.js needs to know)
+      batteryLevel: null,
       // [pitch, roll, yaw] in degrees. null until the first sample: [0, 0, 0] could not be told from a gimbal that
-      // really is centred (gimbalRequest in commandRegistry.js needs to know)
+      // really is centred (gimbalRequest in commandRegistry.js needs to know). The yaw alone is null while no source
+      // has reported it.
       gimbal: null,
       obstacle_info: [100, 100, 100, 100, 100, 100],
       takeoff_height: 400,
@@ -263,7 +266,9 @@ export const REDUCERS = [
   {
     when: (p) => has(p, 'gimbal'),
     apply: (pos, p) => {
-      const yaw = p.gimbal.z == null ? pos.attributes.gimbal?.[2] ?? 0 : round(p.gimbal.z, 1);
+      // A source that reports no yaw (only pitch/roll) leaves the yaw UNKNOWN (null), never 0: a 0 would be taken by
+      // gimbalRequest as the real yaw of a gimbal pointing north. The cached one is kept when there is one.
+      const yaw = p.gimbal.z == null ? pos.attributes.gimbal?.[2] ?? null : round(p.gimbal.z, 1);
       pos.attributes.gimbal = [round(p.gimbal.x, 1), round(p.gimbal.y, 1), yaw];
     },
   },

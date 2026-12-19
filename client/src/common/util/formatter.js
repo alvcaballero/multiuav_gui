@@ -13,7 +13,7 @@ export const formatBoolean = (value) => (value ? 'Yes' : 'No');
 
 export const formatNumber = (value, precision = 1) => Number(value.toFixed(precision));
 
-export const formatPercentage = (value) => `${value}%`;
+export const formatPercentage = (value) => (value == null ? '—' : `${value}%`);
 
 export const formatTime = (value, format) => {
   if (value) {

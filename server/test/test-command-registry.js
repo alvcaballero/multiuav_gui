@@ -97,6 +97,19 @@ describe('commandRegistry — encoders build what the gateway gets', () => {
     assert.equal(commandRegistry.encode(CommandType.RESET_GIMBAL, osdk, { position: noSample }).reset, true);
   });
 
+  test('a gimbal that reported pitch and roll but no yaw: the yaw is asked for, never taken as 0', () => {
+    const osdk = endpoint('services', 'gimbal_control', 'dji_osdk_ros/GimbalAction');
+    const noYaw = { ...POS, attributes: { systemId: 1, gimbal: [-30, 1, null] } };
+    assert.throws(() => commandRegistry.encode(CommandType.GIMBAL, osdk, { attributes: { pitch: -60 }, position: noYaw }), /not reported its.*missing yaw/);
+    // the yaw given: the pitch/roll it does know are kept
+    assert.deepEqual(commandRegistry.encode(CommandType.GIMBAL, osdk, { attributes: { yaw: 30 }, position: noYaw }), {
+      reset: false,
+      pitch: -30,
+      roll: 1,
+      yaw: 30,
+    });
+  });
+
   test('command_mission sends data: true; no-argument services send no request', () => {
     const start = endpoint('services', 'command_mission', 'std_srvs/SetBool');
     assert.deepEqual(commandRegistry.encode(CommandType.COMMAND_MISSION, start), { data: true });

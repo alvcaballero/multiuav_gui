@@ -226,7 +226,7 @@ const DeviceRow = ({ devices, index, style }) => {
               {position.attributes?.ignition !== undefined && (
                 <PositionIgnition ignition={position.attributes.ignition} classes={classes} />
               )}
-              {position.attributes?.batteryLevel !== undefined && (
+              {position.attributes?.batteryLevel != null && (
                 <PositionBattery
                   batteryLevel={position.attributes.batteryLevel}
                   charge={position.attributes.charge}

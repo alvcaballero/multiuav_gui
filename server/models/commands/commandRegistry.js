@@ -68,20 +68,27 @@ register(CommandType.GIMBAL, { msgType: PX4_VEHICLE_COMMAND }, (ctx) =>
 // ángulo actual (attributes.gimbal = [pitch, roll, yaw]). El roll no es un param del command:
 // sale siempre de la telemetría. Sin telemetría de gimbal (attributes.gimbal null) no hay ángulo
 // actual del que completar: el command tiene que traer los dos ejes (pitch y yaw), si no se
-// rechaza en vez de mandar 0 como si el gimbal estuviera centrado; el roll sale 0. Un reset no
-// necesita ejes.
+// rechaza en vez de mandar 0 como si el gimbal estuviera centrado; el roll sale 0. Lo mismo vale
+// para un eje suelto: una fuente que no informa el yaw deja `gimbal[2]` en null, y ese yaw tampoco
+// se inventa. Un reset no necesita ejes.
 function gimbalRequest({ attributes = {}, position }, reset = false) {
   const current = position?.attributes?.gimbal;
-  if (!Array.isArray(current) && !reset && (attributes.pitch == null || attributes.yaw == null)) {
-    const missing = ['pitch', 'yaw'].filter((axis) => attributes[axis] == null).join(' and ');
-    throw new Error(`No gimbal telemetry yet: send pitch and yaw both (missing ${missing})`);
+  const [pitch, roll, yaw] = Array.isArray(current) ? current : [null, null, null];
+  const missing = [
+    ['pitch', pitch],
+    ['yaw', yaw],
+  ]
+    .filter(([axis, known]) => attributes[axis] == null && known == null)
+    .map(([axis]) => axis);
+  if (!reset && missing.length > 0) {
+    const why = Array.isArray(current) ? 'The gimbal has not reported its' : 'No gimbal telemetry yet:';
+    throw new Error(`${why} send pitch and yaw both (missing ${missing.join(' and ')})`);
   }
-  const [pitch, roll, yaw] = Array.isArray(current) ? current : [0, 0, 0];
   return {
     reset,
-    pitch: attributes.pitch ?? pitch,
-    roll,
-    yaw: attributes.yaw ?? yaw,
+    pitch: attributes.pitch ?? pitch ?? 0,
+    roll: roll ?? 0,
+    yaw: attributes.yaw ?? yaw ?? 0,
   };
 }
 register(CommandType.GIMBAL, { msgType: GIMBAL_MSG_TYPES }, (ctx) => gimbalRequest(ctx));

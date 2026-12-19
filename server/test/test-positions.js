@@ -50,7 +50,7 @@ describe('updatePosition: entry and defaults', () => {
       speed: 0,
       course: 0,
       attributes: {
-        batteryLevel: 0,
+        batteryLevel: null,
         gimbal: null,
         obstacle_info: [100, 100, 100, 100, 100, 100],
         takeoff_height: 400,
@@ -160,6 +160,17 @@ describe('updatePosition: attributes', () => {
     await update(id, { gimbal: { x: 0, y: 0, z: 75 } });
     const pos = await update(id, { gimbal: { x: -30, y: 1 } });
     assert.deepEqual(pos.attributes.gimbal, [-30, 1, 75]);
+  });
+
+  test('a first gimbal patch without yaw leaves the yaw unknown (null), not 0', async () => {
+    const pos = await update(newId(), { gimbal: { x: -30, y: 1 } });
+    assert.deepEqual(pos.attributes.gimbal, [-30, 1, null]);
+  });
+
+  test('a real battery of 0 is a reading: the cache starts at null, not at 0', async () => {
+    const id = newId();
+    assert.equal((await update(id, {})).attributes.batteryLevel, null);
+    assert.equal((await update(id, { batteryLevel: 0 })).attributes.batteryLevel, 0);
   });
 
   test('obstacle_info becomes [down, front, right, back, left, up] rounded to 1 decimal', async () => {
