@@ -410,11 +410,12 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
   - `client/src/components/layout/menu/MenuCenterStatus.jsx` solo muestra nombre y estado; "WP x/total" solo se ve
     en el popover (`MissionDetailPopover.jsx:61-63`)
 
-- [ ] **Un segundo ACK idéntico no vuelve a avisar** (Client + Server)
-  - `useDeviceCommands` reacciona cuando cambian `commandAck`, `commandAckRaw` o `resultCmdAck`: dos Arm seguidos con el
-    mismo resultado dejan los tres iguales y el segundo no dispara el toast. Hace falta un sello de cada ACK
-    (`commandAckAt` en el reducer, `positionHistorySampler` ya lista `commandAck`)
-  - El toast del ACK no se probó en el navegador (ni en SITL) tras atribuirlo por `commandIds`
+- [ ] **Probar en el navegador el toast del ACK** (Client)
+  - El server encola cada ACK (`attributes.commandAcks`) y `useDeviceCommands` los procesa uno por uno, pero el hook no
+    tiene test (el cliente no tiene runner): sin probar con dos `Arm` seguidos (el segundo debe volver a avisar) y con un
+    Gimbal (CONFIGURE, luego PITCHYAW), ni en SITL ni en el navegador
+  - Si varios ACK llegan en un mismo lote, el toast muestra solo el último (`setToast` pisa al anterior)
+  - Un ACK que llega antes de que `send` termine de leer su respuesta (`pendingRef` aún sin armar) se pierde
 
 - [ ] **Formato markers en red y YAML: `markersbase` → `bases`** (Client + Server)
   - El storage ya está separado (`server/models/markers/*.js`), pero la forma `{markersbase, elements}` sigue en

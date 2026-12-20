@@ -12,7 +12,7 @@ const ACK_SEVERITY = {
 /**
  * Sends commands to one device: logs them in the raw stream, shows "<label> — sent" and, for
  * the devices whose firmware acknowledges commands (PX4, MAVLink), "<label> — accepted" (or the
- * rejection) when the ACK arrives. The server says which firmware command ids a send will
+ * rejection) when the ACK arrives (every ack is queued by the server, so a repeated one is shown again). The server says which firmware command ids a send will
  * acknowledge (`commandIds`, in the order sent) and only an ACK of one of them is attributed to
  * the command: any other ack (a mission's, the pilot's, another operator's) is not ours.
  * `send` resolves true when the server accepted the command, false otherwise.
@@ -46,25 +46,32 @@ export const useDeviceCommands = (deviceId, position, log, labelOf) => {
     return true;
   });
 
-  const ack = position?.attributes?.commandAck;
-  const ackRaw = position?.attributes?.commandAckRaw;
-  const ackResult = position?.attributes?.resultCmdAck;
+  // The server queues every ack of the device (`commandAcks`, newest first, each with a growing `seq`): an ack is an
+  // event, so two identical ones in a row, or two inside one broadcast, are both seen. `seenSeqRef` is the last one handled.
+  const acks = position?.attributes?.commandAcks;
+  const seenSeqRef = useRef(0);
   useEffect(() => {
-    // Only the ack of a command sent from here: the cached one from before, or the ack of anything else, is not ours.
-    const pending = pendingRef.current;
-    const at = pending ? pending.ids.indexOf(ackRaw) : -1;
-    if (!ack || at < 0) return;
-    // The position keeps only the LAST ack and arrives in batches: seeing a later id means the earlier ones are past.
-    const remaining = pending.ids.slice(at + 1);
-    pendingRef.current = remaining.length > 0 ? { ...pending, ids: remaining } : null;
-    // An acceptance that is not the last of a sequence (Gimbal: CONFIGURE, then PITCHYAW) says nothing yet.
-    if (ackResult === COMMAND_RESULT.ACCEPTED && remaining.length > 0) return;
-    setToast({
-      message: `${pending.label} — ${resultLabel(ackResult) ?? 'unknown result'}`,
-      severity: ACK_SEVERITY[ackResult] ?? 'warning',
-      key: Date.now(),
-    });
-  }, [ack, ackRaw, ackResult]);
+    if (!acks?.length) return;
+    const fresh = acks.filter((entry) => entry.seq > seenSeqRef.current).reverse(); // oldest first
+    if (fresh.length === 0) return;
+    seenSeqRef.current = acks[0].seq;
+    for (const entry of fresh) {
+      // Only the ack of a command sent from here: one from before the send, or of anything else, is not ours.
+      const pending = pendingRef.current;
+      const at = pending ? pending.ids.indexOf(entry.commandRaw) : -1;
+      if (at < 0) continue;
+      // Seeing a later id means the earlier ones are past.
+      const remaining = pending.ids.slice(at + 1);
+      pendingRef.current = remaining.length > 0 ? { ...pending, ids: remaining } : null;
+      // An acceptance that is not the last of a sequence (Gimbal: CONFIGURE, then PITCHYAW) says nothing yet.
+      if (entry.result === COMMAND_RESULT.ACCEPTED && remaining.length > 0) continue;
+      setToast({
+        message: `${pending.label} — ${resultLabel(entry.result) ?? 'unknown result'}`,
+        severity: ACK_SEVERITY[entry.result] ?? 'warning',
+        key: Date.now(),
+      });
+    }
+  }, [acks]);
 
   return { send, toast, closeToast: () => setToast(null), notify };
 };
