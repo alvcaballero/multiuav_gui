@@ -25,6 +25,8 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import MyLocationIcon from '@mui/icons-material/MyLocation';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
+import AddIcon from '@mui/icons-material/Add';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import useWaypoint from './useWaypoint';
 import { missionCatalogUrl } from './missionDefaults';
@@ -326,6 +328,22 @@ const WaypointRouteList = ({
               onClose={() => setMenuAnchorEl(null)}
               onClick={(e) => e.stopPropagation()}
             >
+              <MenuItem
+                dense
+                onClick={() => handleMenuAction(() => onAddWaypoint(routeIndex, indexWp))}
+              >
+                <ListItemIcon>
+                  <AddIcon fontSize="small" />
+                </ListItemIcon>
+                <ListItemText>Add new waypoint</ListItemText>
+              </MenuItem>
+              <MenuItem dense onClick={() => handleMenuAction(copy)}>
+                <ListItemIcon>
+                  <ContentCopyIcon fontSize="small" />
+                </ListItemIcon>
+                <ListItemText>Duplicate</ListItemText>
+              </MenuItem>
+              <Divider />
               <MenuItem dense onClick={() => handleMenuAction(() => move(-1))}>
                 <ListItemIcon>
                   <ArrowUpwardIcon fontSize="small" />
@@ -482,29 +500,6 @@ const WaypointRouteList = ({
                   </Fragment>
                 ))}
             </Box>
-            {!NoEdit && (
-              <Box sx={{ textAlign: 'center' }}>
-                <Button
-                  variant="contained"
-                  size="large"
-                  sx={{ width: '60%', flexShrink: 0 }}
-                  style={{ marginTop: '15px' }}
-                  onClick={() => onAddWaypoint(routeIndex, indexWp)}
-                >
-                  Add new Waypoint
-                </Button>
-                <Button
-                  variant="contained"
-                  color="secondary"
-                  size="large"
-                  sx={{ width: '30%', flexShrink: 0 }}
-                  style={{ marginTop: '15px' }}
-                  onClick={copy}
-                >
-                  Copy
-                </Button>
-              </Box>
-            )}
           </>
         )}
       </AccordionDetails>

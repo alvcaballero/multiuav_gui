@@ -12,11 +12,16 @@ import {
   AccordionSummary,
   AccordionDetails,
   Typography,
+  Menu,
+  MenuItem,
+  ListItemIcon,
+  ListItemText,
 } from '@mui/material';
 
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import SelectField from '../../common/components/SelectField';
 import DeleteIcon from '@mui/icons-material/Delete';
+import MoreVertIcon from '@mui/icons-material/MoreVert';
 import { routeColor, routeColorKey } from '../../common/util/styles/routeColors';
 import { map } from '../../map/core/mapInstance';
 import WaypointRouteList from './WaypointRouteList';
@@ -214,6 +219,7 @@ const RouteRoutesList = ({
   // imperatively from the store there instead of subscribing via useSelector,
   // so the 2s WS position broadcast doesn't re-render this whole accordion tree.
   const store = useStore();
+  const [menuAnchorEl, setMenuAnchorEl] = useState(null);
   const idleVel = useSelector((state) => state.mission.route[index]?.attributes?.idle_vel);
   const routeUAV = matchedDevice ? matchedDevice.id : null;
   const matchedCategory = matchedDevice?.category;
@@ -273,6 +279,11 @@ const RouteRoutesList = ({
     dispatch(missionActions.deleteRoute(index_route));
   };
 
+  const handleMenuAction = (action) => {
+    setMenuAnchorEl(null);
+    action();
+  };
+
   const handleRouteFieldChange = (field, value) => {
     dispatch(missionActions.updateRoute({ index, field, value }));
   };
@@ -303,15 +314,33 @@ const RouteRoutesList = ({
           {route.depends_on?.length > 0 && ` ← ${route.depends_on.join(', ')}`}
         </Typography>
         {!NoEdit && (
-          <IconButton
-            sx={{ py: 0, pr: 2, marginLeft: 'auto' }}
-            onClick={(e) => {
-              e.stopPropagation();
-              handleRemoveRoute(index);
-            }}
-          >
-            <DeleteIcon />
-          </IconButton>
+          <>
+            <IconButton
+              sx={{ py: 0, pr: 2, flexShrink: 0, marginLeft: 'auto' }}
+              onClick={(e) => {
+                e.stopPropagation();
+                setMenuAnchorEl(e.currentTarget);
+              }}
+            >
+              <MoreVertIcon />
+            </IconButton>
+            {/* The menu is portaled, but React still bubbles its clicks to AccordionSummary */}
+            <Menu
+              open={!!menuAnchorEl}
+              anchorEl={menuAnchorEl}
+              onClose={() => setMenuAnchorEl(null)}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <MenuItem dense onClick={() => handleMenuAction(() => handleRemoveRoute(index))}>
+                <ListItemIcon>
+                  <DeleteIcon fontSize="small" color="error" />
+                </ListItemIcon>
+                <ListItemText slotProps={{ primary: { color: 'error' } }}>
+                  Delete route
+                </ListItemText>
+              </MenuItem>
+            </Menu>
+          </>
         )}
       </AccordionSummary>
       <AccordionDetails className={classes.details}>
