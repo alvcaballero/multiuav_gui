@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 
-import { Divider, Box, Button, TextField } from '@mui/material';
+import { Box, Button, Stack, TextField } from '@mui/material';
 
 import { missionActions } from '../../store';
 import RouteRoutesList from './RouteRouteList';
@@ -21,7 +21,7 @@ const RoutesList = ({ mission: missionProp, setScrool, NoEdit = false }) => {
   // What each route can depend on: the other routes, by their task id.
   const taskOptions = mission.route.map((r) => ({
     id: r.task_id,
-    label: `${r.task_id} · ${r.name || 'sin nombre'} · ${r.uav || 'sin UAV'}`,
+    label: `${r.task_id} · ${r.name || 'unnamed'} · ${r.uav || 'no UAV'}`,
   }));
 
   useEffect(() => {
@@ -52,80 +52,59 @@ const RoutesList = ({ mission: missionProp, setScrool, NoEdit = false }) => {
     <Fragment>
       {!hasMission ? (
         !NoEdit && (
-          <Box sx={{ textAlign: 'center' }}>
-            <Button
-              variant="contained"
-              size="large"
-              sx={{ width: '80%', flexShrink: 0 }}
-              style={{ marginTop: '15px' }}
-              onClick={handleCreateNewMission}
-            >
+          <Box sx={{ p: 1.5 }}>
+            <Button variant="contained" fullWidth onClick={handleCreateNewMission}>
               Create New Mission
             </Button>
           </Box>
         )
       ) : (
-        <Fragment>
-          <Box
-            style={{
-              display: 'flex',
-              gap: '10px',
-              flexDirection: 'column',
-              margin: '20px',
-            }}
-          >
-            <TextField
-              required
-              disabled={NoEdit}
-              label="Name Mission"
-              variant="standard"
-              value={mission.name || ''}
-              onChange={handleNameChange}
+        <Stack spacing={1.25} sx={{ p: 1.5 }}>
+          <TextField
+            required
+            fullWidth
+            size="small"
+            variant="outlined"
+            disabled={NoEdit}
+            label="Mission Name"
+            value={mission.name || ''}
+            onChange={handleNameChange}
+          />
+          <TextField
+            required
+            fullWidth
+            size="small"
+            variant="outlined"
+            disabled={NoEdit}
+            label="Mission Description"
+            value={mission.description || ''}
+            onChange={handleDescriptionChange}
+          />
+          {mission.route.map((item_route, index) => (
+            <RouteRoutesList
+              key={'fragment-route-' + item_route.id}
+              index={index}
+              route={item_route}
+              taskOptions={taskOptions}
+              expanded={expanded}
+              setExpanded={setExpanded}
+              NoEdit={NoEdit}
             />
-            <TextField
-              required
-              disabled={NoEdit}
-              label="Description of mission"
-              variant="standard"
-              value={mission.description || ''}
-              onChange={handleDescriptionChange}
-            />
-            {mission.route.map((item_route, index, list) => (
-              <Fragment key={'fragment-route-' + item_route.id}>
-                <RouteRoutesList
-                  index={index}
-                  route={item_route}
-                  taskOptions={taskOptions}
-                  expanded={expanded}
-                  setExpanded={setExpanded}
-                  NoEdit={NoEdit}
-                />
-                {index < list.length - 1 ? <Divider /> : null}
-              </Fragment>
-            ))}
-            {!NoEdit && (
-              <Box sx={{ textAlign: 'center' }}>
-                <Button
-                  variant="contained"
-                  size="large"
-                  sx={{ width: '80%', flexShrink: 0 }}
-                  style={{ marginTop: '15px' }}
-                  onClick={handleAddNewRoute}
-                >
-                  Add new Route
-                </Button>
-              </Box>
-            )}
-            {!NoEdit && (
+          ))}
+          {!NoEdit && (
+            <Stack spacing={1} sx={{ pt: 0.5 }}>
+              <Button variant="contained" fullWidth onClick={handleAddNewRoute}>
+                Add new Route
+              </Button>
               <MissionValidation
                 mission={mission}
                 onSelect={(routeIndex, wp) =>
                   setExpanded(wp != null ? `r${routeIndex}-wp${wp}` : `r${routeIndex}`)
                 }
               />
-            )}
-          </Box>
-        </Fragment>
+            </Stack>
+          )}
+        </Stack>
       )}
     </Fragment>
   );

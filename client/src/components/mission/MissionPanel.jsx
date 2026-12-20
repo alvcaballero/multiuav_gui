@@ -1,7 +1,7 @@
-import { Fragment, memo, useRef, useCallback, useState } from 'react';
+import { memo, useRef, useCallback, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import RoutesList from './RoutesList';
-import { Typography, IconButton, Toolbar, Switch } from '@mui/material';
+import { Box, Divider, Typography, IconButton, Toolbar, Switch, Tooltip } from '@mui/material';
 import { makeStyles } from 'tss-react/mui';
 
 import { useNavigate } from 'react-router-dom';
@@ -15,18 +15,30 @@ import { useMissionFile } from '../../common/util/useMissionFile';
 import MissionTransformDialog from './MissionTransformDialog';
 
 const useStyles = makeStyles()((theme) => ({
+  root: {
+    display: 'flex',
+    flexDirection: 'column',
+    height: '100%',
+    overflow: 'hidden',
+  },
   toolbar: {
     display: 'flex',
-    gap: '10px 10px',
-    height: '30px',
-    borderBottom: `3px solid ${theme.palette.panel.headerBorder}`,
+    alignItems: 'center',
+    gap: theme.spacing(0.25),
+    minHeight: 44,
+    paddingInline: theme.spacing(1),
+    borderBottom: `2px solid ${theme.palette.panel.headerBorder}`,
+    flexShrink: 0,
   },
   list: {
-    maxHeight: 'calc(100vh - 152px)',
+    flex: 1,
     overflowY: 'auto',
+    overflowX: 'hidden',
   },
   title: {
     flexGrow: 1,
+    fontWeight: 600,
+    minWidth: 0,
   },
   fileInput: {
     display: 'none',
@@ -69,31 +81,47 @@ const MissionPanel = memo(({ SetOpenSave }) => {
   };
 
   return (
-    <Fragment>
-      <Toolbar className={classes.toolbar}>
-        <IconButton edge="start" sx={{ mr: 2 }} onClick={() => navigate(-1)}>
-          <ArrowBackIcon />
-        </IconButton>
-        <Typography variant="h6" className={classes.title}>
+    <Box className={classes.root}>
+      <Toolbar variant="dense" disableGutters className={classes.toolbar}>
+        <Tooltip title="Back">
+          <IconButton size="small" onClick={() => navigate(-1)}>
+            <ArrowBackIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
+        <Typography variant="subtitle1" noWrap className={classes.title}>
           Mission
         </Typography>
 
-        <Typography>Group Route</Typography>
-        <Switch
-          checked={groupRouteMode}
-          onChange={toggleGroupRouteMode}
-          name="groupRouteMode"
-          slotProps={{ input: { 'aria-label': 'group route mode' } }}
-        />
-        <IconButton onClick={() => setTransformOpen(true)}>
-          <Handyman />
-        </IconButton>
-        <IconButton onClick={handleSaveMission}>
-          <SaveAltIcon />
-        </IconButton>
-        <IconButton onClick={handleDeleteMission}>
-          <DeleteIcon />
-        </IconButton>
+        <Tooltip title="Move entire route (Group Route)">
+          <Box sx={{ display: 'flex', alignItems: 'center' }}>
+            <Typography variant="caption" color="text.secondary" noWrap>
+              Group
+            </Typography>
+            <Switch
+              size="small"
+              checked={groupRouteMode}
+              onChange={toggleGroupRouteMode}
+              name="groupRouteMode"
+              slotProps={{ input: { 'aria-label': 'group route mode' } }}
+            />
+          </Box>
+        </Tooltip>
+        <Divider orientation="vertical" flexItem sx={{ my: 1, mx: 0.25 }} />
+        <Tooltip title="Transform mission">
+          <IconButton size="small" onClick={() => setTransformOpen(true)}>
+            <Handyman fontSize="small" />
+          </IconButton>
+        </Tooltip>
+        <Tooltip title="Save mission">
+          <IconButton size="small" onClick={handleSaveMission}>
+            <SaveAltIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
+        <Tooltip title="Clear mission">
+          <IconButton size="small" onClick={handleDeleteMission}>
+            <DeleteIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
         <label htmlFor="upload-gpx">
           <input
             accept=".yaml, .plan, .waypoint, .kml"
@@ -102,16 +130,18 @@ const MissionPanel = memo(({ SetOpenSave }) => {
             className={classes.fileInput}
             onChange={readFile}
           />
-          <IconButton edge="end" component="span">
-            <UploadFileIcon />
-          </IconButton>
+          <Tooltip title="Import mission">
+            <IconButton size="small" component="span">
+              <UploadFileIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
         </label>
       </Toolbar>
       <div ref={scroolRef} className={classes.list}>
         <RoutesList setScrool={setScrool} />
       </div>
       <MissionTransformDialog open={transformOpen} onClose={() => setTransformOpen(false)} />
-    </Fragment>
+    </Box>
   );
 });
 

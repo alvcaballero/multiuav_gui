@@ -24,3 +24,6 @@ export const TASK_ACTION_SUGGESTIONS = [
   'INSPECTION',
   'RETURN',
 ];
+
+export const DOCK_BAR_HEIGHT = 36;
+export const DEFAULT_DOCK_HEIGHT = 360;

@@ -9,6 +9,7 @@ const defaultGetItems = (item) => item;
 const SelectField = ({
   label,
   fullWidth,
+  size,
   multiple,
   value,
   emptyValue = 0,
@@ -67,7 +68,7 @@ const SelectField = ({
 
   if (items) {
     return (
-      <FormControl fullWidth={fullWidth} disabled={disabled}>
+      <FormControl fullWidth={fullWidth} disabled={disabled} size={size}>
         <InputLabel>{label}</InputLabel>
         {value !== null && value !== undefined && (
           <Select

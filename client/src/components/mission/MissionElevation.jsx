@@ -156,7 +156,7 @@ const CustomTooltip = ({ active, payload, label, routeByRt }) => {
       {list.map((item) => {
         const terrain =
           item.terrain_elevation === null || item.terrain_elevation === undefined
-            ? 'sin datos'
+            ? 'no data'
             : `${Math.round(item.terrain_elevation)} m`;
         const uavAlt =
           item.uavheight != null
@@ -174,7 +174,7 @@ const CustomTooltip = ({ active, payload, label, routeByRt }) => {
               {item.wp !== undefined ? ` · WP ${item.wp}` : ''}
             </div>
             <div className={classes.tooltipMetrics}>
-              <span>{`Terreno: ${terrain}`}</span>
+              <span>{`Terrain: ${terrain}`}</span>
               {uavAlt && <span>{`UAV: ${uavAlt}`}</span>}
               {hasClearance && (
                 <span
@@ -183,7 +183,7 @@ const CustomTooltip = ({ active, payload, label, routeByRt }) => {
                     fontWeight: 600,
                   }}
                 >
-                  {`Margen: ${item.clearance.toFixed(1)} m`}
+                  {`Clearance: ${item.clearance.toFixed(1)} m`}
                 </span>
               )}
             </div>
@@ -378,18 +378,18 @@ const MissionElevation = memo(({ active = true }) => {
         }}
       >
         <FormControl size="small" sx={{ minWidth: 130, flexShrink: 0 }}>
-          <InputLabel id="elevation-route-select-label">Ruta</InputLabel>
+          <InputLabel id="elevation-route-select-label">Route</InputLabel>
           <Select
             labelId="elevation-route-select-label"
             id="elevation-route-select"
             value={selectRT}
-            label="Ruta"
+            label="Route"
             onChange={(e) => {
               setSelectRT(e.target.value);
               setZoom(null); // another route, another distances
             }}
           >
-            <MenuItem value={-1}>Todas las rutas</MenuItem>
+            <MenuItem value={-1}>All routes</MenuItem>
             {elevProfile.map((item, index) => (
               <MenuItem key={`route-${index}`} value={index}>
                 {item.name}
@@ -402,12 +402,12 @@ const MissionElevation = memo(({ active = true }) => {
 
         {lowPoints.length > 0 && (
           <>
-            <MuiTooltip title="Clic para ver el detalle de puntos bajo margen">
+            <MuiTooltip title="Click to view low clearance details">
               <Chip
                 size="small"
                 color="error"
                 icon={<WarningAmberIcon />}
-                label={`${lowPoints.length} bajo margen`}
+                label={`${lowPoints.length} low clearance`}
                 onClick={(e) => setAlertsAnchorEl(e.currentTarget)}
                 sx={{ flexShrink: 0, cursor: 'pointer' }}
               />
@@ -425,7 +425,7 @@ const MissionElevation = memo(({ active = true }) => {
                   color="error"
                   sx={{ fontWeight: 600, display: 'block', mb: 0.5 }}
                 >
-                  {`${lowPoints.length} puntos bajo el margen mínimo (más ajustado primero)`}
+                  {`${lowPoints.length} points below minimum clearance (tightest first)`}
                 </Typography>
                 {lowPoints.slice(0, MAX_LOW_POPOVER).map((point) => (
                   <Typography
@@ -442,7 +442,7 @@ const MissionElevation = memo(({ active = true }) => {
                     color="text.secondary"
                     sx={{ display: 'block', mt: 0.5 }}
                   >
-                    {`… y ${lowPoints.length - MAX_LOW_POPOVER} más`}
+                    {`… and ${lowPoints.length - MAX_LOW_POPOVER} more`}
                   </Typography>
                 )}
               </Box>
@@ -451,12 +451,12 @@ const MissionElevation = memo(({ active = true }) => {
         )}
 
         {warning && (
-          <MuiTooltip title={`Terreno incompleto: ${warning}`}>
+          <MuiTooltip title={`Incomplete terrain: ${warning}`}>
             <Chip
               size="small"
               color="warning"
               variant="outlined"
-              label="Terreno incompleto"
+              label="Incomplete terrain"
               sx={{ flexShrink: 0 }}
             />
           </MuiTooltip>
@@ -479,7 +479,7 @@ const MissionElevation = memo(({ active = true }) => {
               noWrap
               sx={{ ml: 'auto', flexShrink: 0 }}
             >
-              Arrastrá sobre el gráfico para ampliar
+              Drag over chart to zoom
             </Typography>
           )
         )}
@@ -618,9 +618,7 @@ const MissionElevation = memo(({ active = true }) => {
               ))}
             </Box>
           )}
-          {chartData.length === 0 && (
-            <div className={classes.chartOverlay}>Sin datos de elevación</div>
-          )}
+          {chartData.length === 0 && <div className={classes.chartOverlay}>No elevation data</div>}
         </div>
       )}
     </div>

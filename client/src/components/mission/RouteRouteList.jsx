@@ -6,7 +6,9 @@ import {
   Autocomplete,
   Box,
   Button,
+  Chip,
   IconButton,
+  Stack,
   TextField,
   Accordion,
   AccordionSummary,
@@ -45,8 +47,13 @@ const useStyles = makeStyles()((theme) => ({
   details: {
     display: 'flex',
     flexDirection: 'column',
-    gap: theme.spacing(2),
-    paddingBottom: theme.spacing(3),
+    gap: theme.spacing(1.25),
+    padding: theme.spacing(1.5),
+  },
+  routeGrid: {
+    display: 'grid',
+    gridTemplateColumns: '1fr 1fr',
+    gap: theme.spacing(1.25),
   },
   attribute: {
     display: 'inline-block',
@@ -79,6 +86,7 @@ const AttributeField = ({ attrDef, value, uavType, deviceId, onChange, disabled 
     return (
       <TextField
         fullWidth
+        size="small"
         disabled={disabled}
         type="number"
         className={classes.attributeValue}
@@ -100,6 +108,7 @@ const AttributeField = ({ attrDef, value, uavType, deviceId, onChange, disabled 
         key={endpoint}
         emptyValue={null}
         fullWidth={true}
+        size="small"
         disabled={disabled}
         value={value ?? attrDef.default ?? 0}
         onChange={(e) => onChange(e.target.value)}
@@ -111,41 +120,80 @@ const AttributeField = ({ attrDef, value, uavType, deviceId, onChange, disabled 
   );
 };
 
-// Task-graph fields: the route is a task of the mission (see server taskGraph.js).
+// Task-graph fields + route metadata in a compact 2-column grid:
+// Row 1: Route Name + Action, Row 2: UAV ID + UAV Type, Row 3: Depends on.
 // Graph rules (cycles, two unordered tasks on one UAV) are validated by the server on
 // load; here the UI only offers the OTHER routes, so a task can't depend on itself.
-const TaskFields = ({ route, taskOptions, onChange, disabled }) => {
+const RouteFields = ({ route, taskOptions, onChange, disabled }) => {
+  const { classes } = useStyles();
   const others = taskOptions.filter((o) => o.id !== route.task_id);
   const labelOf = (id) => others.find((o) => o.id === id)?.label ?? id;
 
   return (
-    <Fragment>
-      <TextField disabled label="Task ID" variant="standard" value={route.task_id ?? ''} />
+    <Box className={classes.routeGrid}>
+      <TextField
+        required
+        fullWidth
+        size="small"
+        variant="outlined"
+        disabled={disabled}
+        label="Route Name"
+        value={route.name || ''}
+        onChange={(e) => onChange('name', e.target.value)}
+      />
       <Autocomplete
         freeSolo
+        size="small"
         disabled={disabled}
         options={TASK_ACTION_SUGGESTIONS}
         inputValue={route.action ?? ''}
         onInputChange={(_, value) => onChange('action', value)}
-        renderInput={(params) => <TextField {...params} label="Action" variant="standard" />}
+        renderInput={(params) => (
+          <TextField {...params} label="Action" variant="outlined" size="small" />
+        )}
+      />
+      <TextField
+        required
+        fullWidth
+        size="small"
+        variant="outlined"
+        disabled={disabled}
+        label="UAV ID"
+        value={route.uav || 'uav_'}
+        onChange={(e) => onChange('uav', e.target.value)}
+      />
+      <SelectField
+        emptyValue={null}
+        fullWidth
+        size="small"
+        disabled={disabled}
+        value={route.uav_type || ''}
+        onChange={(e) => onChange('uav_type', e.target.value)}
+        endpoint="/api/category"
+        keyGetter={(it) => it}
+        titleGetter={(it) => it}
+        label="UAV Type"
       />
       <Autocomplete
         multiple
+        size="small"
         disabled={disabled}
         options={others.map((o) => o.id)}
         value={route.depends_on ?? []}
         getOptionLabel={labelOf}
         onChange={(_, value) => onChange('depends_on', value)}
+        sx={{ gridColumn: '1 / -1' }}
         renderInput={(params) => (
           <TextField
             {...params}
             label="Depends on"
-            variant="standard"
-            helperText="Starts once these tasks reach their last waypoint"
+            variant="outlined"
+            size="small"
+            placeholder="Tasks that must finish first"
           />
         )}
       />
-    </Fragment>
+    </Box>
   );
 };
 
@@ -165,15 +213,25 @@ const RouteOptions = ({ index, route, uavType, deviceId, NoEdit = false }) => {
   };
 
   return (
-    <Accordion expanded={expand} onChange={() => setExpand(!expand)}>
-      <AccordionSummary expandIcon={<ExpandMore />}>
-        <Typography sx={{ width: '53%', flexShrink: 0 }}>Route Attributes</Typography>
+    <Accordion
+      variant="outlined"
+      disableGutters
+      expanded={expand}
+      onChange={() => setExpand(!expand)}
+    >
+      <AccordionSummary
+        expandIcon={<ExpandMore fontSize="small" />}
+        sx={{ minHeight: 36, px: 1.25, '& .MuiAccordionSummary-content': { my: 0.75 } }}
+      >
+        <Typography variant="body2" sx={{ fontWeight: 500 }}>
+          Route Attributes
+        </Typography>
       </AccordionSummary>
       <AccordionDetails className={classes.details}>
         {route.attributes &&
           attrDefs.map((attrDef) => (
             <div key={attrDef.id}>
-              <Typography variant="subtitle1" className={classes.attribute}>
+              <Typography variant="body2" className={classes.attribute}>
                 {attrDef.name}
               </Typography>
               <AttributeField
@@ -301,34 +359,73 @@ const RouteRoutesList = ({
     setExpanded(isExpanded ? routeKey : null);
   };
 
+  const routeSubtitle = [route.name, route.uav].filter(Boolean).join(' · ');
+  const wpCount = route.wp?.length ?? 0;
+  const color = routeColor(routeColorKey(route, index));
+
   return (
-    <Accordion expanded={!!isRouteOpen} onChange={handleChange_route}>
-      <AccordionSummary expandIcon={<ExpandMore />} component="div">
-        <Typography
+    <Accordion
+      variant="outlined"
+      disableGutters
+      expanded={!!isRouteOpen}
+      onChange={handleChange_route}
+      sx={{ '&::before': { display: 'none' } }}
+    >
+      <AccordionSummary
+        expandIcon={<ExpandMore fontSize="small" />}
+        component="div"
+        sx={{
+          minHeight: 42,
+          px: 1.25,
+          '& .MuiAccordionSummary-content': {
+            my: 0.75,
+            alignItems: 'center',
+            gap: 1,
+            minWidth: 0,
+          },
+        }}
+      >
+        <Box
           sx={{
-            minWidth: '33%',
-            mr: 1,
+            width: 8,
+            height: 8,
+            borderRadius: '50%',
+            backgroundColor: color,
+            flexShrink: 0,
+          }}
+        />
+        <Typography
+          variant="body2"
+          sx={{
+            fontWeight: 600,
             flexShrink: 0,
             whiteSpace: 'nowrap',
-            color: routeColor(routeColorKey(route, index)),
+            color,
           }}
         >
-          {(route.task_id ?? 'Rute ' + index) + (route.action ? ' · ' + route.action : '')}
+          {(route.task_id ?? `Route ${index}`) + (route.action ? ` · ${route.action}` : '')}
         </Typography>
-        <Typography sx={{ color: 'text.secondary' }}>
-          {route.name + '- ' + route.uav}
+        <Typography variant="body2" noWrap sx={{ color: 'text.secondary', minWidth: 0, flex: 1 }}>
+          {routeSubtitle}
           {route.depends_on?.length > 0 && ` ← ${route.depends_on.join(', ')}`}
         </Typography>
+        <Chip
+          size="small"
+          variant="outlined"
+          label={`${wpCount} WP${wpCount === 1 ? '' : 's'}`}
+          sx={{ height: 20, fontSize: '0.7rem', flexShrink: 0 }}
+        />
         {!NoEdit && (
           <>
             <IconButton
-              sx={{ py: 0, pr: 2, flexShrink: 0, marginLeft: 'auto' }}
+              size="small"
+              sx={{ p: 0.5, flexShrink: 0 }}
               onClick={(e) => {
                 e.stopPropagation();
                 setMenuAnchorEl(e.currentTarget);
               }}
             >
-              <MoreVertIcon />
+              <MoreVertIcon fontSize="small" />
             </IconButton>
             {/* The menu is portaled, but React still bubbles its clicks to AccordionSummary */}
             <Menu
@@ -359,37 +456,7 @@ const RouteRoutesList = ({
       <AccordionDetails className={classes.details}>
         {isRouteOpen && (
           <Fragment>
-            <TextField
-              required
-              disabled={NoEdit}
-              label="Route Name"
-              variant="standard"
-              value={route.name || ''}
-              onChange={(e) => handleRouteFieldChange('name', e.target.value)}
-            />
-
-            <TextField
-              required
-              disabled={NoEdit}
-              label="UAV id"
-              variant="standard"
-              value={route.uav || 'uav_'}
-              onChange={(e) => handleRouteFieldChange('uav', e.target.value)}
-            />
-
-            <SelectField
-              emptyValue={null}
-              disabled={NoEdit}
-              value={route.uav_type || ''}
-              onChange={(e) => handleRouteFieldChange('uav_type', e.target.value)}
-              endpoint="/api/category"
-              keyGetter={(it) => it}
-              titleGetter={(it) => it}
-              label={'Type UAV mission'}
-              style={{ display: 'inline', width: '200px' }}
-            />
-
-            <TaskFields
+            <RouteFields
               route={route}
               taskOptions={taskOptions}
               onChange={handleRouteFieldChange}
@@ -404,30 +471,33 @@ const RouteRoutesList = ({
               NoEdit={NoEdit}
             />
 
-            <Typography variant="subtitle1">Waypoints</Typography>
-            {route.wp.map((waypoint, index_wp) => (
-              <WaypointRouteList
-                key={`wp-${index}-${index_wp}`}
-                indexWp={index_wp}
-                routeIndex={index}
-                waypoint={waypoint}
-                idleVel={idleVel}
-                uavType={route.uav_type}
-                deviceId={routeUAV}
-                expanded={expanded}
-                setExpanded={setExpanded}
-                onAddWaypoint={handleAddWaypoint}
-                NoEdit={NoEdit}
-              />
-            ))}
+            <Typography variant="subtitle2" color="text.secondary" sx={{ pt: 0.5 }}>
+              {`Waypoints (${wpCount})`}
+            </Typography>
+            <Stack spacing={0.75}>
+              {route.wp.map((waypoint, index_wp) => (
+                <WaypointRouteList
+                  key={`wp-${index}-${index_wp}`}
+                  indexWp={index_wp}
+                  routeIndex={index}
+                  waypoint={waypoint}
+                  idleVel={idleVel}
+                  uavType={route.uav_type}
+                  deviceId={routeUAV}
+                  expanded={expanded}
+                  setExpanded={setExpanded}
+                  onAddWaypoint={handleAddWaypoint}
+                  NoEdit={NoEdit}
+                />
+              ))}
+            </Stack>
 
             {!NoEdit && (
-              <Box sx={{ textAlign: 'center' }}>
+              <Stack direction="row" spacing={1} sx={{ pt: 0.5 }}>
                 <Button
                   variant="contained"
-                  size="large"
-                  sx={{ width: '60%', flexShrink: 0 }}
-                  style={{ marginTop: '15px' }}
+                  size="small"
+                  sx={{ flex: 2 }}
                   onClick={() => handleAddWaypoint(index, -1)}
                 >
                   Add Waypoint
@@ -435,15 +505,14 @@ const RouteRoutesList = ({
                 <Button
                   variant="contained"
                   color="secondary"
-                  size="large"
+                  size="small"
                   disabled={routeUAV == null}
-                  sx={{ width: '30%', flexShrink: 0 }}
-                  style={{ marginTop: '15px' }}
+                  sx={{ flex: 1 }}
                   onClick={() => handleRecordWp(index)}
                 >
                   Record
                 </Button>
-              </Box>
+              </Stack>
             )}
           </Fragment>
         )}

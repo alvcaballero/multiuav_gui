@@ -36,18 +36,15 @@ const MissionValidation = ({ mission, onSelect }) => {
 
   return (
     <Stack spacing={1}>
-      <Box sx={{ textAlign: 'center' }}>
-        <Button
-          variant="outlined"
-          size="large"
-          sx={{ width: '80%' }}
-          startIcon={<FactCheckIcon />}
-          disabled={checking}
-          onClick={handleCheck}
-        >
-          {checking ? 'Validating…' : 'Validate mission'}
-        </Button>
-      </Box>
+      <Button
+        variant="outlined"
+        fullWidth
+        startIcon={<FactCheckIcon />}
+        disabled={checking}
+        onClick={handleCheck}
+      >
+        {checking ? 'Validating…' : 'Validate mission'}
+      </Button>
       {result && errors.length === 0 && (
         <Alert severity={warnings.length ? 'warning' : 'success'}>
           {warnings.length

@@ -44,8 +44,18 @@ const useStyles = makeStyles()((theme) => ({
   details: {
     display: 'flex',
     flexDirection: 'column',
-    gap: theme.spacing(2),
-    paddingBottom: theme.spacing(3),
+    gap: theme.spacing(1.25),
+    padding: theme.spacing(1.25),
+  },
+  positionGrid: {
+    display: 'grid',
+    gridTemplateColumns: '1fr 1fr 0.75fr',
+    gap: theme.spacing(1),
+  },
+  paramsGrid: {
+    display: 'grid',
+    gridTemplateColumns: '1fr 1fr',
+    gap: theme.spacing(1),
   },
   attributeName: {
     display: 'inline-block',
@@ -80,7 +90,7 @@ const ActionValueField = ({ payload, value, onCommit, disabled = false }) => {
       <TextField
         select
         size="small"
-        variant="standard"
+        variant="outlined"
         disabled={disabled}
         sx={{ flexGrow: 1 }}
         value={value ?? payload.default ?? ''}
@@ -100,7 +110,7 @@ const ActionValueField = ({ payload, value, onCommit, disabled = false }) => {
     return (
       <TextField
         size="small"
-        variant="standard"
+        variant="outlined"
         disabled={disabled}
         sx={{ flexGrow: 1 }}
         value={draft}
@@ -123,7 +133,7 @@ const ActionValueField = ({ payload, value, onCommit, disabled = false }) => {
     <TextField
       size="small"
       type="number"
-      variant="standard"
+      variant="outlined"
       disabled={disabled}
       sx={{ flexGrow: 1 }}
       value={draft}
@@ -152,10 +162,11 @@ const WaypointParamField = ({ def, value, onCommit, disabled = false }) => {
     return (
       <TextField
         select
+        fullWidth
+        size="small"
         label={def.name}
-        variant="standard"
+        variant="outlined"
         disabled={disabled}
-        sx={{ width: '13ch' }}
         value={value ?? def.default ?? ''}
         onChange={(e) => onCommit(Number(e.target.value))}
         slotProps={{ select: { native: true } }}
@@ -180,11 +191,12 @@ const WaypointParamField = ({ def, value, onCommit, disabled = false }) => {
   return (
     <TextField
       required
+      fullWidth
+      size="small"
       label={def.name}
       type="number"
-      variant="standard"
+      variant="outlined"
       disabled={disabled}
-      sx={{ width: '13ch' }}
       value={draft}
       slotProps={{
         htmlInput: { min: def.min, max: def.max, step: def.step },
@@ -207,11 +219,12 @@ const YawField = ({ value, onCommit, disabled = false }) => {
 
   return (
     <TextField
+      fullWidth
+      size="small"
       disabled={disabled}
-      label="YAW"
+      label="Yaw"
       type="number"
-      variant="standard"
-      sx={{ width: '13ch' }}
+      variant="outlined"
       value={draft}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => onCommit(draft === '' ? null : Number(draft))}
@@ -295,11 +308,28 @@ const WaypointRouteList = ({
   };
 
   return (
-    <Accordion expanded={isOpen} onChange={handleChange_wp}>
-      <AccordionSummary expandIcon={<ExpandMore />} component="div">
-        <Typography sx={{ width: '33%', flexShrink: 0 }}>{`WP - ${indexWp}`}</Typography>
+    <Accordion
+      variant="outlined"
+      disableGutters
+      expanded={isOpen}
+      onChange={handleChange_wp}
+      sx={{ '&::before': { display: 'none' } }}
+    >
+      <AccordionSummary
+        expandIcon={<ExpandMore fontSize="small" />}
+        component="div"
+        sx={{
+          minHeight: 38,
+          px: 1.25,
+          '& .MuiAccordionSummary-content': { my: 0.5, alignItems: 'center' },
+        }}
+      >
+        <Typography variant="body2" sx={{ fontWeight: 500, flexShrink: 0 }}>
+          {`WP ${indexWp}`}
+        </Typography>
         <IconButton
-          sx={{ py: 0, pr: 0, flexShrink: 0, marginLeft: 'auto' }}
+          size="small"
+          sx={{ p: 0.5, flexShrink: 0, marginLeft: 'auto' }}
           onClick={(e) => {
             e.stopPropagation();
             map.flyTo({
@@ -308,18 +338,19 @@ const WaypointRouteList = ({
             });
           }}
         >
-          <MyLocationIcon />
+          <MyLocationIcon fontSize="small" />
         </IconButton>
         {!NoEdit && (
           <>
             <IconButton
-              sx={{ py: 0, pr: 2, flexShrink: 0 }}
+              size="small"
+              sx={{ p: 0.5, flexShrink: 0 }}
               onClick={(e) => {
                 e.stopPropagation();
                 setMenuAnchorEl(e.currentTarget);
               }}
             >
-              <MoreVertIcon />
+              <MoreVertIcon fontSize="small" />
             </IconButton>
             {/* The menu is portaled, but React still bubbles its clicks to AccordionSummary */}
             <Menu
@@ -372,53 +403,56 @@ const WaypointRouteList = ({
       <AccordionDetails className={classes.details}>
         {isOpen && (
           <>
-            <Box component="form" sx={{ '& .MuiTextField-root': { m: 1 } }}>
-              <div>
-                <Typography variant="subtitle1" style={{ display: 'inline' }}>
-                  Position
-                </Typography>
-              </div>
-              <TextField
-                required
-                disabled={NoEdit}
-                label="Latitud"
-                type="number"
-                sx={{ width: '15ch' }}
-                variant="standard"
-                slotProps={{ htmlInput: { step: 0.0001 } }}
-                value={posInput.lat}
-                onChange={(e) => setPosInput((p) => ({ ...p, lat: e.target.value }))}
-                onBlur={handlePositionCommit}
-                onKeyDown={(e) => e.key === 'Enter' && handlePositionCommit()}
-              />
-              <TextField
-                required
-                disabled={NoEdit}
-                label="Longitud"
-                type="number"
-                variant="standard"
-                sx={{ width: '15ch' }}
-                slotProps={{ htmlInput: { step: 0.0001 } }}
-                value={posInput.lon}
-                onChange={(e) => setPosInput((p) => ({ ...p, lon: e.target.value }))}
-                onBlur={handlePositionCommit}
-                onKeyDown={(e) => e.key === 'Enter' && handlePositionCommit()}
-              />
-              <TextField
-                required
-                disabled={NoEdit}
-                label="Altura"
-                type="number"
-                variant="standard"
-                sx={{ width: '7ch' }}
-                value={posInput.alt}
-                onChange={(e) => setPosInput((p) => ({ ...p, alt: e.target.value }))}
-                onBlur={handlePositionCommit}
-                onKeyDown={(e) => e.key === 'Enter' && handlePositionCommit()}
-              />
+            <Box>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+                Position
+              </Typography>
+              <Box className={classes.positionGrid}>
+                <TextField
+                  required
+                  fullWidth
+                  size="small"
+                  disabled={NoEdit}
+                  label="Latitude"
+                  type="number"
+                  variant="outlined"
+                  slotProps={{ htmlInput: { step: 0.0001 } }}
+                  value={posInput.lat}
+                  onChange={(e) => setPosInput((p) => ({ ...p, lat: e.target.value }))}
+                  onBlur={handlePositionCommit}
+                  onKeyDown={(e) => e.key === 'Enter' && handlePositionCommit()}
+                />
+                <TextField
+                  required
+                  fullWidth
+                  size="small"
+                  disabled={NoEdit}
+                  label="Longitude"
+                  type="number"
+                  variant="outlined"
+                  slotProps={{ htmlInput: { step: 0.0001 } }}
+                  value={posInput.lon}
+                  onChange={(e) => setPosInput((p) => ({ ...p, lon: e.target.value }))}
+                  onBlur={handlePositionCommit}
+                  onKeyDown={(e) => e.key === 'Enter' && handlePositionCommit()}
+                />
+                <TextField
+                  required
+                  fullWidth
+                  size="small"
+                  disabled={NoEdit}
+                  label="Altitude"
+                  type="number"
+                  variant="outlined"
+                  value={posInput.alt}
+                  onChange={(e) => setPosInput((p) => ({ ...p, alt: e.target.value }))}
+                  onBlur={handlePositionCommit}
+                  onKeyDown={(e) => e.key === 'Enter' && handlePositionCommit()}
+                />
+              </Box>
             </Box>
-            <Box component="form" sx={{ '& .MuiTextField-root': { m: 1 } }}>
-              {/* YAW is intrinsic to every aerial robot — always shown, but optional:
+            <Box className={classes.paramsGrid}>
+              {/* Yaw is intrinsic to every aerial robot — always shown, but optional:
                   empty means "no heading set", distinct from an explicit 0 (north). */}
               <YawField
                 disabled={NoEdit}
@@ -439,7 +473,9 @@ const WaypointRouteList = ({
             </Box>
             <Box>
               <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', mb: 0.5 }}>
-                <Typography variant="subtitle1">Actions</Typography>
+                <Typography variant="caption" color="text.secondary">
+                  Actions
+                </Typography>
                 {!NoEdit && (
                   <IconButton
                     size="small"
@@ -457,6 +493,7 @@ const WaypointRouteList = ({
                       key={actionsUrl}
                       label="Action"
                       fullWidth
+                      size="small"
                       emptyValue={null}
                       value={newactionid}
                       onChange={(e) => setNewactionid(e.target.value)}
