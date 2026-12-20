@@ -573,11 +573,3 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
   acción con un warning; solo MAVLink la manda)
 - [ ] **USV / UGV**: `pos[2]` sin sentido, sin takeoff/land, `flightPhase` de superficie
 - [ ] **Cooperación UAV↔USV** sobre el DAG de tareas (base móvil, aterrizar sobre un vehículo)
-
----
-
-## BAJO — Limpieza
-
-- [ ] **Recortar `docs/decisions/mavlink.md` y `mqtt.md`**: las secciones de diseño de F1–F6 (MAVLink) y "Contrato
-  MQTT" / "Pieza 3" (MQTT) repiten `server/CLAUDE.md`. Conservar decisiones, mediciones, hallazgos, el diseño del
-  lado dron y las anclas que cita el código (`› Resultados F0`, `› F0`, `› F4`)

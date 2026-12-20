@@ -1,9 +1,10 @@
 # Plan: MQTT como tercer protocolo de la GCS (CERRADO 2026-10-26)
 
-Estado: **lado GCS terminado** (F0, F2, F4: `server/models/mqtt/`, documentado en `server/CLAUDE.md` › MQTT
-Protocol). Lo que queda es del dron (fork de `mqtt_client`: F1, F3a, F3b, broker/ACL, F6 en SITL) y dos huecos
-del GCS (presencia LWT, cache de `_getDevice`): todo en `TODO.md` › MQTT. Este archivo queda como registro de
-decisiones y del diseño del lado dron, que no está documentado en ningún otro lado. Fecha del plan: 2026-10-14.
+Estado: **lado GCS terminado** (`server/models/mqtt/`; el contrato de topics, el sobre de los servicios y el
+servidor están en `server/CLAUDE.md` › MQTT Protocol y en `server/models/mqtt/mqttTopics.js`). Lo que queda es del
+dron (fork de `mqtt_client`, broker/ACL, SITL) y está en `TODO.md` › MQTT y `TODO.md` › `mqtt_client`. Este archivo
+queda como registro de decisiones, del diseño del lado dron (no está documentado en ningún otro lado), del riesgo
+técnico y de lo verificado. Fecha del plan: 2026-10-14.
 
 ## Objetivo
 
@@ -18,28 +19,12 @@ Recibir telemetría de los drones y comandar sus servicios ROS por MQTT, en para
 - El `id` de correlación va **en el payload JSON** con un topic de respuesta único, no en MQTT 5 Correlation Data ni en un topic por id (`.../response/<id>`). Una sola GCS lee las respuestas, así que la suscripción efímera por llamada no aporta nada y es más difícil de depurar con `mosquitto_sub`.
 - Transitive Robotics: **descartado**. Corre sobre MQTTSync (otro modelo de datos) y trae runtime de sandboxes y JWT. Lo único que se toma es el patrón RPC genérico sobre MQTT (request con `id`, respuesta con `id`), que ya es el nuestro, con lo que su `call()` no hace: **timeout del lado cliente**.
 
-## Contrato MQTT
+## Contrato
 
-| Qué | Topic |
-|---|---|
-| Telemetría dron → GCS | `muav/<device>/pub/<slot>` |
-| Request GCS → dron | `muav/<device>/srv/<name>/request` |
-| Response dron → GCS | `muav/<device>/srv/<name>/response` |
-| Presencia (LWT, retained) | `muav/<device>/status` |
-
-- `<device>` = `name` del device en la DB (mismo namespace ROS que arma `buildDeviceName`).
-- `<slot>` y `<name>` salen de `devices_msg.yaml` (`subscribers` / `services`).
-- Telemetría: JSON con la misma forma que entrega rosbridge, así `decodeMsg` se reutiliza tal cual.
-
-Servicios:
-
-```json
-// request  (retain=false)
-{ "id": "<uuid>", "ts": 1760000000000, "request": { } }
-
-// response
-{ "id": "<uuid>", "success": true, "response": { }, "error": "" }
-```
+Los topics (`muav/<device>/pub/<slot>`, `.../srv/<name>/{request,response}`, `.../status`), el sobre de los servicios
+(`{id, ts, request}` → `{id, success, response, error}`) y el mapeo con `devices_msg.yaml` los define
+`server/models/mqtt/mqttTopics.js`: es la única fuente, y el fork del dron tiene que coincidir con ella. La
+telemetría es JSON con la misma forma que entrega rosbridge, así `decodeMsg` se reutiliza tal cual.
 
 ## Arquitectura
 
@@ -93,16 +78,11 @@ Notas:
 
 - `devices_msg.yaml` usa tipos estilo ROS 1 (`std_srvs/SetBool`); en ROS 2 el tipo es `std_srvs/srv/SetBool`. La GCS (o el generador de config) normaliza.
 
-### Pieza 3: servidor (`server/models/mqtt/`, espejo de `models/flatbuffer/`)
+### Pieza 3: servidor
 
-- Suscripción a `muav/+/pub/+` → device por nombre → `messageType` de la categoría → `decodeMsg` → `positionsController.updatePosition`.
-- `sendCommand`: publica el request con `uuid`, guarda `pending[id] = {resolve, timer}`, devuelve una Promise que resuelve la respuesta real o el timeout. (robofleet devuelve `success` al enviar; acá no.)
-- Cambios en archivos existentes:
-  - `schemas/zod/devices.js:4`: agregar `'mqtt'` a `DEVICE_PROTOCOL`.
-  - `models/commands.js`: rama `if (protocol == 'mqtt')` en `standarCommand`.
-  - `config/config.js` + `server.js`: flag `MqttEnable` y arranque.
-  - `package.json`: dependencia `mqtt`.
-  - `server/CLAUDE.md`: documentar el protocolo.
+Hecha: `server/models/mqtt/MqttServer.js`, documentada en `server/CLAUDE.md` › MQTT Protocol. La decisión que la
+distingue de robofleet: `sendCommand` espera la respuesta real del dron (o el timeout), no devuelve `success` al
+enviar.
 
 ## Riesgo técnico principal: GenericClient ↔ JSON
 
@@ -124,18 +104,15 @@ Un request de `command_mission` arma un dron.
 4. **Presencia**: LWT retained en `muav/<device>/status` para detectar un dron caído.
 5. **Timeout en la GCS**: toda llamada tiene timeout propio y limpia su pendiente; nunca queda colgada.
 
-## Roadmap
+## Lo que falta del lado dron (criterios de salida; el backlog está en `TODO.md`)
 
-| Fase | Qué | Criterio de salida |
-|---|---|---|
-| F0 | Instalar `mosquitto` y el paquete npm `mqtt`. Prueba manual con `mosquitto_pub/sub`. | Un mensaje va y vuelve por el broker. |
-| F1 | Config de `mqtt_client` (upstream) + publisher falso de `NavSatFix`. | Llega JSON a `muav/<dev>/pub/position`. |
-| F2 | `models/mqtt/` + tests con cliente inyectado (sin broker real). | `npm test` pasa; la posición llega a `positionsController`. |
-| **F3a** | **Spike**: programa mínimo con `GenericClient` que llama `std_srvs/srv/SetBool` desde JSON y devuelve JSON. Resolver CDR vs struct y la definición de tipos del `.srv`. | Un `SetBool` ida y vuelta con JSON. Decisión: seguir con el fork o volver a `rclpy`. |
-| F3b | Bridge de servicios completo en el fork (`ServiceBridge`), con config por parámetros, timeout, error rápido y `id`. | Request → response con el mismo `id`; error rápido si el servicio no existe; timeout cierra el pendiente. |
-| F4 | Protocolo `mqtt` en schema, `standarCommand`, flags, docs. | Un comando desde la GCS llega al servicio y la respuesta vuelve. |
-| F5 | Sesión limpia, ACL/auth, LWT, reconexión, relojes. | Dron caído detectado; escritura no autorizada rechazada por el broker. |
-| F6 | PX4 SITL y luego dron real. | Misión cargada y ejecutada de punta a punta. |
+- **F3a, spike**: programa mínimo con `GenericClient` que llama `std_srvs/srv/SetBool` desde JSON y devuelve JSON.
+  Sale con un `SetBool` ida y vuelta y la decisión de seguir con el fork o volver a `rclpy`.
+- **F3b, bridge completo** (`ServiceBridge`): request → response con el mismo `id`; error rápido si el servicio no
+  existe; el timeout cierra el pendiente.
+- **Sesión limpia, ACL/auth, LWT, reconexión, relojes**: un dron caído se detecta y el broker rechaza la escritura no
+  autorizada.
+- **PX4 SITL y luego dron real**: una misión cargada y ejecutada de punta a punta.
 
 ## Verificado vs. pendiente
 
