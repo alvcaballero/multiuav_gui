@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { toInputRequest } from '../models/chat/legacy/toolApprovalStore.js';
-import { normalizeInputRequest } from '../models/chat/eve/eveEvents.js';
+import { normalizeInteraction } from '../models/chat/eve/eveEvents.js';
 import {
   activityText,
   displayToolName,
@@ -17,7 +17,7 @@ import {
 
 // The card renders a request without knowing which engine produced it. The client has no test
 // runner, so the logic that decides what the card shows lives in a pure module and is checked
-// here against the REAL output of both servers (`toInputRequest` and `normalizeInputRequest`).
+// here against the REAL output of both servers (`toInputRequest` and `normalizeInteraction`).
 
 const legacyRow = {
   requestId: 'req-legacy',
@@ -30,15 +30,22 @@ const legacyRow = {
   expiresAt: new Date(Date.now() + 120_000),
 };
 
-const eveRequest = normalizeInputRequest({
-  kind: 'tool-approval',
-  requestId: 'aitxt-1',
-  options: [
-    { id: 'approve', label: 'Approve' },
-    { id: 'cancel', label: 'Cancel' },
-  ],
-  action: { kind: 'tool-call', callId: 'call-1', toolName: 'multiuav-gcs__start_mission', input: { deviceId: 2 } },
-});
+// What eve 1.21 opens for a gated call (`interaction.opened`), with the call it gates.
+const eveRequest = normalizeInteraction(
+  {
+    interactionId: 'int-1',
+    subject: { callId: 'call-1' },
+    request: {
+      kind: 'approval',
+      prompt: 'Approve Multiuav gcs: Start mission?',
+      options: [
+        { id: 'approve', label: 'Approve', style: 'primary' },
+        { id: 'deny', label: 'Deny', style: 'danger' },
+      ],
+    },
+  },
+  { 'call-1': { name: 'multiuav-gcs__start_mission', input: { deviceId: 2 } } }
+);
 
 describe('what the approval card shows, for both engines', () => {
   it('a legacy request keeps its expiry and carries the options the card needs', () => {
@@ -54,12 +61,13 @@ describe('what the approval card shows, for both engines', () => {
     assert.equal(requestTitle(request), 'start_mission');
   });
 
-  it('an eve request has no expiry and answers with the options eve sent (cancel, not deny)', () => {
+  it('an eve request has no expiry and answers with the options eve sent', () => {
     assert.equal(isTimed(eveRequest), false);
+    assert.equal(isFlightApproval(eveRequest), true);
     assert.equal(splitOptions(eveRequest).affirmative.id, 'approve');
     assert.deepEqual(
       splitOptions(eveRequest).negatives.map((o) => o.id),
-      ['cancel']
+      ['deny']
     );
   });
 
@@ -70,20 +78,23 @@ describe('what the approval card shows, for both engines', () => {
     assert.equal(displayToolName(null), null);
   });
 
-  it('shows a session limit as a question, not as an aircraft alarm, with its own prompt', () => {
-    const limit = normalizeInputRequest({
-      kind: 'session-limit',
-      requestId: 'lim',
-      prompt: 'Token budget reached',
-      options: [
-        { id: 'continue', label: 'Continue' },
-        { id: 'stop', label: 'Stop' },
-      ],
+  it('shows a usage budget as a question, not as an aircraft alarm, with its own prompt', () => {
+    const limit = normalizeInteraction({
+      interactionId: 'lim',
+      subject: { turnId: 'turn_0' },
+      request: {
+        kind: 'budget',
+        prompt: 'This session has hit its usage limit.',
+        options: [
+          { id: 'approve', label: 'Approve' },
+          { id: 'deny', label: 'Stop' },
+        ],
+      },
     });
 
     assert.equal(isFlightApproval(limit), false);
-    assert.equal(requestTitle(limit), 'Token budget reached');
-    assert.equal(splitOptions(limit).affirmative.id, 'continue');
+    assert.equal(requestTitle(limit), 'This session has hit its usage limit.');
+    assert.equal(splitOptions(limit).affirmative.id, 'approve');
   });
 
   it('falls back to the legacy pair for a request that predates `options`', () => {

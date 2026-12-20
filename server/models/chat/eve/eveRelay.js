@@ -1,4 +1,4 @@
-import { EveHttpError, EveSessionExpiredError } from './eveClient.js';
+import { EveHttpError, EveSessionExpiredError, EveStreamVersionError } from './eveClient.js';
 import {
   activityOf,
   initialTurnState,
@@ -20,16 +20,40 @@ const TURN_END = new Set([TURN_PHASE.COMPLETED, TURN_PHASE.FAILED, TURN_PHASE.CA
 export const serializeTurn = (state) => ({
   phase: state.phase,
   lastMessage: state.lastMessage,
+  replies: state.replies,
   pending: state.pending,
   tasks: state.tasks,
+  calls: state.calls,
   hiddenCalls: state.hiddenCalls,
   approvalCalls: state.approvalCalls,
 });
 
+/** Where a read starts: line 0, nothing of it handled. */
+export const START_CURSOR = Object.freeze({ line: 0, index: 0 });
+
 /**
- * The state to start a read from. A finished turn starts over: otherwise the `session.waiting`
- * that closes it would settle the NEXT turn before it began. A turn parked on a human is running
- * again, because the only reason to read it again is that something was sent to it.
+ * The stored cursor, or the start. Anything that is not a `{line, index}` (the event count eve 0.x
+ * readers stored as `eveStreamIndex`) means nothing in a v27 stream.
+ */
+export const restoreCursor = (cursor) =>
+  cursor && Number.isSafeInteger(cursor.line) && Number.isSafeInteger(cursor.index)
+    ? { line: cursor.line, index: cursor.index }
+    : { ...START_CURSOR };
+
+/** True when the fact at `at` is before `cursor`, i.e. it was handled already. */
+const isBehind = (at, cursor) => at.line < cursor.line || (at.line === cursor.line && at.index < cursor.index);
+
+/** The text a person sent, from `delivery.consumed.parts`. */
+const textOfParts = (parts) =>
+  (parts ?? [])
+    .filter((part) => part?.kind === 'text' && typeof part.text === 'string')
+    .map((part) => part.text)
+    .join('\n');
+
+/**
+ * The state to start a read from. A finished turn starts over, so the next one starts clean. A
+ * turn parked on a human is running again, because the only reason to read it again is that
+ * something was sent to it.
  */
 const restoreTurn = (turn) => {
   if (!turn || TURN_END.has(turn.phase)) return initialTurnState();
@@ -48,10 +72,12 @@ const isTransient = (error) => {
   return true;
 };
 
-const failureMessage = (error) =>
-  error instanceof EveSessionExpiredError
-    ? 'The history of this eve session is no longer available (retention expired).'
-    : `Lost the connection to the eve agent: ${error.message}`;
+const failureMessage = (error) => {
+  if (error instanceof EveSessionExpiredError)
+    return 'The history of this eve session is no longer available (retention expired).';
+  if (error instanceof EveStreamVersionError) return error.message;
+  return `Lost the connection to the eve agent: ${error.message}`;
+};
 
 /**
  * Reads an eve session's stream in the BACKGROUND, one reader per chat, and turns what happens
@@ -144,18 +170,22 @@ export class EveRelay {
 
   async _read(chatId, entry) {
     const { signal } = entry.controller;
-    const { agent, sessionId, cursor, turn, parentChatId } = await this.store.load(chatId);
+    const { agent, sessionId, cursor: storedCursor, turn, parentChatId } = await this.store.load(chatId);
     if (!sessionId) throw new Error(`chat ${chatId} has no eve session to read`);
 
     let state = restoreTurn(turn);
-    let index = cursor ?? 0;
+    let cursor = restoreCursor(storedCursor);
     let sinceSave = 0;
     let attempt = 0;
     let published = null;
-    const seen = new Set();
+
+    // A child's approvals are relayed to its parent (eve's `interaction.opened` with `origin`), and
+    // the parent's card is the one the operator answers: parking here would leave the child's
+    // reader stopped with nobody to wake it, so a child reads on until its turn ends.
+    const isDone = (current) => (parentChatId ? current.settled : isReadComplete(current));
 
     const save = async () => {
-      await this.store.save(chatId, { cursor: index, turn: serializeTurn(state) });
+      await this.store.save(chatId, { cursor, turn: serializeTurn(state) });
       sinceSave = 0;
     };
 
@@ -174,56 +204,55 @@ export class EveRelay {
     };
 
     try {
-      while (!isReadComplete(state) && !signal.aborted) {
+      while (!isDone(state) && !signal.aborted) {
         let progressed = false;
         let failure = null;
 
         try {
-          for await (const event of this.client.streamEvents(agent, sessionId, { startIndex: index, signal })) {
+          const stream = this.client.streamEvents(agent, sessionId, { startIndex: cursor.line, signal });
+          for await (const { event, at, next } of stream) {
+            // The read starts at the cursor's LINE: the facts of that line before its index were
+            // handled by an earlier read (it stopped mid-commit).
+            if (at && isBehind(at, cursor)) continue;
             progressed = true;
-            index++;
+            cursor = next;
             sinceSave++;
 
-            // Position first, identity second: a duplicate is still a place in the stream.
-            const id = event.meta?.id;
-            if (id) {
-              if (seen.has(id)) continue;
-              seen.add(id);
-            }
-
-            if (NOISE_EVENTS.has(event.type)) {
+            if (!event || NOISE_EVENTS.has(event.type)) {
               if (sinceSave >= SAVE_EVERY) await save();
               continue;
             }
 
-            // Only the child's initial brief comes from Eve; GCS-originated input is already stored.
-            if (parentChatId && event.type === 'message.received' && event.data?.sequence === 0) {
-              await this.items.initialUserMessage?.(chatId, event.data.message);
+            // Only a child's brief comes from eve; what the GCS sent is stored already. Stored once
+            // (idempotent), so the parent's later messages to the child do not overwrite it.
+            if (parentChatId && event.type === 'delivery.consumed') {
+              const text = textOfParts(event.data?.parts);
+              if (text) await this.items.initialUserMessage?.(chatId, text);
             }
             const result = reduceEvent(state, event);
             state = result.state;
-            for (const effect of result.effects) await this._apply(chatId, effect);
+            for (const effect of result.effects) await this._apply(chatId, effect, { parentChatId });
             publish();
 
-            const changed = result.effects.length > 0 || event.type === 'message.completed';
-            if (changed || sinceSave >= SAVE_EVERY || isReadComplete(state)) await save();
-            if (isReadComplete(state)) break;
+            const changed = result.effects.length > 0 || event.type === 'content.completed';
+            if (changed || sinceSave >= SAVE_EVERY || isDone(state)) await save();
+            if (isDone(state)) break;
           }
         } catch (error) {
           if (signal.aborted) break;
           failure = error;
         }
 
-        if (signal.aborted || isReadComplete(state)) break;
+        if (signal.aborted || isDone(state)) break;
 
         // The stream ended or broke before the turn did (eve restarted, the network dropped).
         if (failure && !isTransient(failure)) {
-          state = await this._fail(chatId, state, failure, index);
+          state = await this._fail(chatId, state, failure, cursor);
           break;
         }
         attempt = progressed ? 1 : attempt + 1;
         if (attempt > RECONNECT_BACKOFF_MS.length) {
-          state = await this._fail(chatId, state, failure ?? new Error('the stream keeps closing'), index);
+          state = await this._fail(chatId, state, failure ?? new Error('the stream keeps closing'), cursor);
           break;
         }
         chatLogger.warn(`EveRelay: stream of chat ${chatId} closed mid-turn, reconnecting (attempt ${attempt})`);
@@ -244,18 +273,18 @@ export class EveRelay {
   }
 
   /** The reader cannot continue: close the turn the way a failed one closes, and say why. */
-  async _fail(chatId, state, error, index) {
+  async _fail(chatId, state, error, cursor) {
     chatLogger.error(`EveRelay: giving up on chat ${chatId}: ${error.message}`);
     const { state: failed, effects } = reduceEvent(state, {
-      type: 'turn.failed',
-      data: { error: { message: failureMessage(error) } },
+      type: 'turn.settled',
+      data: { outcome: 'failed', error: { message: failureMessage(error) } },
     });
     for (const effect of effects) await this._apply(chatId, effect);
-    await this.store.save(chatId, { cursor: index, turn: serializeTurn(failed) });
+    await this.store.save(chatId, { cursor, turn: serializeTurn(failed) });
     return failed;
   }
 
-  async _apply(chatId, effect) {
+  async _apply(chatId, effect, { parentChatId = null } = {}) {
     switch (effect.kind) {
       case 'child_session':
         await this.onChildSession(chatId, effect);
@@ -299,6 +328,8 @@ export class EveRelay {
       }
 
       case 'input_requested': {
+        // The parent relays a child's request and owns its card and its audit (see `isDone`).
+        if (parentChatId) break;
         for (const request of effect.requests) {
           if (request.kind !== 'tool-approval') continue;
           await this.audit.recordSafe({
@@ -321,8 +352,12 @@ export class EveRelay {
       }
 
       case 'input_resolved': {
+        if (parentChatId) break;
+        // A derived resolution already speaks the audit's language; one from eve is translated.
+        const outcomeOf = (resolution) =>
+          effect.derived ? resolution.outcome : toAuditOutcome(resolution.outcome, resolution.response);
         for (const resolution of effect.resolutions) {
-          const outcome = toAuditOutcome(resolution.outcome);
+          const outcome = outcomeOf(resolution);
           if (resolution.request?.kind !== 'tool-approval' || !outcome) continue;
           await this.audit.recordSafe({
             engine: 'eve',
@@ -340,7 +375,11 @@ export class EveRelay {
         }
         this.emit.approvalResolved(
           chatId,
-          effect.resolutions.map(({ requestId, outcome }) => ({ requestId, outcome, responderPrincipalId: null }))
+          effect.resolutions.map((resolution) => ({
+            requestId: resolution.requestId,
+            outcome: outcomeOf(resolution) ?? resolution.outcome,
+            responderPrincipalId: null,
+          }))
         );
         break;
       }

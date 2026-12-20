@@ -10,6 +10,16 @@ Complementa `docs/plans/chat-protocol.md` (contrato de eventos, aún "proposed")
 **Plan ACTIVO (2026-10-26):** sus pendientes viven acá hasta cerrarlo (§4, §10.7, §11, §12 y las fases 2–3);
 entonces pasan a `TODO.md` y las decisiones a `docs/decisions/eve.md`.
 
+**eve 1.21 (2026-12-20).** El bridge se migró al session stream v27 (rama `chore/eve-1.21-bridge`): eventos
+renombrados (`turn.settled`, `interaction.*`, `call.*`, `content.completed`, `child.opened`…), respuestas como
+`answers` con `interactionId`, y el cursor pasó de "eventos consumidos" a `{line, index}` porque `startIndex`
+cuenta LÍNEAS (un commit agrupa varios hechos). Verificado en vivo contra `eve dev` 1.21: dos turnos en la
+misma sesión con una llamada MCP de solo lectura, el segundo leído desde el cursor guardado sin repetir el
+primero. NO verificado en vivo: aprobaciones y subagentes (fixtures `*.synthetic`, escritos desde los tipos y
+el código de aprobaciones de eve 1.21). Cómo funciona hoy: `server/CLAUDE.md` › eve Agent Bridge. Las
+referencias a eventos de 0.81.1 de abajo (`input.requested`, `turn.waiting`, `message.completed`…) son
+historia del diseño, no el protocolo actual.
+
 ---
 
 ## 1. Por qué

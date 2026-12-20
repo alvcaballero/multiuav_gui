@@ -1,42 +1,24 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { EveRelay } from '../models/chat/eve/eveRelay.js';
-import { EveSessionExpiredError } from '../models/chat/eve/eveClient.js';
+import { EveRelay, restoreCursor } from '../models/chat/eve/eveRelay.js';
+import { EveSessionExpiredError, EveStreamVersionError } from '../models/chat/eve/eveClient.js';
 import { TURN_PHASE } from '../models/chat/eve/eveEvents.js';
-import { eveEvent, loadEveFixture } from './helpers/eveFixtures.js';
+import { commit, eveLine, fact, fakeStream, lineCount, loadEveRecords } from './helpers/eveFixtures.js';
 
 const CHAT = 'chat_test';
 
 /**
- * A relay wired to fakes. `script.events` is what the "server" has; each read starts at its
- * `startIndex`, like a durable eve stream. `script.hang` keeps the stream OPEN after the last event
- * (what eve does while a turn waits for a person), `script.cutAt` closes it early once per entry.
+ * A relay wired to fakes. `script.records` is what the "server" has (wire records); each read
+ * starts at its `startIndex` LINE, like a durable eve stream (see `fakeStream`).
  */
-const makeRelay = ({ events = [], hang = false, cutAt = [], throwOnOpen = null, saved = {} } = {}) => {
-  const script = { events, hang, cutAt: [...cutAt] };
+const makeRelay = ({ records = [], hang = false, cutAt = [], throwOnOpen = null, saved = {} } = {}) => {
+  const script = { records, hang, cutAt: [...cutAt], throwOnOpen };
   const calls = { opens: [], sleeps: [] };
-  const out = { items: [], errors: [], busy: [], activity: [], requested: [], resolved: [], audit: [] };
-  const stored = { agent: 'assistant', sessionId: 'wrun_1', cursor: 0, turn: null, ...saved };
-
-  const client = {
-    async *streamEvents(_agent, _sessionId, { startIndex, signal }) {
-      calls.opens.push(startIndex);
-      if (throwOnOpen) throw throwOnOpen;
-      const limit = script.cutAt.length ? script.cutAt.shift() : Infinity;
-      const slice = script.events.slice(startIndex, Math.min(script.events.length, limit));
-      for (const event of slice) yield event;
-      if (script.hang && limit === Infinity) {
-        // Stay open until the reader aborts or leaves — the stream of a turn parked on a person.
-        await new Promise((resolve) => {
-          signal?.addEventListener('abort', resolve);
-          setTimeout(resolve, 60_000).unref();
-        });
-      }
-    },
-  };
+  const out = { items: [], errors: [], busy: [], activity: [], requested: [], resolved: [], audit: [], briefs: [] };
+  const stored = { agent: 'assistant', sessionId: 'session_1', cursor: null, turn: null, ...saved };
 
   const relay = new EveRelay({
-    client,
+    client: { streamEvents: fakeStream(script, calls.opens) },
     store: {
       load: async () => ({ ...stored }),
       save: async (_chatId, { cursor, turn }) => {
@@ -50,6 +32,7 @@ const makeRelay = ({ events = [], hang = false, cutAt = [], throwOnOpen = null, 
         out.items.push(item);
         return item;
       },
+      initialUserMessage: async (chatId, text) => out.briefs.push(text),
     },
     emit: {
       assistantMessage: () => {},
@@ -74,135 +57,102 @@ const withTimeout = (promise, ms = 2000) =>
 
 const messages = (out) => out.items.map((item) => item.message);
 
-describe('EveRelay — a turn with a task (real capture)', () => {
-  it('persists the tool call, its result and the final answer, and ends not busy', async () => {
-    const events = loadEveFixture('subagent');
-    const { relay, out, stored } = makeRelay({ events });
+describe('EveRelay — a turn with an MCP call (real capture, eve 1.21)', () => {
+  it('persists the visible call, its result and the reply, and ends not busy', async () => {
+    const records = loadEveRecords('turn-tools');
+    const { relay, out, stored } = makeRelay({ records });
 
     await withTimeout(relay.ensure(CHAT));
 
-    const types = messages(out).map((m) => m.type);
-    assert.deepEqual(types, ['function_call', 'function_call_output', 'text']);
-    assert.equal(messages(out)[0].name, 'planner_sandbox');
-    assert.equal(typeof messages(out)[0].arguments, 'string', 'legacy items carry the arguments as a JSON string');
-    assert.equal(messages(out)[2].content, events.filter((e) => e.type === 'message.completed').at(-1).data.message);
-
-    assert.equal(out.busy.at(-1), false);
-    assert.deepEqual(out.activity.map((a) => a.phase).includes('planning'), true);
-    assert.equal(
-      stored.cursor,
-      events.length,
-      'every event, including the closing session.waiting, is behind the cursor'
-    );
-    assert.equal(stored.turn.phase, TURN_PHASE.COMPLETED);
-  });
-});
-
-describe('EveRelay — a tool approval', () => {
-  const pending = loadEveFixture('approval-pending.synthetic');
-  const denied = loadEveFixture('approval-denied.tail.synthetic');
-
-  it('does NOT hang on a stream that stays open while a person decides (the original bug)', async () => {
-    const { relay, out, stored } = makeRelay({ events: pending, hang: true });
-
-    await withTimeout(relay.ensure(CHAT), 1000);
-
-    assert.equal(out.requested.length, 1);
-    assert.equal(out.requested[0].requestId, 'aitxt-SYN1');
-    assert.equal(out.requested[0].chatId, CHAT, 'the client files the request under its chat');
-    assert.equal(out.busy.at(-1), false, 'a parked turn must not keep the chat busy');
-    assert.equal(out.activity.at(-1).phase, 'awaiting_input');
-    assert.equal(stored.turn.phase, TURN_PHASE.AWAITING_INPUT);
-    assert.equal(stored.turn.pending.length, 1, 'the open approval survives a restart in the stored state');
-    assert.equal(stored.cursor, pending.length);
-  });
-
-  it('audits the request with the exact input the operator was shown', async () => {
-    const { relay, out } = makeRelay({ events: pending, hang: true });
-    await withTimeout(relay.ensure(CHAT), 1000);
-
-    const row = out.audit.find((r) => r.kind === 'requested');
-    assert.equal(row.engine, 'eve');
-    assert.equal(row.requestId, 'aitxt-SYN1');
-    assert.deepEqual(row.input, { deviceId: 2 });
-    assert.equal(row.toolName, 'multiuav-gcs__start_mission');
-  });
-
-  it('resumes from the cursor after the answer and records the decision, the result and the answer', async () => {
-    // First read stops where the turn parks, as it would live.
-    const first = makeRelay({ events: pending, hang: true });
-    await withTimeout(first.relay.ensure(CHAT), 1000);
-
-    // The "server" now has the answer's events too; a new read picks up at the stored cursor.
-    first.script.events = [...pending, ...denied];
-    first.script.hang = false;
-    await withTimeout(first.relay.ensure(CHAT), 1000);
-
-    assert.deepEqual(first.calls.opens, [0, pending.length]);
-    const types = messages(first.out).map((m) => m.type);
-    assert.deepEqual(types, ['function_call', 'function_call_output', 'text']);
-    assert.equal(messages(first.out)[2].content, 'No inicié la misión: la rechazaste.');
-
-    const decided = first.out.audit.find((r) => r.kind === 'decided');
     assert.deepEqual(
-      { source: decided.source, outcome: decided.outcome, text: decided.text },
-      { source: 'eve', outcome: 'denied', text: 'No ejecutar' }
+      messages(out).map((m) => m.type),
+      ['function_call', 'function_call_output', 'text']
     );
-    const executed = first.out.audit.find((r) => r.kind === 'executed');
-    assert.equal(executed.requestId, 'aitxt-SYN1', 'the result is audited against the decision on it');
-    assert.equal(executed.text, 'rejected');
-
-    assert.deepEqual(first.out.resolved, [{ requestId: 'aitxt-SYN1', outcome: 'denied', responderPrincipalId: null }]);
-    assert.equal(first.stored.cursor, pending.length + denied.length);
-    assert.equal(first.stored.turn.phase, TURN_PHASE.COMPLETED);
-    assert.deepEqual(first.stored.turn.pending, []);
+    assert.equal(messages(out)[0].name, 'multiuav-gcs__get_devices');
+    assert.equal(typeof messages(out)[0].arguments, 'string', 'legacy items carry the arguments as a JSON string');
+    assert.match(messages(out)[2].content, /dispositivos/);
+    assert.equal(out.busy.at(-1), false);
+    assert.equal(stored.turn.phase, TURN_PHASE.COMPLETED);
+    // The capture ends with one commit holding turn.settled AND delivery.settled: the reader stops
+    // at the first, so the cursor points at the second, not past the line.
+    assert.deepEqual(stored.cursor, { line: lineCount(records) - 1, index: 1 });
   });
 });
 
 describe('EveRelay — the cursor', () => {
-  it('does not replay the previous turn on the next one (the stale-answer bug)', async () => {
-    const turnOne = loadEveFixture('subagent');
-    const turnTwo = [
-      eveEvent('message.received', { message: 'otra cosa' }),
-      eveEvent('turn.started'),
-      eveEvent('message.completed', { message: 'segunda respuesta', finishReason: 'stop' }),
-      eveEvent('turn.completed'),
-      eveEvent('session.waiting', { wait: 'next-user-message' }),
-    ];
-    const { relay, script, out, calls } = makeRelay({ events: turnOne });
+  it('reads the next turn from the stored LINE and does not replay the previous one', async () => {
+    const turnOne = loadEveRecords('turn-tools');
+    const turnTwo = loadEveRecords('turn-followup');
+    const { relay, script, out, calls } = makeRelay({ records: turnOne });
 
     await withTimeout(relay.ensure(CHAT));
     const afterOne = out.items.length;
 
-    script.events = [...turnOne, ...turnTwo];
+    // Live, the first read's `stream.lease-ended` belongs to that read, not to the stream.
+    script.records = [...turnOne.filter((record) => !record.$eve), ...turnTwo];
     await withTimeout(relay.ensure(CHAT));
 
-    assert.deepEqual(calls.opens, [0, turnOne.length]);
+    assert.deepEqual(calls.opens, [0, lineCount(turnOne) - 1], 'it resumes at the line it stopped in');
     const added = messages(out).slice(afterOne);
-    assert.deepEqual(added, [{ role: 'assistant', type: 'text', content: 'segunda respuesta' }]);
+    assert.equal(added.length, 1);
+    assert.equal(added[0].type, 'text');
+    assert.notEqual(added[0].content, messages(out)[afterOne - 1].content);
   });
 
-  it('skips an event it already saw (same meta.id) without projecting it twice', async () => {
-    const call = eveEvent('actions.requested', {
-      actions: [{ callId: 'c1', kind: 'tool-call', toolName: 't', input: {} }],
-    });
-    const events = [eveEvent('turn.started'), call, call, eveEvent('turn.completed'), eveEvent('session.waiting')];
-    const { relay, out } = makeRelay({ events });
+  it('resumes in the middle of a commit without handling its first facts twice', async () => {
+    // One commit: a call, the approval on it and the pause. The reader parks after the pause; the
+    // next read starts at the same LINE and must skip what it already handled.
+    const records = [
+      eveLine('turn.started', { turnId: 't' }),
+      commit(
+        fact('call.requested', { callId: 'c1', owner: {}, capability: { kind: 'tool', name: 't' }, input: {} }),
+        fact('interaction.opened', {
+          interactionId: 'i1',
+          subject: { callId: 'c1' },
+          request: { kind: 'approval', prompt: 'ok?', options: [{ id: 'approve' }, { id: 'deny' }] },
+        }),
+        fact('turn.paused', { turnId: 't', awaiting: [{ interactionId: 'i1' }] }),
+        fact('model.settled', { runId: 'r', outcome: 'completed' })
+      ),
+    ];
+    const { relay, script, out, stored, calls } = makeRelay({ records, hang: true });
+    await withTimeout(relay.ensure(CHAT), 1000);
+    assert.deepEqual(stored.cursor, { line: 1, index: 3 });
 
+    script.records = [
+      ...records,
+      commit(
+        fact('interaction.settled', { interactionId: 'i1', outcome: 'accepted', response: { optionId: 'approve' } }),
+        fact('call.settled', { callId: 'c1', outcome: 'completed', output: 'ok' })
+      ),
+      eveLine('turn.settled', { turnId: 't', outcome: 'completed' }),
+    ];
+    script.hang = false;
     await withTimeout(relay.ensure(CHAT));
 
-    assert.equal(messages(out).filter((m) => m.type === 'function_call').length, 1);
+    assert.deepEqual(calls.opens, [0, 1]);
+    assert.equal(messages(out).filter((m) => m.type === 'function_call').length, 1, 'the call is not persisted twice');
+    assert.equal(out.requested.length, 1, 'the card is not shown twice');
+    assert.deepEqual(out.resolved, [{ requestId: 'i1', outcome: 'approved', responderPrincipalId: null }]);
+  });
+
+  it('moves the cursor on a position marker, with nothing to handle', async () => {
+    const records = [eveLine('turn.started', { turnId: 't' }), { $eve: 'position', next: 40 }];
+    const { relay, stored, calls } = makeRelay({ records, cutAt: [Infinity] });
+    // The stream ends before the turn: the relay reconnects from the marker's line.
+    await withTimeout(relay.ensure(CHAT)).catch(() => {});
+    assert.equal(calls.opens[1], 40);
+    assert.deepEqual(stored.cursor, { line: 40, index: 0 });
   });
 
   it('reconnects when the stream closes mid-turn and continues where it stopped', async () => {
-    const events = [
-      eveEvent('turn.started'),
-      eveEvent('actions.requested', { actions: [{ callId: 'c1', kind: 'tool-call', toolName: 't', input: {} }] }),
-      eveEvent('message.completed', { message: 'listo', finishReason: 'stop' }),
-      eveEvent('turn.completed'),
-      eveEvent('session.waiting'),
+    const records = [
+      eveLine('turn.started', { turnId: 't' }),
+      eveLine('call.requested', { callId: 'c1', owner: {}, capability: { kind: 'tool', name: 't' }, input: {} }),
+      eveLine('content.completed', { partId: 'p', kind: 'text', phase: 'reply', value: 'listo' }),
+      eveLine('turn.settled', { turnId: 't', outcome: 'completed', reply: ['p'] }),
     ];
-    const { relay, out, calls } = makeRelay({ events, cutAt: [2] });
+    const { relay, out, calls } = makeRelay({ records, cutAt: [2] });
 
     await withTimeout(relay.ensure(CHAT));
 
@@ -212,6 +162,109 @@ describe('EveRelay — the cursor', () => {
       messages(out).map((m) => m.type),
       ['function_call', 'text']
     );
+  });
+
+  it('starts over from line 0 for a cursor that is not {line, index} (an eve 0.x event count)', () => {
+    assert.deepEqual(restoreCursor(57), { line: 0, index: 0 });
+    assert.deepEqual(restoreCursor(null), { line: 0, index: 0 });
+    assert.deepEqual(restoreCursor({ line: 3, index: 1 }), { line: 3, index: 1 });
+  });
+});
+
+describe('EveRelay — a tool approval', () => {
+  const pending = loadEveRecords('approval-pending.synthetic');
+  const denied = loadEveRecords('approval-denied.tail.synthetic');
+
+  it('does NOT hang on a stream that stays open while a person decides', async () => {
+    const { relay, out, stored } = makeRelay({ records: pending, hang: true });
+
+    await withTimeout(relay.ensure(CHAT), 1000);
+
+    assert.equal(out.requested.length, 1);
+    assert.equal(out.requested[0].requestId, 'int_SYN1');
+    assert.equal(out.requested[0].chatId, CHAT, 'the client files the request under its chat');
+    assert.equal(out.busy.at(-1), false, 'a parked turn must not keep the chat busy');
+    assert.equal(out.activity.at(-1).phase, 'awaiting_input');
+    assert.equal(stored.turn.phase, TURN_PHASE.AWAITING_INPUT);
+    assert.equal(stored.turn.pending.length, 1, 'the open approval survives a restart in the stored state');
+  });
+
+  it('audits the request with the exact input the operator was shown', async () => {
+    const { relay, out } = makeRelay({ records: pending, hang: true });
+    await withTimeout(relay.ensure(CHAT), 1000);
+
+    const row = out.audit.find((r) => r.kind === 'requested');
+    assert.equal(row.engine, 'eve');
+    assert.equal(row.requestId, 'int_SYN1');
+    assert.deepEqual(row.input, { deviceId: 2 });
+    assert.equal(row.toolName, 'multiuav-gcs__start_mission');
+    assert.match(row.eveEventId, /^\d+:\d+$/, 'the fact is located by its stream position');
+  });
+
+  it('resumes after the answer and records the decision, the result and the reply', async () => {
+    const first = makeRelay({ records: pending, hang: true });
+    await withTimeout(first.relay.ensure(CHAT), 1000);
+
+    first.script.records = [...pending, ...denied];
+    first.script.hang = false;
+    await withTimeout(first.relay.ensure(CHAT), 1000);
+
+    assert.equal(first.calls.opens.length, 2);
+    assert.deepEqual(
+      messages(first.out).map((m) => m.type),
+      ['function_call', 'function_call_output', 'text']
+    );
+    assert.equal(messages(first.out)[2].content, 'No inicié la misión: la rechazaste.');
+
+    const decided = first.out.audit.find((r) => r.kind === 'decided');
+    assert.deepEqual(
+      { source: decided.source, outcome: decided.outcome, text: decided.text },
+      { source: 'eve', outcome: 'denied', text: 'No ejecutar' }
+    );
+    const executed = first.out.audit.find((r) => r.kind === 'executed');
+    assert.equal(executed.requestId, 'int_SYN1', 'the result is audited against the decision on it');
+    assert.equal(executed.text, 'rejected');
+
+    assert.deepEqual(first.out.resolved, [{ requestId: 'int_SYN1', outcome: 'denied', responderPrincipalId: null }]);
+    assert.equal(first.stored.turn.phase, TURN_PHASE.COMPLETED);
+    assert.deepEqual(first.stored.turn.pending, []);
+  });
+});
+
+describe('EveRelay — a child session', () => {
+  it('stores the brief, shows no card for a relayed approval and keeps reading past it', async () => {
+    const records = [
+      eveLine('turn.started', { turnId: 't' }),
+      eveLine('delivery.consumed', { deliveryId: 'd', turnId: 't', parts: [{ kind: 'text', text: 'brief' }] }),
+      eveLine('call.requested', { callId: 'c1', owner: {}, capability: { kind: 'tool', name: 'load' }, input: {} }),
+      commit(
+        fact('interaction.opened', {
+          interactionId: 'i_child',
+          subject: { callId: 'c1' },
+          request: { kind: 'approval', prompt: 'ok?', options: [{ id: 'approve' }, { id: 'deny' }] },
+        }),
+        fact('turn.paused', { turnId: 't', awaiting: [{ interactionId: 'i_child' }] })
+      ),
+      eveLine('interaction.settled', {
+        interactionId: 'i_child',
+        outcome: 'accepted',
+        response: { optionId: 'approve' },
+      }),
+      eveLine('call.settled', { callId: 'c1', outcome: 'completed', output: 'loaded' }),
+      eveLine('turn.settled', { turnId: 't', outcome: 'completed' }),
+    ];
+    const { relay, out, stored, calls } = makeRelay({ records, saved: { parentChatId: 'chat_parent' } });
+
+    await withTimeout(relay.ensure(CHAT));
+
+    assert.deepEqual(out.briefs, ['brief']);
+    assert.deepEqual(out.requested, [], 'the parent relays it: its card is the one the operator answers');
+    assert.deepEqual(
+      out.audit.filter((r) => r.kind !== 'executed'),
+      []
+    );
+    assert.equal(calls.opens.length, 1, 'one read: it did not stop at the pause');
+    assert.equal(stored.turn.phase, TURN_PHASE.COMPLETED);
   });
 });
 
@@ -226,6 +279,17 @@ describe('EveRelay — when it cannot continue', () => {
     assert.equal(stored.turn.phase, TURN_PHASE.FAILED);
   });
 
+  it('gives up at once on a session an earlier eve started (it cannot be read)', async () => {
+    const { relay, out, calls } = makeRelay({
+      throwOnOpen: new EveStreamVersionError('This eve session was started by an earlier eve version.'),
+    });
+
+    await withTimeout(relay.ensure(CHAT));
+
+    assert.equal(calls.opens.length, 1);
+    assert.match(out.errors[0], /earlier eve version/);
+  });
+
   it('gives up after the reconnect budget when eve stays unreachable', async () => {
     const { relay, out, calls } = makeRelay({ throwOnOpen: new TypeError('fetch failed') });
 
@@ -237,7 +301,7 @@ describe('EveRelay — when it cannot continue', () => {
   });
 
   it('two ensure() calls share one reader', async () => {
-    const { relay, calls } = makeRelay({ events: loadEveFixture('subagent') });
+    const { relay, calls } = makeRelay({ records: loadEveRecords('turn-tools') });
     const a = relay.ensure(CHAT);
     const b = relay.ensure(CHAT);
     assert.equal(a, b);

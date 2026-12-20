@@ -61,6 +61,87 @@ export const explainEveError = (error, agent, base) => {
   return error?.message || 'Error talking to the eve agent';
 };
 
+/** The session stream format this bridge reads (`x-eve-stream-version`, eve 1.x). */
+export const EVE_STREAM_VERSION = '27';
+
+/**
+ * The agent answers a stream this bridge cannot read: another stream version, or a session an
+ * earlier eve started (its lines are v26 events). Retrying cannot fix it, so it is a 409.
+ */
+export class EveStreamVersionError extends EveHttpError {
+  constructor(message, details = {}) {
+    super(message, { status: 409, code: 'session_version_unsupported', ...details });
+    this.name = 'EveStreamVersionError';
+  }
+}
+
+/**
+ * Turns the records of a v27 stream into the items the relay consumes. Pure, so the relay's tests
+ * can feed it the same lines a server sends.
+ *
+ * A stream is LINES. A commit `{at, facts: [...]}` holds every fact of one transition; a stored
+ * progress line `{progress}` holds one preview. Each of them is one position: `startIndex` counts
+ * lines, not facts. Transport records (`{$eve: ...}`) are not lines: a `position` marker moves the
+ * cursor past lines that hold nothing for this reader, `stream.ended` / `stream.lease-ended` close
+ * the read, and live progress and heartbeats are dropped.
+ *
+ * Every item carries `next`, the cursor to resume from once it is handled: `{line, index}` of the
+ * next fact to process. Saving that, not a count, is what lets a reader stop in the middle of a
+ * commit and resume without handling its first facts twice.
+ *
+ * @param {number} startIndex - the line the read starts at
+ */
+export const createLineReader = (startIndex = 0) => {
+  let line = startIndex;
+  return {
+    /** @returns {{items: Array<{event: ?object, at: ?{line: number, index: number}, next: {line: number, index: number}}>, done: boolean}} */
+    read(record) {
+      if (record && typeof record === 'object' && typeof record.$eve === 'string') {
+        if (record.$eve === 'position' && Number.isSafeInteger(record.next) && record.next > line) {
+          line = record.next;
+          return { items: [{ event: null, at: null, next: { line, index: 0 } }], done: false };
+        }
+        return { items: [], done: record.$eve === 'stream.ended' || record.$eve === 'stream.lease-ended' };
+      }
+
+      const at = line;
+      line += 1;
+      if (record && Array.isArray(record.facts)) {
+        const facts = record.facts.filter((fact) => fact && typeof fact === 'object');
+        if (facts.length === 0) return { items: [{ event: null, at: null, next: { line, index: 0 } }], done: false };
+        return {
+          items: facts.map((fact, index) => ({
+            event: { ...fact, meta: { position: { line: at, index }, at: record.at } },
+            at: { line: at, index },
+            next: index === facts.length - 1 ? { line, index: 0 } : { line: at, index: index + 1 },
+          })),
+          done: false,
+        };
+      }
+      if (record && typeof record.progress === 'object' && record.progress !== null) {
+        return {
+          items: [
+            {
+              event: { ...record.progress, meta: { position: { line: at, index: 0 } } },
+              at: { line: at, index: 0 },
+              next: { line, index: 0 },
+            },
+          ],
+          done: false,
+        };
+      }
+      // A v26 line is a bare event (`{type, data}`): a session an earlier eve started.
+      if (record && typeof record.type === 'string') {
+        throw new EveStreamVersionError('This eve session was started by an earlier eve version. Start a new chat.');
+      }
+      chatLogger.warn('eveClient: skipping a stream line that is neither a commit nor a progress record', {
+        line: at,
+      });
+      return { items: [{ event: null, at: null, next: { line, index: 0 } }], done: false };
+    },
+  };
+};
+
 const parseErrorCode = (body) => {
   try {
     const parsed = JSON.parse(body);
@@ -138,40 +219,50 @@ export function createEveClient({
       request(agent, `/session/${sessionId}`, 'send message', { method: 'POST', body: { message } }),
 
     /**
-     * Answers open input requests. eve accepts `message` OR `inputResponses`, never both.
+     * Answers open interactions. eve accepts `message` OR `answers`, never both, and refuses (400)
+     * any body field it does not know. The GCS calls them requests: `requestId` is eve's
+     * `interactionId`, translated here and nowhere else.
      * @param {Array<{requestId: string, optionId: string, text?: string}>} responses
      */
-    sendInputResponses: (agent, sessionId, responses) =>
-      request(agent, `/session/${sessionId}`, 'input response', {
+    sendAnswers: (agent, sessionId, responses) =>
+      request(agent, `/session/${sessionId}`, 'answer', {
         method: 'POST',
-        body: { inputResponses: responses },
+        body: {
+          answers: responses.map(({ requestId, optionId, text }) => ({
+            interactionId: requestId,
+            ...(optionId !== undefined ? { optionId } : {}),
+            ...(text ? { text } : {}),
+          })),
+        },
       }),
 
-    /** Asynchronous: the answer is 202 and the end shows up in the stream as `turn.cancelled`. */
+    /** Asynchronous: the answer is 202 and the end shows up in the stream as `turn.settled {outcome:"cancelled"}`. */
     cancelSession: (agent, sessionId, turnId) =>
       request(agent, `/session/${sessionId}/cancel`, 'cancel', {
         method: 'POST',
         body: turnId ? { turnId } : {},
       }),
 
+    // `/info` is served only to operator credentials since eve 1.0 (403 `info_forbidden`).
     getHealth: (agent) => request(agent, '/health', 'health'),
-    getInfo: (agent) => request(agent, '/info', 'info'),
 
     /**
-     * Streams a session's events as NDJSON and yields them parsed.
+     * Streams a session as NDJSON and yields one item per fact (see `createLineReader`):
+     * `{event, at, next}`, or `{event: null, next}` when only the cursor moved.
      *
-     * The stream is durable: without `startIndex` it replays from event 0 on every GET. Callers that
-     * keep a cursor MUST pass the absolute count of events already consumed — see `EveRelay`.
-     * `session_not_ready` is retried like the POSTs; a `410` becomes `EveSessionExpiredError`.
+     * The stream is durable: without `startIndex` it replays from line 0 on every GET. Callers that
+     * keep a cursor MUST pass the LINE to resume from (`next.line`) and skip the facts of that line
+     * before `next.index` — see `EveRelay`. `session_not_ready` is retried like the POSTs; a `410`
+     * becomes `EveSessionExpiredError`; a stream of another version, `EveStreamVersionError`.
      *
      * @param {string} agent
      * @param {string} sessionId
      * @param {{startIndex?: number, signal?: AbortSignal}} [options]
-     * @returns {AsyncGenerator<object>}
+     * @returns {AsyncGenerator<{event: ?object, at: ?{line: number, index: number}, next: {line: number, index: number}}>}
      */
-    async *streamEvents(agent, sessionId, { startIndex, signal } = {}) {
+    async *streamEvents(agent, sessionId, { startIndex = 0, signal } = {}) {
       const url = new URL(urlOf(agent, `/session/${sessionId}/stream`));
-      if (typeof startIndex === 'number') url.searchParams.set('startIndex', String(startIndex));
+      if (startIndex > 0) url.searchParams.set('startIndex', String(startIndex));
 
       let res;
       for (let attempt = 0; ; attempt++) {
@@ -185,8 +276,17 @@ export function createEveClient({
         throw error;
       }
 
+      const version = res.headers?.get?.('x-eve-stream-version');
+      if (version && version !== EVE_STREAM_VERSION) {
+        await res.body?.cancel?.().catch(() => {});
+        throw new EveStreamVersionError(
+          `The eve agent serves session stream v${version}; this GCS reads v${EVE_STREAM_VERSION}.`
+        );
+      }
+
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
+      const lines = createLineReader(startIndex);
       let buffer = '';
 
       try {
@@ -197,14 +297,20 @@ export function createEveClient({
 
           let newlineIndex;
           while ((newlineIndex = buffer.indexOf('\n')) >= 0) {
-            const line = buffer.slice(0, newlineIndex).trim();
+            const text = buffer.slice(0, newlineIndex).trim();
             buffer = buffer.slice(newlineIndex + 1);
-            if (!line) continue;
+            if (!text) continue;
+            let record;
             try {
-              yield JSON.parse(line);
+              record = JSON.parse(text);
             } catch (error) {
-              chatLogger.error('eveClient: failed to parse NDJSON line', { line, error: error.message });
+              // Still a line of the stream: it takes a position, or the cursor drifts.
+              chatLogger.error('eveClient: failed to parse NDJSON line', { line: text, error: error.message });
+              record = undefined;
             }
+            const { items, done: ended } = lines.read(record);
+            yield* items;
+            if (ended) return;
           }
         }
       } finally {

@@ -1,21 +1,27 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { AuditUnavailableError, deps, EveOrchestrator } from '../models/chat/eve/eveOrchestrator.js';
-import { normalizeInputRequest } from '../models/chat/eve/eveEvents.js';
+import { normalizeInteraction } from '../models/chat/eve/eveEvents.js';
 import { eventBus, EVENTS } from '../common/eventBus.js';
 
 const CHAT = 'chat_orch';
 
-const request = normalizeInputRequest({
-  kind: 'tool-approval',
-  requestId: 'aitxt-1',
-  prompt: 'Approve Multiuav gcs: Start mission?',
-  options: [
-    { id: 'approve', label: 'Approve' },
-    { id: 'cancel', label: 'Cancel' },
-  ],
-  action: { kind: 'tool-call', callId: 'call-1', toolName: 'multiuav-gcs__start_mission', input: { deviceId: 2 } },
-});
+// What eve 1.21 opens for a gated tool call (`interaction.opened`), as the reducer normalises it.
+const request = normalizeInteraction(
+  {
+    interactionId: 'aitxt-1',
+    subject: { callId: 'call-1' },
+    request: {
+      kind: 'approval',
+      prompt: 'Approve Multiuav gcs: Start mission?',
+      options: [
+        { id: 'approve', label: 'Approve' },
+        { id: 'deny', label: 'Deny' },
+      ],
+    },
+  },
+  { 'call-1': { name: 'multiuav-gcs__start_mission', input: { deviceId: 2 } } }
+);
 
 /** Swaps the orchestrator's collaborators for spies that keep one ordered log of what happened. */
 const original = { ...deps };
@@ -32,7 +38,7 @@ beforeEach(() => {
   // reader "still running" turns this on itself and stops it again.
   running = false;
   deps.store = {
-    load: async () => ({ agent: 'assistant', sessionId: 'wrun_1', cursor: 0, turn: { pending: [request] } }),
+    load: async () => ({ agent: 'assistant', sessionId: 'wrun_1', cursor: null, turn: { pending: [request] } }),
   };
   deps.audit = {
     record: async (row) => {
@@ -46,7 +52,7 @@ beforeEach(() => {
     },
   };
   deps.client = {
-    sendInputResponses: async (agent, sessionId, responses) => {
+    sendAnswers: async (agent, sessionId, responses) => {
       if (failPost) throw new Error('eve is down');
       log.push(['post', sessionId, responses]);
     },
@@ -69,11 +75,11 @@ describe('EveOrchestrator.respondToInput', () => {
     assert.deepEqual(log[1][2], [{ requestId: 'aitxt-1', optionId: 'approve' }]);
   });
 
-  it('records any other option as a denial and passes the reason on', async () => {
-    await EveOrchestrator.respondToInput(CHAT, [{ requestId: 'aitxt-1', optionId: 'cancel', text: 'viento' }]);
+  it('records `deny` as a denial and passes the reason on', async () => {
+    await EveOrchestrator.respondToInput(CHAT, [{ requestId: 'aitxt-1', optionId: 'deny', text: 'viento' }]);
 
     assert.deepEqual(log[0], ['audit.record', 'decided', 'operator', 'denied']);
-    assert.deepEqual(log[1][2], [{ requestId: 'aitxt-1', optionId: 'cancel', text: 'viento' }]);
+    assert.deepEqual(log[1][2], [{ requestId: 'aitxt-1', optionId: 'deny', text: 'viento' }]);
   });
 
   it('FAILS CLOSED: if the decision cannot be audited, nothing is sent to eve and the operator is told', async () => {
@@ -154,18 +160,22 @@ describe('EveOrchestrator.respondToInput', () => {
     await new Promise((resolve) => setImmediate(resolve));
   });
 
-  it('does not audit an answer that is not about a tool (a session limit has no flight in it)', async () => {
-    const limit = normalizeInputRequest({
-      kind: 'session-limit',
-      requestId: 'lim-1',
-      options: [
-        { id: 'continue', label: 'Continue' },
-        { id: 'stop', label: 'Stop' },
-      ],
+  it('does not audit an answer that is not about a tool (a usage budget has no flight in it)', async () => {
+    const limit = normalizeInteraction({
+      interactionId: 'lim-1',
+      subject: { turnId: 'turn_0' },
+      request: {
+        kind: 'budget',
+        prompt: 'This session has hit its usage limit.',
+        options: [
+          { id: 'approve', label: 'Approve' },
+          { id: 'deny', label: 'Stop' },
+        ],
+      },
     });
     deps.store = { load: async () => ({ agent: 'assistant', sessionId: 'wrun_1', turn: { pending: [limit] } }) };
 
-    await EveOrchestrator.respondToInput(CHAT, [{ requestId: 'lim-1', optionId: 'continue' }]);
+    await EveOrchestrator.respondToInput(CHAT, [{ requestId: 'lim-1', optionId: 'approve' }]);
 
     assert.deepEqual(
       log.map((entry) => entry[0]),
@@ -183,7 +193,7 @@ describe('EveOrchestrator.getPendingApprovals', () => {
     assert.equal(pending[0].chatId, CHAT);
     assert.deepEqual(
       pending[0].options.map((o) => o.id),
-      ['approve', 'cancel']
+      ['approve', 'deny']
     );
   });
 

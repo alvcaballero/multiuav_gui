@@ -4,12 +4,12 @@ import {
   activityOf,
   initialTurnState,
   isReadComplete,
-  normalizeInputRequest,
+  normalizeInteraction,
   reduceEvent,
   toAuditOutcome,
   TURN_PHASE,
 } from '../models/chat/eve/eveEvents.js';
-import { eveEvent, loadEveFixture } from './helpers/eveFixtures.js';
+import { fact, loadEveFixture } from './helpers/eveFixtures.js';
 
 /** Runs events through the reducer; returns the last state and every effect, in order. */
 const run = (events, state = initialTurnState()) => {
@@ -25,77 +25,101 @@ const run = (events, state = initialTurnState()) => {
 };
 
 const kinds = (effects) => effects.map((effect) => effect.kind);
+const turnEnd = (effects) => effects.find((effect) => effect.kind === 'turn_end');
 
-describe('eve child session discovery', () => {
-  it('discovers a child even when a workflow tool delegates internally', () => {
-    const data = { sessionId: 'wrun_child', name: 'planner_sandbox', callId: 'c1', taskId: 'plan-1' };
-    assert.deepEqual(run([eveEvent('agent.started', data)]).effects, [{ kind: 'child_session', ...data }]);
-  });
+describe('eve reducer — a turn with an MCP call (real capture, eve 1.21)', () => {
+  const events = loadEveFixture('turn-tools');
+  const { state, effects } = run(events);
 
-  it('ignores a child event without a session identity', () => {
-    assert.deepEqual(run([eveEvent('agent.started', { name: 'planner' })]).effects, []);
-  });
-});
-
-describe('eve turn reducer — a turn with a subagent task (real capture)', () => {
-  const events = loadEveFixture('subagent');
-  const { state, effects, phases } = run(events);
-
-  it('ends the turn on turn.completed and settles on session.waiting', () => {
+  it('ends the turn on turn.settled and is done reading', () => {
     assert.equal(state.phase, TURN_PHASE.COMPLETED);
     assert.equal(state.settled, true);
     assert.equal(isReadComplete(state), true);
   });
 
-  it('keeps the LAST message.completed as the answer, not the interim ones', () => {
-    const texts = events.filter((e) => e.type === 'message.completed').map((e) => e.data.message);
-    assert.ok(texts.length > 1, 'the capture must have interim messages for this to mean anything');
-    const end = effects.find((effect) => effect.kind === 'turn_end');
-    assert.equal(end.finalText, texts.at(-1));
-    assert.notEqual(end.finalText, texts[0]);
+  it('answers with the reply part turn.settled names, never with the narration', () => {
+    const texts = events.filter((e) => e.type === 'content.completed');
+    const narration = texts.find((e) => e.data.phase === 'narration').data.value;
+    const reply = texts.find((e) => e.data.phase === 'reply').data.value;
+    assert.equal(turnEnd(effects).finalText, reply);
+    assert.notEqual(turnEnd(effects).finalText, narration);
   });
 
-  it('reads turn.waiting on tasks as a turn still running, never as parked on a person', () => {
-    assert.ok(!phases.includes(TURN_PHASE.AWAITING_INPUT));
-    assert.ok(events.some((e) => e.type === 'turn.waiting' && e.data.on === 'tasks'));
+  it('shows the MCP call and hides eve__search, the agent looking up its own tools', () => {
+    const calls = effects.filter((e) => e.kind === 'tool_call');
+    assert.deepEqual(
+      calls.map((c) => c.name),
+      ['multiuav-gcs__get_devices']
+    );
+    assert.equal(calls[0].isSubagent, false);
+    const results = effects.filter((e) => e.kind === 'tool_result');
+    assert.equal(results.length, 1, 'the hidden call has no result either');
+    assert.equal(results[0].name, 'multiuav-gcs__get_devices', 'the result is named after its call');
+    assert.equal(results[0].isError, false);
+    assert.match(results[0].output, /device/);
   });
 
-  it('projects the subagent call with the name eve gives it (no toolName on subagent calls)', () => {
-    const call = effects.find((effect) => effect.kind === 'tool_call');
+  it('ignores the progress records (deltas)', () => {
+    const noise = events.filter((e) => ['content.delta', 'call.input'].includes(e.type));
+    assert.ok(noise.length > 0, 'the capture must carry deltas for this to mean anything');
+    assert.deepEqual(run(noise, initialTurnState({ phase: TURN_PHASE.RUNNING })).effects, []);
+  });
+});
+
+describe('eve reducer — the next turn of the same session (real capture)', () => {
+  const first = run(loadEveFixture('turn-tools'));
+  const { state, effects } = run(loadEveFixture('turn-followup'), first.state);
+
+  it('starts clean and answers with its own reply, not the previous one', () => {
+    assert.equal(state.phase, TURN_PHASE.COMPLETED);
+    const end = turnEnd(effects);
+    assert.ok(end.finalText);
+    assert.notEqual(end.finalText, turnEnd(first.effects).finalText);
+  });
+});
+
+describe('eve reducer — a subagent (synthetic, v27 shapes)', () => {
+  const events = loadEveFixture('subagent.synthetic');
+  const { state, effects } = run(events);
+
+  it('discovers the child session from child.opened', () => {
+    assert.deepEqual(
+      effects.find((e) => e.kind === 'child_session'),
+      { kind: 'child_session', sessionId: 'session_CHILD', name: 'planner_sandbox', callId: 'call_PLAN', taskId: null }
+    );
+  });
+
+  it('projects the subagent call by its capability name', () => {
+    const call = effects.find((e) => e.kind === 'tool_call');
     assert.equal(call.name, 'planner_sandbox');
     assert.equal(call.isSubagent, true);
-    assert.ok(call.callId);
   });
 
-  it('turns the task into start/settle effects', () => {
-    const tasks = effects.filter((effect) => effect.kind === 'task');
+  it('turns the task into start/end effects and the planning label', () => {
     assert.deepEqual(
-      tasks.map((task) => task.status),
+      effects.filter((e) => e.kind === 'task').map((t) => t.status),
       ['started', 'completed']
     );
-    assert.equal(tasks[0].name, 'planner_sandbox');
-    assert.ok(tasks[1].output);
-  });
-
-  it('reports the planning label while the task is open, and none after', () => {
     const during = run(events.slice(0, events.findIndex((e) => e.type === 'task.started') + 1));
     assert.deepEqual(activityOf(during.state), { phase: 'planning', label: 'planner_sandbox' });
     assert.deepEqual(activityOf(state), { phase: 'idle', label: null });
   });
 
-  it('ignores the text deltas', () => {
-    const noise = events.filter((e) => ['message.appended', 'action.input.appended'].includes(e.type));
-    assert.ok(noise.length > 0);
-    assert.deepEqual(run(noise, initialTurnState({ phase: TURN_PHASE.RUNNING })).effects, []);
+  it('answers with the reply, after the task', () => {
+    assert.equal(turnEnd(effects).finalText, 'Listo: el plan 42 está persistido en la GCS.');
+  });
+
+  it('ignores a child.opened without a session', () => {
+    assert.deepEqual(run([fact('child.opened', { name: 'x' })]).effects, []);
   });
 });
 
-describe('eve turn reducer — a tool approval (synthetic, built from the reported shapes)', () => {
+describe('eve reducer — a tool approval (synthetic, v27 shapes)', () => {
   const pending = loadEveFixture('approval-pending.synthetic');
   const denied = loadEveFixture('approval-denied.tail.synthetic');
   const steered = loadEveFixture('approval-steered.tail.synthetic');
 
-  it('PARKS on turn.waiting {on:"input"} instead of waiting for a session.waiting that never comes', () => {
+  it('PARKS on turn.paused while the approval is open', () => {
     const { state, effects } = run(pending);
     assert.equal(state.phase, TURN_PHASE.AWAITING_INPUT);
     assert.equal(isReadComplete(state), true, 'the reader must stop here, not hang');
@@ -103,165 +127,189 @@ describe('eve turn reducer — a tool approval (synthetic, built from the report
     assert.equal(state.pending.length, 1);
   });
 
-  it('shows the approval with eve options and the exact input, and no expiry or hash', () => {
+  it('shows the approval with eve options and the exact input of the call it gates', () => {
     const { effects } = run(pending);
-    const requested = effects.find((effect) => effect.kind === 'input_requested');
-    const [request] = requested.requests;
-    assert.equal(request.requestId, 'aitxt-SYN1');
+    const [request] = effects.find((e) => e.kind === 'input_requested').requests;
+    assert.equal(request.requestId, 'int_SYN1', 'requestId is eve interactionId');
     assert.equal(request.kind, 'tool-approval');
     assert.equal(request.source, 'eve');
     assert.deepEqual(
       request.options.map((o) => o.id),
-      ['approve', 'cancel']
+      ['approve', 'deny']
     );
     assert.equal(request.toolName, 'multiuav-gcs__start_mission');
-    assert.deepEqual(request.action.input, { deviceId: 2 });
+    assert.deepEqual(request.action, {
+      kind: 'tool-call',
+      callId: 'call_SYN1',
+      toolName: 'multiuav-gcs__start_mission',
+      input: { deviceId: 2 },
+    });
     assert.equal(request.expiresAt, undefined);
-    assert.equal(request.action.inputHash, undefined);
   });
 
-  it('projects the gated call as a tool call, not as a result', () => {
-    const { effects } = run(pending);
-    assert.deepEqual(
-      effects.filter((e) => e.kind === 'tool_call').map((e) => e.name),
-      ['multiuav-gcs__start_mission']
-    );
-    assert.ok(!kinds(effects).includes('tool_result'));
-  });
+  it('resumes after a denial, ties the rejected call to it and finishes the turn', () => {
+    const { state, effects, phases } = run(denied, run(pending).state);
 
-  it('resumes after the answer, records the denial and finishes the turn', () => {
-    const parked = run(pending).state;
-    const { state, effects, phases } = run(denied, parked);
+    assert.ok(phases.includes(TURN_PHASE.RUNNING), 'settling the last open interaction unparks the turn');
+    const { resolutions } = effects.find((e) => e.kind === 'input_resolved');
+    assert.equal(resolutions[0].outcome, 'declined');
+    assert.equal(toAuditOutcome(resolutions[0].outcome, resolutions[0].response), 'denied');
+    assert.equal(resolutions[0].response.text, 'No ejecutar');
+    assert.equal(resolutions[0].request.kind, 'tool-approval');
 
-    assert.equal(phases[0], TURN_PHASE.RUNNING, 'resolving the last open request unparks the turn');
-    const resolved = effects.find((effect) => effect.kind === 'input_resolved');
-    assert.equal(resolved.resolutions[0].outcome, 'denied');
-    assert.equal(resolved.resolutions[0].response.text, 'No ejecutar');
-    assert.equal(resolved.resolutions[0].request.kind, 'tool-approval');
-
-    const result = effects.find((effect) => effect.kind === 'tool_result');
+    const result = effects.find((e) => e.kind === 'tool_result');
     assert.equal(result.status, 'rejected');
     assert.equal(result.isError, true);
-    assert.equal(result.requestId, 'aitxt-SYN1', 'the result is tied back to the decision on it');
+    assert.equal(result.requestId, 'int_SYN1', 'the result is tied back to the decision on it');
+    assert.equal(result.name, 'multiuav-gcs__start_mission');
 
     assert.equal(state.phase, TURN_PHASE.COMPLETED);
     assert.deepEqual(state.pending, []);
-    assert.equal(effects.find((e) => e.kind === 'turn_end').finalText, 'No inicié la misión: la rechazaste.');
+    assert.equal(turnEnd(effects).finalText, 'No inicié la misión: la rechazaste.');
   });
 
-  it('reads free text sent during an approval as `ignored`, which is not an approval', () => {
-    const { effects } = run(steered, run(pending).state);
-    const resolved = effects.find((effect) => effect.kind === 'input_resolved');
-    assert.equal(resolved.resolutions[0].outcome, 'ignored');
-    assert.equal(toAuditOutcome('ignored'), 'ignored');
-    assert.equal(toAuditOutcome('answered'), null, '`answered` says nothing about an approval');
+  it('reads free text sent during an approval as a withdrawal, which approves nothing', () => {
+    const { state, effects } = run(steered, run(pending).state);
+    const { resolutions } = effects.find((e) => e.kind === 'input_resolved');
+    assert.equal(resolutions[0].outcome, 'withdrawn');
+    assert.equal(toAuditOutcome('withdrawn'), 'ignored');
+    assert.equal(state.phase, TURN_PHASE.RUNNING, 'the turn goes on with the new message');
   });
 
-  it('does not park on turn.waiting {on:"input"} when nothing is open (a replayed event)', () => {
-    const { state } = run([eveEvent('turn.started'), eveEvent('turn.waiting', { on: 'input' })]);
+  it('maps every settled outcome to the audit vocabulary', () => {
+    assert.equal(toAuditOutcome('accepted', { optionId: 'approve' }), 'approved');
+    assert.equal(toAuditOutcome('accepted', { optionId: 'deny' }), 'denied');
+    assert.equal(toAuditOutcome('declined'), 'denied');
+    assert.equal(toAuditOutcome('interrupted'), 'cancelled');
+    assert.equal(toAuditOutcome('abandoned'), 'cancelled');
+    assert.equal(toAuditOutcome('expired'), 'expired');
+    assert.equal(toAuditOutcome('invalid'), 'invalid');
+    assert.equal(toAuditOutcome('something-new'), null);
+  });
+
+  it('does not park on a turn.paused when nothing is open (it resumed past the answer)', () => {
+    const { state } = run([fact('turn.started', { turnId: 't' }), fact('turn.paused', { awaiting: [] })]);
     assert.equal(state.phase, TURN_PHASE.RUNNING);
   });
 
   it('closes the open approvals when the turn is cancelled, so no card outlives it', () => {
-    const { effects, state } = run([eveEvent('turn.cancelled')], run(pending).state);
-    const resolved = effects.find((effect) => effect.kind === 'input_resolved');
+    const { effects, state } = run(
+      [fact('turn.settled', { turnId: 'turn_0', outcome: 'cancelled' })],
+      run(pending).state
+    );
+    const resolved = effects.find((e) => e.kind === 'input_resolved');
     assert.equal(resolved.derived, true);
-    assert.equal(resolved.resolutions[0].requestId, 'aitxt-SYN1');
+    assert.equal(resolved.resolutions[0].requestId, 'int_SYN1');
     assert.equal(resolved.resolutions[0].outcome, 'cancelled');
     assert.equal(state.phase, TURN_PHASE.CANCELLED);
     assert.deepEqual(state.pending, []);
   });
-});
 
-describe('eve turn reducer — edges', () => {
-  it('ignores a session.waiting that belongs to a turn that already ended', () => {
-    const { state } = run([eveEvent('session.waiting', { wait: 'next-user-message' })]);
-    assert.equal(state.phase, TURN_PHASE.IDLE);
-    assert.equal(isReadComplete(state), false, 'it must not settle the turn that has not started yet');
-  });
-
-  it('settles on session.waiting if no turn.* event closed the turn, so the chat cannot hang', () => {
-    const { state, effects } = run([
-      eveEvent('turn.started'),
-      eveEvent('message.completed', { message: 'hola', finishReason: 'stop' }),
-      eveEvent('session.waiting'),
-    ]);
-    assert.equal(isReadComplete(state), true);
-    assert.equal(effects.find((e) => e.kind === 'turn_end').finalText, 'hola');
-  });
-
-  it('starts a new turn from a clean message, so a silent turn does not repeat the last answer', () => {
-    const first = run([
-      eveEvent('turn.started'),
-      eveEvent('message.completed', { message: 'viejo' }),
-      eveEvent('turn.completed'),
-    ]);
-    const second = run([eveEvent('turn.started'), eveEvent('turn.completed')], first.state);
-    assert.equal(second.effects.find((e) => e.kind === 'turn_end').finalText, '');
-  });
-
-  it('fails the turn on turn.failed and carries the reason', () => {
-    const { state, effects } = run([eveEvent('turn.started'), eveEvent('turn.failed', { error: { message: 'boom' } })]);
-    assert.equal(state.phase, TURN_PHASE.FAILED);
-    const end = effects.find((e) => e.kind === 'turn_end');
-    assert.equal(end.error, 'boom');
-    assert.equal(end.finalText, '');
-  });
-
-  it('does not end the turn on turn.failed with terminal:false (eve retries it)', () => {
-    const { state } = run([eveEvent('turn.started'), eveEvent('turn.failed', { terminal: false })]);
-    assert.equal(state.phase, TURN_PHASE.RUNNING);
-  });
-
-  it('hides skill loads: the agent reading its own manual is not for the operator', () => {
-    const { effects } = run([
-      eveEvent('actions.requested', { actions: [{ callId: 'c1', kind: 'load-skill', name: 'mission-planning' }] }),
-      eveEvent('action.result', {
-        status: 'completed',
-        result: { callId: 'c1', kind: 'tool-result', output: 'skill text' },
-      }),
-    ]);
-    assert.deepEqual(effects, []);
-  });
-
-  it('names a plain tool call by toolName', () => {
-    const { effects } = run([
-      eveEvent('actions.requested', {
-        actions: [{ callId: 'c1', kind: 'tool-call', toolName: 'multiuav-gcs__get_devices', input: {} }],
-      }),
-    ]);
-    assert.equal(effects[0].name, 'multiuav-gcs__get_devices');
-    assert.equal(effects[0].isSubagent, false);
-  });
-
-  it('an approval that is not a tool (session limit) has no action and still gets its options', () => {
-    const request = normalizeInputRequest({
-      kind: 'session-limit',
-      requestId: 'r1',
-      prompt: 'Budget reached',
-      options: [{ id: 'continue', label: 'Continue' }, { id: 'stop' }],
-    });
-    assert.equal(request.action, null);
-    assert.equal(request.toolName, null);
-    assert.deepEqual(
-      request.options.map((o) => o.label),
-      ['Continue', 'stop']
-    );
-  });
-
-  it('does not duplicate an approval that is requested twice', () => {
-    const event = eveEvent('input.requested', {
-      requests: [
-        {
-          kind: 'tool-approval',
-          requestId: 'r1',
-          options: [{ id: 'approve' }],
-          action: { callId: 'c', toolName: 't', input: {} },
-        },
-      ],
-    });
-    const { state, effects } = run([event, event]);
+  it('does not duplicate an interaction it sees twice', () => {
+    const opened = pending.find((e) => e.type === 'interaction.opened');
+    const { state, effects } = run([opened, opened]);
     assert.equal(state.pending.length, 1);
     assert.equal(effects.length, 1);
+  });
+});
+
+describe('eve reducer — relayed and non-tool interactions', () => {
+  it('takes the tool and input of a request relayed from a child from its origin', () => {
+    const request = normalizeInteraction({
+      interactionId: 'int_parent',
+      subject: { callId: 'call_PLAN' },
+      origin: {
+        sessionId: 'session_CHILD',
+        interactionId: 'int_child',
+        call: { callId: 'call_child', name: 'multiuav-gcs__load_mission_to_uav', input: { planId: 42 } },
+      },
+      request: { kind: 'approval', prompt: 'Approve?', options: [{ id: 'approve' }, { id: 'deny' }] },
+    });
+    assert.equal(request.kind, 'tool-approval');
+    assert.equal(request.toolName, 'multiuav-gcs__load_mission_to_uav');
+    assert.deepEqual(request.action.input, { planId: 42 });
+    assert.deepEqual(request.origin, { sessionId: 'session_CHILD', interactionId: 'int_child' });
+  });
+
+  it('a budget request is not a tool approval and still gets its options', () => {
+    const request = normalizeInteraction({
+      interactionId: 'lim-1',
+      subject: { turnId: 'turn_0' },
+      request: {
+        kind: 'budget',
+        prompt: 'Usage limit',
+        options: [{ id: 'approve', label: 'Approve' }, { id: 'deny' }],
+      },
+    });
+    assert.equal(request.kind, 'budget');
+    assert.equal(request.action, null);
+    assert.deepEqual(
+      request.options.map((o) => o.label),
+      ['Approve', 'deny']
+    );
+  });
+});
+
+describe('eve reducer — edges', () => {
+  it('fails the turn on turn.settled {outcome:"failed"} and carries the reason', () => {
+    const { state, effects } = run([
+      fact('turn.started', { turnId: 't' }),
+      fact('turn.settled', { turnId: 't', outcome: 'failed', error: { code: 'model_error', message: 'boom' } }),
+    ]);
+    assert.equal(state.phase, TURN_PHASE.FAILED);
+    assert.equal(turnEnd(effects).error, 'boom');
+    assert.equal(turnEnd(effects).finalText, '');
+  });
+
+  it('falls back to the last text when the turn names no reply part', () => {
+    const { effects } = run([
+      fact('turn.started', { turnId: 't' }),
+      fact('content.completed', { partId: 'p', kind: 'text', phase: 'narration', value: 'hola' }),
+      fact('turn.settled', { turnId: 't', outcome: 'completed' }),
+    ]);
+    assert.equal(turnEnd(effects).finalText, 'hola');
+  });
+
+  it('starts each turn clean, so a silent turn does not repeat the last answer', () => {
+    const first = run([
+      fact('turn.started', { turnId: 't0' }),
+      fact('content.completed', { partId: 'p', kind: 'text', phase: 'reply', value: 'viejo' }),
+      fact('turn.settled', { turnId: 't0', outcome: 'completed', reply: ['p'] }),
+    ]);
+    const second = run(
+      [fact('turn.started', { turnId: 't1' }), fact('turn.settled', { turnId: 't1', outcome: 'completed' })],
+      first.state
+    );
+    assert.equal(turnEnd(second.effects).finalText, '');
+  });
+
+  it('ends the wait when eve refuses a message that never started a turn', () => {
+    const { state, effects } = run([fact('delivery.settled', { deliveryId: 'd', outcome: 'refused', reason: 'busy' })]);
+    assert.equal(state.phase, TURN_PHASE.FAILED);
+    assert.match(turnEnd(effects).error, /refused: busy/);
+  });
+
+  it('ignores the settlement of a delivery that joined a turn', () => {
+    const { state } = run([fact('delivery.settled', { deliveryId: 'd', outcome: 'handled', turnId: 't' })]);
+    assert.equal(state.phase, TURN_PHASE.IDLE);
+  });
+
+  it('ends an open turn when the session ends under it', () => {
+    const { state, effects } = run([
+      fact('turn.started', { turnId: 't' }),
+      fact('session.ended', { outcome: 'failed', error: { code: 'x', message: 'gone' } }),
+    ]);
+    assert.equal(state.phase, TURN_PHASE.FAILED);
+    assert.equal(turnEnd(effects).error, 'gone');
+    assert.equal(isReadComplete(state), true);
+  });
+
+  it('hides skill loads and control calls', () => {
+    const { effects } = run([
+      fact('call.requested', { callId: 'c1', owner: {}, capability: { kind: 'skill', name: 'mission-planning' } }),
+      fact('call.settled', { callId: 'c1', outcome: 'completed', output: 'skill text' }),
+      fact('call.requested', { callId: 'c2', owner: {}, capability: { kind: 'control', name: 'wait' } }),
+    ]);
+    assert.deepEqual(effects, []);
   });
 });

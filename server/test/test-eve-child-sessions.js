@@ -4,14 +4,15 @@ import sequelize from '../common/sequelize.js';
 import { ChatHistoryManager } from '../models/chat/chatHistoryManager.js';
 import { EveOrchestrator, eveRelay } from '../models/chat/eve/eveOrchestrator.js';
 import { MessageOrchestrator } from '../models/chat/legacy/chat.js';
-import { eveEvent, loadEveFixture } from './helpers/eveFixtures.js';
+import { eveLine, fakeStream, lineCount, loadEveRecords } from './helpers/eveFixtures.js';
 
 describe('Eve child sessions through the bridge and SQL history', () => {
   const originalClient = eveRelay.client;
   const opens = [];
   let parent;
   let childId;
-  let childEvents;
+  let childRecords;
+  let brief;
 
   before(async () => {
     await sequelize.models.Chat.sync();
@@ -21,27 +22,29 @@ describe('Eve child sessions through the bridge and SQL history', () => {
       eveAgent: 'assistant',
       sessionId: 'wrun_parent',
     });
-    childEvents = loadEveFixture('child-session');
+    childRecords = loadEveRecords('child-session.synthetic');
+    brief = childRecords.flatMap((record) => record.facts ?? []).find((f) => f.type === 'delivery.consumed').data
+      .parts[0].text;
+    const parentRecords = [
+      eveLine('turn.started', { turnId: 'turn_0' }),
+      // Workflow delegation (request_mission_plan): the child shows up as child.opened, owned by a task.
+      eveLine('child.opened', {
+        sessionId: 'wrun_child',
+        name: 'planner_sandbox',
+        owner: { taskId: 't1' },
+        stream: '/eve/v1/session/wrun_parent/subagents/c1/wrun_child/stream',
+      }),
+      eveLine('content.completed', { partId: 'p', kind: 'text', phase: 'reply', value: 'Parent answer' }),
+      eveLine('turn.settled', { turnId: 'turn_0', outcome: 'completed', reply: ['p'] }),
+    ];
+    const streams = {
+      wrun_parent: fakeStream({ records: parentRecords }),
+      wrun_child: fakeStream({ records: childRecords }),
+    };
     eveRelay.client = {
-      async *streamEvents(agent, sessionId, { startIndex }) {
-        opens.push({ agent, sessionId, startIndex });
-        const events =
-          sessionId === 'wrun_parent'
-            ? [
-                eveEvent('turn.started'),
-                // Workflow delegation: no subagent-call action is needed for discovery.
-                eveEvent('agent.started', {
-                  sessionId: 'wrun_child',
-                  name: 'planner_sandbox',
-                  callId: 'c1',
-                  taskId: 't1',
-                }),
-                eveEvent('message.completed', { message: 'Parent answer' }),
-                eveEvent('turn.completed'),
-                eveEvent('session.waiting'),
-              ]
-            : childEvents;
-        for (const event of events.slice(startIndex)) yield event;
+      streamEvents(agent, sessionId, options) {
+        opens.push({ agent, sessionId, startIndex: options.startIndex });
+        return streams[sessionId](agent, sessionId, options);
       },
     };
   });
@@ -64,11 +67,12 @@ describe('Eve child sessions through the bridge and SQL history', () => {
     assert.equal(metadata.eveAgent, 'assistant');
     assert.equal(metadata.eveAgentName, 'planner_sandbox');
     assert.equal(metadata.sessionId, 'wrun_child');
-    assert.equal(metadata.eveStreamIndex, childEvents.length);
+    // The child's last commit ends with turn.settled: the cursor is past the whole stream.
+    assert.deepEqual(metadata.eveCursor, { line: lineCount(childRecords), index: 0 });
+    assert.equal(metadata.parentTaskId, 't1');
     assert.ok(opens.some((o) => o.agent === 'assistant' && o.sessionId === 'wrun_child'));
 
     const history = await MessageOrchestrator.getHistory(childId);
-    const brief = childEvents.find((e) => e.type === 'message.received').data.message;
     assert.equal(history.messages.filter((m) => m.from === 'user').length, 1);
     assert.equal(history.messages[0].message.content, brief);
     assert.ok(history.messages.some((m) => m.from === 'assistant'));
@@ -103,7 +107,6 @@ describe('Eve child sessions through the bridge and SQL history', () => {
     await eveRelay.running.get(child.id)?.promise;
     assert.equal(child.id, childId);
     assert.deepEqual(await ChatHistoryManager.getChatMetadata(childId), before);
-    const brief = childEvents.find((e) => e.type === 'message.received').data.message;
     await ChatHistoryManager.saveEveChildBrief(childId, brief);
     assert.equal((await MessageOrchestrator.getHistory(childId)).messages.filter((m) => m.from === 'user').length, 1);
     const listed = await MessageOrchestrator.listChats();
@@ -112,7 +115,7 @@ describe('Eve child sessions through the bridge and SQL history', () => {
   });
 
   it('resumes an attached but unread child and reports its durable status', async () => {
-    await ChatHistoryManager.updateChat(childId, { metadata: { eveTurn: null, eveStreamIndex: 0 } });
+    await ChatHistoryManager.updateChat(childId, { metadata: { eveTurn: null, eveCursor: null } });
     await EveOrchestrator.resumeChat(childId);
     await eveRelay.running.get(childId)?.promise;
     assert.equal((await EveOrchestrator.listChildSessions(parent.id))[0].status, 'done');

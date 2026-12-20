@@ -13,14 +13,15 @@ import {
 } from '../chatEvents.js';
 import { EveDefaultAgent } from '../../../config/config.js';
 import { chatLogger } from '../../../common/logger.js';
-import { TURN_PHASE } from './eveEvents.js';
+import { APPROVE_OPTION_ID, TURN_PHASE } from './eveEvents.js';
 import { createHash } from 'node:crypto';
 
 /**
  * Where the relay keeps what it must not lose across a restart, in the chat's metadata:
  * `sessionId` (eve's id, the same slot the legacy provider session uses: a chat runs one engine),
- * `eveAgent` (which eve agent), `eveStreamIndex` (events already consumed) and `eveTurn` (the state
- * of the open turn, including the approvals still waiting for an answer).
+ * `eveAgent` (which eve agent), `eveCursor` (`{line, index}`: the next fact of the stream to handle)
+ * and `eveTurn` (the state of the open turn, including the approvals still waiting for an answer).
+ * A chat from eve 0.x keeps an `eveStreamIndex` (an event count) that nothing reads any more.
  */
 const store = {
   async load(chatId) {
@@ -28,13 +29,13 @@ const store = {
     return {
       agent: metadata.eveAgent ?? EveDefaultAgent,
       sessionId: metadata.sessionId ?? null,
-      cursor: metadata.eveStreamIndex ?? 0,
+      cursor: metadata.eveCursor ?? null,
       turn: metadata.eveTurn ?? null,
       parentChatId: metadata.parentChatId ?? null,
     };
   },
   async save(chatId, { cursor, turn }) {
-    await ChatHistoryManager.updateChat(chatId, { metadata: { eveStreamIndex: cursor, eveTurn: turn } });
+    await ChatHistoryManager.updateChat(chatId, { metadata: { eveCursor: cursor, eveTurn: turn } });
   },
 };
 
@@ -110,7 +111,7 @@ export class EveOrchestrator {
       eveAgent: parent.eveAgent ?? EveDefaultAgent,
       eveAgentName: name ?? 'Subagent',
       sessionId,
-      eveStreamIndex: 0,
+      eveCursor: null,
       eveTurn: null,
       parentCallId: callId,
       parentTaskId: taskId,
@@ -192,7 +193,7 @@ export class EveOrchestrator {
         const created = await deps.client.createSession(agent, message);
         await ChatHistoryManager.setSessionId(chatId, created.sessionId);
         await ChatHistoryManager.updateChat(chatId, {
-          metadata: { eveStreamIndex: 0, eveTurn: null, eveAgent: agent },
+          metadata: { eveCursor: null, eveTurn: null, eveAgent: agent },
         });
         chatLogger.info(`EveOrchestrator: created eve session ${created.sessionId} (${agent}) for chat ${chatId}`);
       } else {
@@ -211,13 +212,15 @@ export class EveOrchestrator {
 
   /**
    * Answers the approvals a chat is parked on. ONLY a structured answer decides: free text sent to
-   * a session with an approval open CANCELS it (eve outcome `ignored`), it never approves.
+   * a session with an approval open WITHDRAWS it (eve outcome `withdrawn`, audit `ignored`), it
+   * never approves.
    *
    * The decision is written to the audit BEFORE it is sent, and if that write fails nothing is
    * sent: no record, no flight. The approval stays open, so the operator can try again.
    *
-   * eve confirms with `input.resolved`, which the relay turns into the `resolved` event the client
-   * listens to; this method does not emit it, so the card goes away when eve says it took the answer.
+   * eve confirms with `interaction.settled`, which the relay turns into the `resolved` event the
+   * client listens to; this method does not emit it, so the card goes away when eve says it took
+   * the answer.
    *
    * @param {string} chatId
    * @param {Array<{requestId: string, optionId: string, text?: string}>} responses
@@ -243,7 +246,8 @@ export class EveOrchestrator {
     try {
       for (const { request, response } of valid) {
         if (request.kind !== 'tool-approval') continue;
-        // The first option is the affirmative one for every request eve sends (approve / continue).
+        // eve gives every approval the same two options: `approve` and `deny`. Anything but
+        // `approve` is not an approval.
         await deps.audit.record({
           engine: 'eve',
           chatId,
@@ -252,7 +256,7 @@ export class EveOrchestrator {
           toolName: request.toolName,
           kind: 'decided',
           source: 'operator',
-          outcome: response.optionId === request.options[0]?.id ? 'approved' : 'denied',
+          outcome: response.optionId === APPROVE_OPTION_ID ? 'approved' : 'denied',
           text: response.text ?? null,
         });
       }
@@ -271,7 +275,7 @@ export class EveOrchestrator {
     answered.set(chatId, inFlight);
 
     try {
-      await deps.client.sendInputResponses(
+      await deps.client.sendAnswers(
         agent,
         sessionId,
         valid.map(({ response }) => response)
@@ -307,7 +311,7 @@ export class EveOrchestrator {
     return { sent: ids, stale };
   }
 
-  /** Asks eve to stop the open turn. Asynchronous: the end shows up in the stream as `turn.cancelled`. */
+  /** Asks eve to stop the open turn. Asynchronous: the end shows up in the stream as `turn.settled {outcome:"cancelled"}`. */
   static async cancel(chatId) {
     await sending.get(chatId);
     const { agent, sessionId } = await deps.store.load(chatId);

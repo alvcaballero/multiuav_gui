@@ -1003,7 +1003,7 @@ The same signal follows the entire tool/retry recursion. Stop prevents later too
 assistant output, closes unanswered tool calls with cancelled results, cancels pending/unexecuted
 approvals and drops the interrupted provider session. The per-chat mutex remains held until
 cleanup finishes. Eve uses its existing cancel endpoint and keeps the relay reading until the
-durable `turn.cancelled` event confirms termination; a Stop during initial session creation waits
+durable `turn.settled {outcome:"cancelled"}` confirms termination; a Stop during initial session creation waits
 for the accepted message before cancelling it. Errors return HTTP 500 so the UI can retry.
 Cancelling processing does not reverse device commands already dispatched or completed tool effects.
 
@@ -1022,44 +1022,73 @@ only sends the message and makes sure `EveRelay` is reading; what comes back rea
 same events the legacy path uses (`CHAT_ASSISTANT_MESSAGE`, `CHAT_BUSY`, `CHAT_TOOL_APPROVAL_*`) plus
 `CHAT_ACTIVITY` (running / planning / awaiting_input, only eve reports it).
 
-- `eveEvents.js`: a PURE state machine over the event stream (`reduceEvent(state, event) → {state, effects}`).
-  A turn ends on `turn.completed|failed|cancelled`. `turn.waiting {on:"input"}` parks it on a person (the
-  reader stops); `{on:"tasks"}` is sub-work and the turn is still running. The answer is the LAST
-  `message.completed` of the turn (a turn appends one per step; `finishReason` cannot tell them apart).
-  Text deltas (`message.appended`, `action.input.appended`: ~240 per turn) are ignored.
+**eve 1.21, session stream v27.** The bridge speaks HTTP/NDJSON by hand (it does not import the `eve`
+package), so nothing fails to compile when eve's protocol moves: an eve upgrade means re-reading
+`eve/dist/src/protocol/session-events/` and the fixtures. Shapes: `families/*.d.ts` of that folder.
+
+- `eveEvents.js`: a PURE state machine over the facts (`reduceEvent(state, event) → {state, effects}`).
+  A turn ends on `turn.settled` (`outcome` completed | failed | cancelled). `turn.paused` parks it on the
+  interactions it names (the reader stops); sub-work (a subagent) is a `task.*` inside a running turn. The
+  answer is the text of the `content.completed` parts `turn.settled.reply` names (`phase:"reply"`); the
+  `phase:"narration"` texts ("Consultando…") are interim and not persisted. A message eve refuses without
+  starting a turn (`delivery.settled` refused | failed | ignored, no `turnId`) ends the wait as a failure.
+  Progress records (`content.delta`, `call.input`, `call.progress`) are ignored. Hidden calls: skills,
+  `control`, `hidden` capabilities and `eve__search` (the agent looking up its own tool catalog).
 - `eveRelay.js`: one background reader per chat. Persists the cursor and the turn state in
-  `chat.metadata` (`eveStreamIndex`, `eveTurn`) after every event that changes something, reconnects with
-  backoff, dedupes by `meta.id`. At-least-once: a crash between an effect and the cursor save replays that
-  one event (the audit is idempotent, a persisted item is not).
-- `eveClient.js`: HTTP. Agents come from `config.EveAgents` (eve cannot list them). **Never build a URL from
-  an event's `streamPath`**: eve fills it with its agent-local route (`/eve/v1/...`), a 404 under `dev:all`.
+  `chat.metadata` (`eveCursor`, `eveTurn`) after every fact that changes something, reconnects with
+  backoff. At-least-once: a crash between an effect and the cursor save replays that one fact (the audit is
+  idempotent, a persisted item is not).
+- `eveClient.js`: HTTP. Agents come from `config.EveAgents` (eve cannot list them). `createLineReader` turns
+  the wire records into `{event, at, next}` items. **Never build a URL from `child.opened.stream`**: eve
+  fills it with its agent-local route (`/eve/v1/...`), a 404 under `dev:all`. `/info` is operator-only since
+  eve 1.0 (403), so the client has no `getInfo`.
 - Persisted items reuse the legacy shapes (`function_call`, `function_call_output`, `text`) so REST history and
-  `ChatMessages` need no change. Interim `message.completed` texts and task events are NOT persisted.
+  `ChatMessages` need no change. Narration texts and task events are NOT persisted.
 
-**eve's stream is durable and replays from event 0 on every `GET .../stream` unless a `startIndex` is
-passed.** The relay always passes its cursor. Without it every follow-up re-reads the previous turn.
+**The stream is LINES, and the cursor is `{line, index}`.** A commit `{at, facts: [...]}` holds every fact
+of one transition; a stored `{progress}` is one preview. Each is one position, and `startIndex` counts
+lines, not facts. `{$eve: ...}` records are transport: `position {next}` moves the cursor past lines with
+nothing for this reader, `stream.lease-ended` / `stream.ended` close the read, heartbeats and live progress
+are dropped. `eveCursor` is the next fact to handle: the read asks for `startIndex = line` and skips that
+line's facts before `index`, so stopping in the middle of a commit (a reader parks on `turn.paused`, which
+shares its commit with the `interaction.opened`) never handles a fact twice. **eve's stream is durable and
+replays from line 0 unless a `startIndex` is passed**: without it every follow-up re-reads the previous turn.
+A stream of another version (`x-eve-stream-version` ≠ 27) or a v26 line (a session eve 0.x started; eve 1.x
+cannot resume them, its local World moved to SQLite) is `EveStreamVersionError`, a 409 the relay does not
+retry. A chat from eve 0.x keeps an `eveStreamIndex` (an event count) nothing reads.
 
-**Child sessions.** `agent.started` attaches the existing Eve child session as a persisted chat with
-`parentChatId`; it also handles delegation inside workflow tools such as `request_mission_plan`.
-The child ID is derived from parent chat ID and session ID, so discovery replay preserves its cursor.
-`eveAgent` remains the parent's configured endpoint; `eveAgentName` is the child's display name.
-Each child has its own relay, history and cursor. Its initial `message.received` brief is stored once.
+**Child sessions.** `child.opened` attaches the existing eve child session as a persisted chat with
+`parentChatId`; it also handles delegation inside workflow tools such as `request_mission_plan` (owner
+`{taskId}` instead of `{callId}`). The child ID is derived from parent chat ID and session ID, so discovery
+replay preserves its cursor. `eveAgent` remains the parent's configured endpoint; `eveAgentName` is the
+child's display name. Each child has its own relay, history and cursor. Its brief (the text of its
+`delivery.consumed`) is stored once. **A child's approvals are answered in the parent**: eve relays them
+(`interaction.opened` with `origin`, which carries the child's call and input), so the child's reader shows
+no card, writes no `requested`/`decided` row, and does not stop at its own `turn.paused` (it would have
+nobody to wake it). Its `executed` row and the parent's `decided` one share the child's `callId`.
 `GET /api/chat/subagents/:parentChatId` includes persisted Eve children and resumes unread/running
 children after a restart. History access also resumes these readers. Completed or parked readers
 are not restarted by polling. Chat creation uses `findCreateFind` to avoid implicit SQLite transactions
 overlapping between parent and child readers. Existing chats are not backfilled.
 
-**Approvals.** `input.requested` → `CHAT_TOOL_APPROVAL_REQUESTED` with the same `InputRequest` the legacy
-engine sends, plus `options` (eve: `approve`/`cancel`) and no `expiresAt`/`inputHash`. The answer goes
-`chat:tool_approval_response` → `chatController.respondToApproval` → (eve) `EveOrchestrator.respondToInput` →
-`POST inputResponses`. Rules, in order of how badly they break things:
+**Approvals.** `interaction.opened` → `CHAT_TOOL_APPROVAL_REQUESTED` with the same `InputRequest` the legacy
+engine sends (`requestId` = eve's `interactionId`; an `approval` of a call becomes `tool-approval`, with the
+tool and input of the `call.requested` it gates), plus `options` (eve: `approve`/`deny`) and no
+`expiresAt`/`inputHash`. The answer goes `chat:tool_approval_response` → `chatController.respondToApproval` →
+(eve) `EveOrchestrator.respondToInput` → `POST {answers: [{interactionId, optionId, text?}]}` (`eveClient.sendAnswers`
+translates `requestId`; eve 1.x answers 400 to any body field it does not know). Rules, in order of how badly
+they break things:
 
 1. **Fail-closed on `decided`.** The operator's decision is written to `ChatInputAudit` BEFORE it is sent; if
    that write fails, nothing is sent, the card stays (`CHAT_TOOL_APPROVAL_FAILED`) and they can retry.
    Everything else in the audit is best-effort (`requested`, `executed`, and all of the legacy engine, where
    `ChatToolApproval` already is the gate).
-2. **Free text approves nothing.** Sent while an approval is open it CANCELS it (eve outcome `ignored`).
-3. **An eve card leaves when eve confirms (`input.resolved`)**, not when the operator clicks.
+2. **Free text approves nothing.** Sent while an approval is open it WITHDRAWS it (eve outcome `withdrawn`,
+   reason `superseded-by-message`; audit `ignored`).
+3. **An eve card leaves when eve confirms (`interaction.settled`)**, not when the operator clicks. Its
+   outcome reaches the audit and the client translated (`toAuditOutcome`): `accepted` → approved (denied if
+   the option was `deny`), `declined` → denied, `withdrawn` → ignored, `interrupted`/`abandoned` → cancelled,
+   `expired`, `invalid`/`failed` → invalid.
 4. The open approvals live in `metadata.eveTurn.pending`, so they survive a reload and a restart.
 
 `ChatInputAudit` (`models/chat/inputAudit.js`) is an append-only record for BOTH engines, one row per event
@@ -1110,9 +1139,14 @@ are stateful singletons and the tests replace their methods). Creating a chat (`
 into the metadata), history, usage, rename, fork and the subagent listing are NOT behind the port: they are the
 chat store, shared by both engines.
 
-Not implemented yet: text streaming (deltas), activity after a page reload, free-text questions.
-`subagent.called`/`childSessionId` do NOT exist any more in eve (removed): a subagent shows as `task.started`
-(+ `agent.started` when it opens a session).
+Not implemented yet: text streaming (deltas), activity after a page reload, free-text questions, waking a
+child's reader when the parent sends it a second message (`child.sent`: the reader stops when the child's
+turn ends). A subagent shows as `call.requested` (capability `kind:"agent"`) + `task.started` (+
+`child.opened` when it opens a session).
+
+Fixtures (`test/fixtures/eve/`, loaded through `test/helpers/eveFixtures.js`, which feeds them to the same
+`createLineReader`): `turn-tools` and `turn-followup` are real eve 1.21 captures; the `*.synthetic` ones
+(approvals, subagent, child) are written from eve 1.21's types and its approval code.
 
 **MCP Reconnection System:**
 The MCP client implements automatic reconnection:

@@ -4,6 +4,7 @@ import {
   createEveClient,
   EveHttpError,
   EveSessionExpiredError,
+  EveStreamVersionError,
   explainEveError,
 } from '../models/chat/eve/eveClient.js';
 import { normalizeEveBase } from '../config/config.js';
@@ -69,15 +70,22 @@ describe('eveClient — requests', () => {
     await assert.rejects(() => client.sendMessage('ghost', 's', 'x'), /Unknown eve agent 'ghost'/);
   });
 
-  it('answers input requests with inputResponses and NOT with a message (eve accepts one or the other)', async () => {
+  it('answers with `answers` keyed by interactionId and nothing else (eve 1.x refuses unknown fields)', async () => {
     const { fetch, calls } = makeFetch(() => json({ ok: true }, 202));
     const client = createEveClient({ fetch, agents: AGENTS });
 
-    await client.sendInputResponses('assistant', 'wrun_1', [{ requestId: 'r1', optionId: 'cancel', text: 'no' }]);
+    await client.sendAnswers('assistant', 'wrun_1', [
+      { requestId: 'int_1', optionId: 'deny', text: 'no' },
+      { requestId: 'int_2', optionId: 'approve' },
+    ]);
 
     assert.equal(calls[0].url, 'http://gcs:3300/eve/assistant/v1/session/wrun_1');
-    assert.deepEqual(calls[0].body, { inputResponses: [{ requestId: 'r1', optionId: 'cancel', text: 'no' }] });
-    assert.equal('message' in calls[0].body, false);
+    assert.deepEqual(calls[0].body, {
+      answers: [
+        { interactionId: 'int_1', optionId: 'deny', text: 'no' },
+        { interactionId: 'int_2', optionId: 'approve' },
+      ],
+    });
   });
 
   it('cancels with an optional turnId', async () => {
@@ -123,24 +131,71 @@ describe('eveClient — the stream', () => {
     return events;
   };
 
-  it('asks for the stream from the cursor', async () => {
+  it('asks for the stream from the cursor line', async () => {
     const { fetch, calls } = makeFetch(() => ndjson(['']));
     const client = createEveClient({ fetch, agents: AGENTS });
 
     await collect(client.streamEvents('assistant', 'wrun_1', { startIndex: 17 }));
+    await collect(client.streamEvents('assistant', 'wrun_1'));
 
     assert.equal(calls[0].url, 'http://gcs:3300/eve/assistant/v1/session/wrun_1/stream?startIndex=17');
+    assert.equal(calls[1].url, 'http://gcs:3300/eve/assistant/v1/session/wrun_1/stream');
   });
 
-  it('parses events split across chunks and skips a line that is not JSON', async () => {
-    const { fetch } = makeFetch(() => ndjson(['{"type":"a"}\n{"ty', 'pe":"b"}\nnot json\n', '{"type":"c', '"}\n']));
+  it('yields one item per fact, located by line and index, across chunk boundaries', async () => {
+    const { fetch } = makeFetch(() =>
+      ndjson([
+        '{"$eve":"heartbeat"}\n{"at":"t","facts":[{"type":"a"},{"ty',
+        'pe":"b"}]}\n{"progress":{"type":"content.delta"}}\nnot json\n',
+        '{"at":"t","facts":[{"type":"c"}]}\n',
+      ])
+    );
     const client = createEveClient({ fetch, agents: AGENTS });
 
-    const events = await collect(client.streamEvents('assistant', 'wrun_1', { startIndex: 0 }));
+    const items = await collect(client.streamEvents('assistant', 'wrun_1', { startIndex: 10 }));
 
     assert.deepEqual(
-      events.map((event) => event.type),
-      ['a', 'b', 'c']
+      items.map(({ event, at, next }) => [event?.type ?? null, at, next]),
+      [
+        ['a', { line: 10, index: 0 }, { line: 10, index: 1 }],
+        ['b', { line: 10, index: 1 }, { line: 11, index: 0 }],
+        ['content.delta', { line: 11, index: 0 }, { line: 12, index: 0 }],
+        // A line that is not JSON still takes its position, or every cursor after it drifts.
+        [null, null, { line: 13, index: 0 }],
+        ['c', { line: 13, index: 0 }, { line: 14, index: 0 }],
+      ]
+    );
+    assert.deepEqual(items[0].event.meta.position, { line: 10, index: 0 });
+  });
+
+  it('moves the cursor on a position marker and stops at the end of the lease', async () => {
+    const { fetch } = makeFetch(() =>
+      ndjson(['{"$eve":"position","next":30}\n{"$eve":"stream.lease-ended"}\n{"at":"t","facts":[{"type":"x"}]}\n'])
+    );
+    const client = createEveClient({ fetch, agents: AGENTS });
+
+    const items = await collect(client.streamEvents('assistant', 'wrun_1', { startIndex: 5 }));
+
+    assert.deepEqual(items, [{ event: null, at: null, next: { line: 30, index: 0 } }]);
+  });
+
+  it('refuses a session an earlier eve started: its lines are bare v26 events', async () => {
+    const { fetch } = makeFetch(() => ndjson(['{"type":"turn.completed","data":{},"meta":{"id":"e1"}}\n']));
+    const client = createEveClient({ fetch, agents: AGENTS });
+
+    await assert.rejects(
+      () => collect(client.streamEvents('assistant', 'wrun_1')),
+      (error) => error instanceof EveStreamVersionError && error.status === 409
+    );
+  });
+
+  it('refuses a stream of another version before reading it', async () => {
+    const { fetch } = makeFetch(() => new Response('{}\n', { status: 200, headers: { 'x-eve-stream-version': '28' } }));
+    const client = createEveClient({ fetch, agents: AGENTS });
+
+    await assert.rejects(
+      () => collect(client.streamEvents('assistant', 'wrun_1')),
+      (error) => error instanceof EveStreamVersionError && /v28/.test(error.message)
     );
   });
 
