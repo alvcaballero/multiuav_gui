@@ -385,12 +385,6 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
 
 ## Client
 
-- [ ] **Altura relativa y distancia al home en la lista de devices**
-  - `client/src/components/devices/DeviceRow.jsx:210-211` usa `localposition[2]`, que solo publica ROS: un device
-    MAVLink no muestra altura. Usar `altitude - attributes.home[2]` y sumar la distancia al home
-  - Sacar el cálculo de `client/src/pages/device/TelemetryGrid.jsx:64-81` a un util compartido; sin home, AMSL
-    marcado como tal (como ya hace TelemetryGrid)
-
 - [ ] **Semáforo de estado por device** (Client + Server)
   - Umbrales de batería distintos: `DeviceRow.jsx:122-136` 30/70, `TelemetryGrid.jsx:99-100` 15/30
   - Un solo nivel rojo/amarillo/verde con batería, `telemetryWatchdog` stale/missing y altura fuera de límites

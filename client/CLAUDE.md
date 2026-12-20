@@ -51,6 +51,10 @@ client/
     │   ├── devices/        # DeviceList, DeviceRow, StatusCard, AddDevice (dialog), DeviceCameraEditor, DeviceFilesEditor
     │   │                   #   (each entry a DeviceSourceCard), useFilter (status + vehicle type, `filter.vehicleTypes`
     │   │                   #   by `platform.vehicleType`; persisted, so tolerate the key missing),
+    │   │                   #   DeviceRow shows the height ("H", over home when the device has one: any protocol; else the
+    │   │                   #   local position's, ROS only; else "AMSL", said as such) and the distance to home ("D"), from
+    │   │                   #   `common/util/homeGeometry.js`, shared with the device page's TelemetryGrid and tested from
+    │   │                   #   server/test/test-home-geometry-client.js,
     │   │                   #   DeviceRow (an RTK mark only with the `rtk` capability: green while `positionSource` is
     │   │                   #   `position_rtk`, grey while it flies on GNSS),
     │   │                   #   DeviceIdentityEditor (shared by AddDevice and settings/SettingsDevicesPageEdit), in the

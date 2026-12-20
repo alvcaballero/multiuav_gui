@@ -26,6 +26,12 @@ import {
   getStatusColor,
 } from '../../common/util/formatter';
 import { armLabel, phaseLabel, vtolLabel } from '../../common/util/vehicleState';
+import {
+  ALTITUDE_REFERENCE,
+  formatDistance,
+  heightOf,
+  homeVector,
+} from '../../common/util/homeGeometry';
 import { deviceIconKey, mapIcons } from '../../map/core/preloadImages';
 import EngineIcon from '../../resources/images/data/engine.svg';
 import { makeStyles } from 'tss-react/mui';
@@ -83,10 +89,33 @@ const PositionSpeed = React.memo(({ speed }) => (
   </Tooltip>
 ));
 
-const PositionAltitude = React.memo(({ altitude }) => (
-  <Tooltip title={`Altitude: ${Math.round(altitude)}`}>
+// What the height is measured from decides what it is called: over home or over the takeoff point is "H" (what the
+// pilot reads), over the sea says AMSL, because a bare number there is the one that gets misread.
+const ALTITUDE_TEXT = {
+  [ALTITUDE_REFERENCE.HOME]: { prefix: 'H', title: 'Height over home' },
+  [ALTITUDE_REFERENCE.LOCAL]: { prefix: 'H', title: 'Height over the takeoff point' },
+  [ALTITUDE_REFERENCE.AMSL]: { prefix: 'AMSL', title: 'Altitude above sea level (no home set)' },
+};
+
+const PositionAltitude = React.memo(({ height }) => {
+  const { prefix, title } = ALTITUDE_TEXT[height.reference];
+  return (
+    <Tooltip title={`${title}: ${height.value.toFixed(1)} m`}>
+      <IconButton size="small">
+        <div style={{ fontSize: '0.9rem' }}>
+          {prefix} {height.value.toFixed(1)}m
+        </div>
+      </IconButton>
+    </Tooltip>
+  );
+});
+
+const PositionHomeDistance = React.memo(({ toHome }) => (
+  <Tooltip
+    title={`Distance to home: ${Math.round(toHome.distance)} m, bearing ${Math.round(toHome.bearing)}°`}
+  >
     <IconButton size="small">
-      <div style={{ fontSize: '0.9rem' }}>H {altitude.toFixed(1)}m</div>
+      <div style={{ fontSize: '0.9rem' }}>D {formatDistance(toHome.distance)}</div>
     </IconButton>
   </Tooltip>
 ));
@@ -157,6 +186,8 @@ const DeviceRow = ({ devices, index, style }) => {
   const armState = position?.attributes?.armState;
   const flightPhase = position?.attributes?.flightPhase;
   const vtolState = position?.attributes?.vtolState;
+  const height = useMemo(() => heightOf(position), [position]);
+  const toHome = useMemo(() => homeVector(position, position?.attributes?.home), [position]);
 
   const secondaryText = useMemo(() => {
     const vehicleState = [armLabel(armState), phaseLabel(flightPhase), vtolLabel(vtolState)]
@@ -207,9 +238,8 @@ const DeviceRow = ({ devices, index, style }) => {
             {/* Top row: Speed and Altitude */}
             <div style={{ display: 'flex', gap: '8px' }}>
               {position?.speed !== undefined && <PositionSpeed speed={position.speed} />}
-              {(position?.attributes?.localposition?.length ?? 0) > 2 && (
-                <PositionAltitude altitude={position.attributes.localposition[2]} />
-              )}
+              {height && <PositionAltitude height={height} />}
+              {toHome && <PositionHomeDistance toHome={toHome} />}
             </div>
             {/* Bottom row: Alarm, Ignition, Battery */}
             <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>

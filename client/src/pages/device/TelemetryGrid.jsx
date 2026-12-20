@@ -8,6 +8,7 @@ import {
   missionExecLabel,
   phaseLabel,
 } from '../../common/util/vehicleState';
+import { homeVector } from '../../common/util/homeGeometry';
 
 const useStyles = makeStyles()((theme) => ({
   root: {
@@ -86,16 +87,6 @@ const EVENTS_SHOWN = 4;
 const fixed = (value, digits = 1) =>
   value == null || Number.isNaN(Number(value)) ? '—' : Number(value).toFixed(digits);
 
-const toRad = (deg) => (deg * Math.PI) / 180;
-
-/** Distance (m, equirectangular) and bearing (deg) from `p` to `home` [lat, lon]. */
-const homeVector = (p, home) => {
-  const dNorth = (home[0] - p.latitude) * 111320;
-  const dEast = (home[1] - p.longitude) * 111320 * Math.cos(toRad(p.latitude));
-  const bearing = ((Math.atan2(dEast, dNorth) * 180) / Math.PI + 360) % 360;
-  return { distance: Math.hypot(dNorth, dEast), bearing };
-};
-
 const batteryColor = (theme, level) =>
   level < 15 ? theme.palette.error.main : level < 30 ? theme.palette.warning.main : undefined;
 
@@ -105,7 +96,7 @@ const TelemetryGrid = ({ position }) => {
   const a = position?.attributes ?? {};
   const home = a.home;
   const relAltitude = home && position?.altitude != null ? position.altitude - home[2] : null;
-  const toHome = home && position?.latitude != null ? homeVector(position, home) : null;
+  const toHome = homeVector(position, home);
   const gimbal = Array.isArray(a.gimbal) ? a.gimbal : null;
   // What the vehicle says about the mission it holds (DJI WaypointV2), when it says it: it wins over
   // the GCS-side mission_state, which a PSDK vehicle never reports.
