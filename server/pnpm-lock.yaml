@@ -181,6 +181,8 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+packageExtensionsChecksum: sha256-BhAt6Covylo1FxX1Q7aVEcaMqKqlPaeN7Dwg1c2CiHM=
+
 importers:
 
   .:
@@ -4328,6 +4330,7 @@ snapshots:
 
   '@turf/dissolve@6.5.0':
     dependencies:
+      '@turf/flatten': 6.5.0
       '@turf/helpers': 6.5.0
       '@turf/invariant': 6.5.0
       '@turf/meta': 6.5.0

@@ -9,3 +9,10 @@ allowBuilds:
   ssh2: true
   unrs-resolver: true
   utf-8-validate: true
+
+# @turf/dissolve@6.5.0 imports @turf/flatten but does not declare it (upstream bug). npm's flat node_modules hid it;
+# pnpm does not hoist, so without this `import '@turf/turf'` (models/map.js) fails at boot.
+packageExtensions:
+  '@turf/dissolve@6.5.0':
+    dependencies:
+      '@turf/flatten': ^6.5.0
