@@ -152,7 +152,9 @@ test('guarda el último mensaje sin suscriptores y se lo manda al que se suscrib
   rawTap.publish(raw({ slot: 'vehicle_command_ack', raw: { n: 2 } }));
   assert.equal(emitted.length, 0);
 
-  await sleep(20);
+  // A timer may fire 1-2 ms BEFORE its delay (the clock it uses is not the one `ageMs` reads): wait more than
+  // the age we ask for, instead of exactly that.
+  await sleep(30);
   rawTap.subscribe('c1', 1, 'vehicle_command_ack');
   rawTap.replayLast('c1', 1, 'vehicle_command_ack');
   assert.equal(emitted.length, 1);

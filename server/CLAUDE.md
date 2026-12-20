@@ -1377,8 +1377,12 @@ How to run the server with its dependencies (Docker, ROS bridge, planner, MCP): 
 - Server tests: Node.js built-in test runner (`pnpm test` → `node --test test/*.js`)
 - API fixtures: `test/api/json/` holds real request/response payloads (mission plans, MCP tool calls, validation reports) used as golden files
 - E2E: `test/e2e/` (run individually, e.g. `pnpm test:e2e:collision` for the LLM collision-avoidance scenario,
-  `pnpm test:e2e:vtol` for a VTOL mission flown against PX4 SITL through the GCS manual flow)
-- Integration tests: ROS message mocking, WebSocket simulation
+  `pnpm test:e2e:vtol` for a VTOL mission flown against PX4 SITL through the GCS manual flow, `pnpm test:e2e:mcp` for
+  the MCP client against a live MCP on `:3001`, read-only tools). Anything that needs a live process goes there:
+  `pnpm test` runs `test/*.js` and must pass on a machine with nothing else running
+- Integration tests: ROS message mocking, WebSocket simulation. The legacy chat turn loop, end to end with a fake
+  provider, MCP and history: `test-chat-orchestrator.js` (the per-chat lock, tool errors, a dropped MCP link, a tool call
+  that cannot be stored, the iteration cap, the turn deadline); Stop is in `test-chat-cancel.js`
 - Frontend: Manual testing via development server (no client test script configured)
 
 ## Common Gotchas

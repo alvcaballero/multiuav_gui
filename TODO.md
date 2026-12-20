@@ -477,18 +477,6 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
 
 ---
 
-## Tests
-
-- [ ] **`test-mcp-client.js` no es un test**
-  - Necesita un MCP vivo en `:3001` y hace `process.exit`. Inestable conocido aparte: `test-raw-tap.js:161`
-    (`ageMs >= 20` tras `sleep(20)`, el timer dispara 1–2 ms antes)
-
-- [ ] **Tests de integración del orquestador del chat**
-  - Con LLM, MCP y DB falsos: reconexión y reintento de MCP, fallo de DB en `addMessage`, timeout del turno, la
-    cola de `_acquireChatLock` (`chat.js:176-202`)
-
----
-
 ## Flota y lado dron (fuera de este repo)
 
 - [ ] **M300 por OSDK: el nodo WaypointV2 ignora `mode_gimbal` y no manda pitch 0** (`multiUAV_system/onboard_dji`)

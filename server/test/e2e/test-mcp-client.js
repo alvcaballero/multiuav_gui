@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 
 /**
- * Test del cliente MCP
- * Ejecuta: node test/test-mcp-client.js
+ * Test del cliente MCP contra un MCP Server VIVO (solo lectura: get_devices, telemetría, validate_mission)
+ * Ejecuta: pnpm test:e2e:mcp
  *
  * Requisitos:
  * - MCP Server debe estar corriendo en http://127.0.0.1:3001/mcp
  * - Iniciar con: cd mcp_server && pnpm dev:http
+ *
+ * Vive en test/e2e/ y NO en `pnpm test`: necesita un proceso vivo y termina con process.exit. El cliente en sí
+ * (reintento, reconexión, estado) se prueba sin red en test-chat-resilience.js.
  */
 
 import { readFileSync } from 'fs';
@@ -22,12 +25,12 @@ process.env.MCP_CONFIG = JSON.stringify({
 });
 
 // Dynamic import so config.js reads the env vars we just set
-const { MCPclient } = await import('../models/chat/legacy/mcpClient.js');
+const { MCPclient } = await import('../../models/chat/legacy/mcpClient.js');
 
 // Get directory path for loading JSON test files
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
-const jsonDir = join(__dirname, 'api', 'json');
+const jsonDir = join(__dirname, '..', 'api', 'json');
 
 const mcpClient = new MCPclient();
 
