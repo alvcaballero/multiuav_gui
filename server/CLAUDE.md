@@ -1061,7 +1061,7 @@ relay reports it and stops). Our persisted items are then the only copy. `experi
 
 Requires, for local dev: `mcp_server` in `http` transport (`:3001/mcp`) and `gcs_eevee_assistant` running
 (`pnpm dev:assistant` on `:2000`, or `dev:all` on `:3300` with one path per agent; needs Node 24, this
-server runs on Node 20). Env: `EVE_ENABLE`; `EVE_AGENTS` (JSON `{"assistant":"http://localhost:3300/eve/assistant"}`)
+server runs on Node 20). Env: `EVE_ENABLE`; `EVE_AGENTS` (JSON `{"assistant":"http://localhost:3300/eve/assistant"}`; a value may be an object `{"url", "description", "suggestions"}` for the agent picker)
 or, for the single `dev:assistant` agent, `EVE_URL` (default `http://127.0.0.1:2000`; the `/eve` mount is added
 if missing); `EVE_DEFAULT_AGENT` (which EVE agent answers when only the engine is known: `{engine:"eve"}` with no
 `agent`, a chat whose metadata lost its agent) — NOT the agent a new chat of the panel starts with, that is `CHAT_DEFAULT_AGENT`.
@@ -1072,7 +1072,7 @@ In production eve rejects everything but Vercel OIDC unless the agent's
 `test-chat-create-agent.js`). ONE list of what a person can start a chat with, whatever engine runs it: the legacy profiles a
 user may pick (`userAgents`: `default`, `defaultFast`, `agv`) first, then the eve agents of `EVE_AGENTS` (only with
 `EVE_ENABLE`). `GET /api/chat/agents` → `{ default, defaultEngine, agents: [{ name, engine: 'legacy'|'eve', description,
-suggestions }] }`; an eve agent has no description or suggestions (eve does not describe its agents). An agent is
+suggestions }] }`; eve does not describe its agents, so an eve agent shows only what `EVE_AGENTS` declares next to its URL (`{"monitor": {"url": "…", "description": "…", "suggestions": ["…"]}}`; a plain URL string is still valid and declares nothing: `parseEveAgentsConfig`, `test-eve-agents-config.js`). An agent is
 identified by `engine + name`, the two namespaces being separate. `default` is `CHAT_DEFAULT_AGENT`; one that matches no
 agent falls back to the first with a warning. `POST /api/chat/chats` resolves the engine from the agent
 (`chatAgents.choose`): `{ engine:'eve', agent? }` → eve (the eve default when no agent), `{ agentProfile }` → ANY legacy

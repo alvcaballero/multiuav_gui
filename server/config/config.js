@@ -111,17 +111,47 @@ export const normalizeEveBase = (url) => {
 };
 
 /**
- * Agent name → base URL. `EVE_AGENTS` is a JSON object (`{"assistant":"http://localhost:3300/eve/assistant"}`,
- * what `dev:all` serves); without it, `EVE_URL` is the one agent `assistant` (`dev:assistant`, :2000).
+ * What `EVE_AGENTS` says, split in the two things the GCS does with it: `agents` (name → base URL, what the eve client
+ * talks to) and `info` (name → `{ description, suggestions }`, what the chat's agent picker shows: eve has no endpoint
+ * that describes its agents). Each value is the URL (`"http://localhost:3300/eve/assistant"`) or an object that adds the
+ * description to it (`{"url": "…", "description": "…", "suggestions": ["…"]}`); the two forms mix freely.
+ * @param {string|object} raw the JSON text of `EVE_AGENTS`, or the object already parsed
+ * @returns {{ agents: Record<string, string>, info: Record<string, { description: string, suggestions: string[] }> }}
+ * @throws {Error} naming the agent whose entry is wrong: a boot error, like an unparseable JSON
  */
-const parseEveAgents = () => {
-  if (process.env.EVE_AGENTS) {
-    const agents = JSON.parse(process.env.EVE_AGENTS);
-    return Object.fromEntries(Object.entries(agents).map(([name, url]) => [name, normalizeEveBase(url)]));
+export const parseEveAgentsConfig = (raw) => {
+  const entries = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  const agents = {};
+  const info = {};
+  for (const [name, value] of Object.entries(entries)) {
+    const entry = typeof value === 'string' ? { url: value } : value;
+    if (!entry || typeof entry !== 'object' || typeof entry.url !== 'string' || !entry.url.trim()) {
+      throw new Error(`EVE_AGENTS['${name}']: a URL, or an object with a "url"`);
+    }
+    if (entry.description !== undefined && typeof entry.description !== 'string') {
+      throw new Error(`EVE_AGENTS['${name}'].description must be a string`);
+    }
+    const badSuggestions =
+      entry.suggestions !== undefined &&
+      !(Array.isArray(entry.suggestions) && entry.suggestions.every((s) => typeof s === 'string'));
+    if (badSuggestions) throw new Error(`EVE_AGENTS['${name}'].suggestions must be a list of strings`);
+    agents[name] = normalizeEveBase(entry.url);
+    info[name] = { description: entry.description?.trim() ?? '', suggestions: entry.suggestions ?? [] };
   }
-  return { assistant: normalizeEveBase(process.env.EVE_URL || 'http://127.0.0.1:2000') };
+  return { agents, info };
 };
-export const EveAgents = parseEveAgents();
+
+/**
+ * Agent name → base URL. `EVE_AGENTS` is a JSON object (`{"assistant":"http://localhost:3300/eve/assistant"}`,
+ * what `dev:all` serves; see `parseEveAgentsConfig` for the form that also describes the agent); without it, `EVE_URL`
+ * is the one agent `assistant` (`dev:assistant`, :2000).
+ */
+const eveAgentsConfig = process.env.EVE_AGENTS
+  ? parseEveAgentsConfig(process.env.EVE_AGENTS)
+  : parseEveAgentsConfig({ assistant: process.env.EVE_URL || 'http://127.0.0.1:2000' });
+export const EveAgents = eveAgentsConfig.agents;
+/** Agent name → `{ description, suggestions }`, for the chat's agent picker. */
+export const EveAgentInfo = eveAgentsConfig.info;
 export const EveDefaultAgent = process.env.EVE_DEFAULT_AGENT || Object.keys(EveAgents)[0];
 
 /**

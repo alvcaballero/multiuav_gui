@@ -240,10 +240,6 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 
 eve tiene su propio plan activo: `docs/plans/eve.md`.
 
-- [ ] **Describir los agentes eve en el selector del chat** (Server)
-  - Los agentes eve se listan según `EVE_AGENTS`, no según estén vivos, y no traen descripción ni sugerencias (eve no
-    las expone). Si molesta, declararlas en la config junto a la URL
-
 - [ ] **Lo que sigue fuera del puerto de motores del chat** (Server)
   - `getChatHistory` llama a `EveOrchestrator.resumeChat` en TODOS los chats (no hace nada si no es eve) y
     `getSubAgentsStatus` mezcla `EveOrchestrator.listChildSessions` con `SubAgentManager.listSubAgents` (legacy): el puerto (`chatEngines.js`)

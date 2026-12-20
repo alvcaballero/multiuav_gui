@@ -1,5 +1,5 @@
 import { agents as allProfiles, userAgents, DEFAULT_AGENT } from './agents/index.js';
-import { ChatDefaultAgent, EveAgents, EveDefaultAgent, EveEnable } from '../../config/config.js';
+import { ChatDefaultAgent, EveAgents, EveAgentInfo, EveDefaultAgent, EveEnable } from '../../config/config.js';
 import { logger } from '../../common/logger.js';
 
 /**
@@ -28,6 +28,7 @@ export class ChatAgentError extends Error {
  * @param {Record<string, {description?: string, suggestions?: string[]}>} [deps.profiles] legacy agents a user may pick
  * @param {Record<string, unknown>} [deps.everyProfile] every legacy profile (the API still takes any via `agentProfile`)
  * @param {Record<string, string>} [deps.eveAgents] eve agent name → base URL
+ * @param {Record<string, {description?: string, suggestions?: string[]}>} [deps.eveInfo] what `EVE_AGENTS` says about each
  * @param {boolean} [deps.eveEnabled]
  * @param {string} [deps.eveDefault] the eve agent used when only the engine is known
  * @param {string} [deps.legacyDefault] the legacy profile used when nothing is said
@@ -38,6 +39,7 @@ export function createChatAgentRegistry({
   profiles = userAgents,
   everyProfile = allProfiles,
   eveAgents = EveAgents,
+  eveInfo = EveAgentInfo,
   eveEnabled = EveEnable,
   eveDefault = EveDefaultAgent,
   legacyDefault = DEFAULT_AGENT,
@@ -63,8 +65,16 @@ export function createChatAgentRegistry({
       description: profile.description ?? '',
       suggestions: profile.suggestions ?? [],
     })),
-    // eve cannot describe its agents (it has no endpoint that lists them): nothing to show but the name
-    ...(eveEnabled ? Object.keys(eveAgents).map((name) => ({ name, engine: 'eve', description: '', suggestions: [] })) : []),
+    // eve cannot describe its agents (it has no endpoint that lists them): what is shown is what `EVE_AGENTS` declares
+    // next to the URL, and nothing but the name when it declares nothing
+    ...(eveEnabled
+      ? Object.keys(eveAgents).map((name) => ({
+          name,
+          engine: 'eve',
+          description: eveInfo[name]?.description ?? '',
+          suggestions: eveInfo[name]?.suggestions ?? [],
+        }))
+      : []),
   ];
 
   /** Names that exist in both engines: an API call with a bare name cannot tell them apart. */
