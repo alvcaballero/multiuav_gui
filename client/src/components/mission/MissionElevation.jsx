@@ -6,18 +6,21 @@ import {
   ComposedChart,
   Line,
   Legend,
+  ReferenceArea,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
 import {
+  Button,
   FormControl,
   InputLabel,
   Select,
   Box,
   MenuItem,
   CircularProgress,
+  Tooltip as MuiTooltip,
   useTheme,
 } from '@mui/material';
 import { routeColor, routeColorKey } from '../../common/util/styles/routeColors';
@@ -27,14 +30,24 @@ import { useAsyncTask } from '../../reactHelper';
 import {
   altitudesOf,
   hasMetaChanged,
+  inRange,
   lowClearancePoints,
   profileItem,
   retargetProfile,
   routeMeta,
   routeMetaKey,
+  zoomRange,
 } from '../../common/util/elevationProfile';
 
-const MAX_LOW_LISTED = 5; // the tightest ones; the rest are a count
+const MAX_LOW_LISTED = 3; // the tightest ones, in the header; the rest are one hover away
+const MAX_LOW_TOOLTIP = 20; // what that hover lists, then a count
+
+// The distance (m) under the cursor, from the chart's mouse event; null outside the plot
+const distanceAt = (event) => {
+  if (event?.activeLabel === undefined || event.activeLabel === null) return null;
+  const distance = Number(event.activeLabel);
+  return Number.isFinite(distance) ? distance : null;
+};
 
 // A sample under the minimum clearance: a big red dot ringed in dark red, so it shows over the route's own dots
 // (white-ringed) and over the ground fill. Colours come from the theme.
@@ -46,7 +59,7 @@ const lowDot =
         key={key}
         cx={cx}
         cy={cy}
-        r={8}
+        r={6}
         fill={theme.palette.error.main}
         stroke={theme.palette.error.dark}
         strokeWidth={3}
@@ -171,6 +184,10 @@ const MissionElevation = memo(({ active = true }) => {
   const [loading, setLoading] = useState(false);
   // what the server could not measure (no internet, outside the DEM): null when everything was
   const [warning, setWarning] = useState(null);
+  // Zoom on the distance axis: `zoom` is the window shown ([from, to] in m, null = all of it), `drag` the selection
+  // being made with the mouse
+  const [zoom, setZoom] = useState(null);
+  const [drag, setDrag] = useState(null);
 
   const missionRoute = useSelector((state) => state.mission.route);
   const elevProfile = useSelector((state) => state.mission.elevation.profile);
@@ -189,18 +206,39 @@ const MissionElevation = memo(({ active = true }) => {
   const chartData = useMemo(() => selectedItems.flatMap((item) => item.data), [selectedItems]);
 
   const { minValue, maxValue, range } = useMemo(() => {
+    // the vertical scale fits what is in the window, or the zoomed ground would stay squashed in the full range
+    const visible = inRange(chartData, zoom);
     // ground the server does not know is null: it must not pull the scale down to 0 m
-    const terrainElevations = chartData
+    const terrainElevations = visible
       .filter((p) => p.terrain_elevation !== null)
       .map((p) => Number(p.terrain_elevation));
-    const uavHeights = chartData.map((p) => (p.uavheight ? Number(p.uavheight) : 0));
+    // the flight height of every sample (not only the waypoints): a window between two waypoints still has a flight
+    const uavHeights = visible.map((p) =>
+      Number.isFinite(p.flight) ? p.flight : p.uavheight ? Number(p.uavheight) : 0,
+    );
 
     const min = terrainElevations.length > 0 ? Math.min(...terrainElevations) : 0;
     const max = uavHeights.length > 0 ? Math.max(...uavHeights) : 0;
     const span = max - min || 10;
 
     return { minValue: min, maxValue: max, range: span };
-  }, [chartData]);
+  }, [chartData, zoom]);
+
+  // Drag over the chart to zoom the distance axis. Leaving the plot cancels the selection.
+  const startDrag = (event) => {
+    const at = distanceAt(event);
+    if (at !== null) setDrag({ from: at, to: at });
+  };
+  const moveDrag = (event) => {
+    const at = distanceAt(event);
+    if (drag && at !== null) setDrag({ ...drag, to: at });
+  };
+  const endDrag = () => {
+    if (!drag) return;
+    const selected = zoomRange(drag.from, drag.to);
+    if (selected) setZoom(selected);
+    setDrag(null);
+  };
 
   useAsyncTask(
     async ({ signal }) => {
@@ -261,6 +299,7 @@ const MissionElevation = memo(({ active = true }) => {
             ),
           );
           setSelectRT(-1);
+          setZoom(null); // new distances: the old window means nothing
           setWarning(result.warning ?? null);
           dispatch(missionActions.setElevationProfile(elevationData));
         }
@@ -273,7 +312,7 @@ const MissionElevation = memo(({ active = true }) => {
 
   return (
     <div className={classes.content}>
-      <Box sx={{ display: 'flex', margin: '10px', alignItems: 'center' }}>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', margin: '10px', alignItems: 'center' }}>
         <span style={{ marginInline: '20px' }}>Elevation Profile</span>
         <FormControl size="small">
           <InputLabel id="elevation-route-select-label">Route</InputLabel>
@@ -282,7 +321,10 @@ const MissionElevation = memo(({ active = true }) => {
             id="elevation-route-select"
             value={selectRT}
             label="Route"
-            onChange={(e) => setSelectRT(e.target.value)}
+            onChange={(e) => {
+              setSelectRT(e.target.value);
+              setZoom(null); // another route, another distances
+            }}
           >
             <MenuItem value={-1}>All Routes</MenuItem>
             {elevProfile.map((_, index) => (
@@ -293,29 +335,70 @@ const MissionElevation = memo(({ active = true }) => {
           </Select>
         </FormControl>
         {loading && <CircularProgress size={20} sx={{ ml: 2 }} />}
+        {zoom ? (
+          <Button size="small" onClick={() => setZoom(null)} sx={{ ml: 2 }}>
+            {`Reset zoom (${Math.round(zoom[0])}–${Math.round(zoom[1])} m)`}
+          </Button>
+        ) : (
+          chartData.length > 0 && (
+            <Box component="span" sx={{ ml: 2, color: 'text.disabled', fontSize: 13 }}>
+              Arrastrá sobre el gráfico para ampliar
+            </Box>
+          )
+        )}
         {warning && (
           <Box component="span" sx={{ ml: 2, color: 'warning.main', fontSize: 13 }}>
             {`Terreno incompleto: ${warning}`}
           </Box>
         )}
+        {lowPoints.length > 0 && (
+          <Box sx={{ ml: 'auto', mr: '30px', color: 'error.main', fontSize: 12, lineHeight: 1.4 }}>
+            <div>{`${lowPoints.length} puntos bajo el margen mínimo (el más ajustado primero):`}</div>
+            {lowPoints.slice(0, MAX_LOW_LISTED).map((point) => (
+              <div key={`${point.route}-${point.where}-${point.length}`}>{`· ${point.text}`}</div>
+            ))}
+            {lowPoints.length > MAX_LOW_LISTED && (
+              <MuiTooltip
+                placement="bottom-end"
+                title={
+                  <Box sx={{ fontSize: 12 }}>
+                    {lowPoints.slice(0, MAX_LOW_TOOLTIP).map((point) => (
+                      <div key={`${point.route}-${point.where}-${point.length}`}>{point.text}</div>
+                    ))}
+                    {lowPoints.length > MAX_LOW_TOOLTIP && (
+                      <div>{`… y ${lowPoints.length - MAX_LOW_TOOLTIP} más`}</div>
+                    )}
+                  </Box>
+                }
+              >
+                <div style={{ cursor: 'help', textDecoration: 'underline dotted' }}>
+                  {`· y ${lowPoints.length - MAX_LOW_LISTED} más (ver todos)`}
+                </div>
+              </MuiTooltip>
+            )}
+          </Box>
+        )}
       </Box>
-      {lowPoints.length > 0 && (
-        <Box sx={{ mx: '30px', mb: 1, color: 'error.main', fontSize: 13 }}>
-          <div>{`${lowPoints.length} puntos bajo el margen mínimo sobre el terreno (el más ajustado primero):`}</div>
-          {lowPoints.slice(0, MAX_LOW_LISTED).map((point) => (
-            <div key={`${point.route}-${point.where}-${point.length}`}>{`· ${point.text}`}</div>
-          ))}
-          {lowPoints.length > MAX_LOW_LISTED && (
-            <div>{`· y ${lowPoints.length - MAX_LOW_LISTED} más`}</div>
-          )}
-        </Box>
-      )}
 
       {active && (
         <div className={classes.chart}>
           <ResponsiveContainer>
-            <ComposedChart data={chartData} margin={{ top: 10, right: 40, left: 0, bottom: 10 }}>
-              <XAxis dataKey="length" type="number" domain={['dataMin', 'dataMax']} />
+            <ComposedChart
+              data={chartData}
+              margin={{ top: 10, right: 40, left: 0, bottom: 10 }}
+              style={{ userSelect: 'none', cursor: 'crosshair' }}
+              onMouseDown={startDrag}
+              onMouseMove={moveDrag}
+              onMouseUp={endDrag}
+              onMouseLeave={() => setDrag(null)}
+            >
+              {/* allowDataOverflow: with a window, what is outside is clipped instead of stretching the axis */}
+              <XAxis
+                dataKey="length"
+                type="number"
+                domain={zoom ?? ['dataMin', 'dataMax']}
+                allowDataOverflow
+              />
               <YAxis
                 type="number"
                 tickFormatter={(value) => value.toFixed(2)}
@@ -374,6 +457,16 @@ const MissionElevation = memo(({ active = true }) => {
                   />
                 </Fragment>
               ))}
+              {drag && (
+                <ReferenceArea
+                  x1={drag.from}
+                  x2={drag.to}
+                  fill={theme.palette.primary.main}
+                  fillOpacity={0.15}
+                  stroke={theme.palette.primary.main}
+                  strokeOpacity={0.4}
+                />
+              )}
             </ComposedChart>
           </ResponsiveContainer>
           {chartData.length === 0 && (

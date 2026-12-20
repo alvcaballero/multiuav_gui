@@ -86,7 +86,9 @@ client/
     │   │                   #   `MissionElevation` draws the elevation profile. The clearance over the ground (red where it is
     │   │                   #   under the minimum: the validator's rule) is derived in `common/util/elevationProfile.js` from what
     │   │                   #   the server measured once, so a waypoint height that changes needs no new terrain request; a
-    │   │                   #   change of a route's device, dependencies or `altitude_ref` does ask again.
+    │   │                   #   change of a route's device, dependencies or `altitude_ref` does ask again. Dragging over the
+    │   │                   #   chart zooms the distance axis (`zoomRange`, `inRange`: the vertical scale fits the window);
+    │   │                   #   "Reset zoom" or a new profile / another route goes back to all of it.
     │   │                   #   `useLoadMission` is every "Load mission" (Menu and Navbar): it asks first, with the
     │   │                   #   check's `battery` warnings of the ROOT tasks (`common/util/lowBattery.js`), whether to take
     │   │                   #   off under the battery minimum, and only then loads, with `?allowLowBattery=true` in the

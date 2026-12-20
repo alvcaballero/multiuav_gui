@@ -125,6 +125,27 @@ export const lowClearancePoints = (profile) =>
     )
     .sort((a, b) => a.clearance - b.clearance);
 
+// ─── Zoom on the distance axis ───────────────────────────────────────────────
+
+// Narrower than this (m) a drag is a click, not a zoom: 25 m is the sample spacing, nothing finer is drawn
+export const MIN_ZOOM_SPAN_M = 25;
+
+/**
+ * The window a drag from `from` to `to` (distances along the route, either order) asks for, or null when it is too
+ * narrow to be a zoom (a click) or not a number.
+ * @returns {[number, number]|null}
+ */
+export const zoomRange = (from, to) => {
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return null;
+  const left = Math.min(from, to);
+  const right = Math.max(from, to);
+  return right - left < MIN_ZOOM_SPAN_M ? null : [left, right];
+};
+
+/** The samples inside the window (all of them without one): what the vertical scale must fit. */
+export const inRange = (points, range) =>
+  range ? points.filter((p) => p.length >= range[0] && p.length <= range[1]) : points;
+
 // How many samples fly under their minimum clearance, in all the routes of the profile
 export const lowClearanceCount = (profile) =>
   profile.reduce(

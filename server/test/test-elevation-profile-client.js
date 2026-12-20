@@ -4,11 +4,13 @@ import {
   altitudesOf,
   deriveRoute,
   hasMetaChanged,
+  inRange,
   lowClearanceCount,
   lowClearancePoints,
   profileItem,
   retargetProfile,
   routeMetaKey,
+  zoomRange,
 } from '../../client/src/common/util/elevationProfile.js';
 import { mapModel } from '../models/map.js';
 import { terrainProblems } from '../models/mission/missionSafety.js';
@@ -142,6 +144,46 @@ describe('a height that changes is redone without asking the ground again', () =
     assert.equal(p.flight, null);
     assert.equal(p.clearance, null);
     assert.equal(p.uavheight, null);
+  });
+});
+
+describe('zoom on the distance axis', () => {
+  it('a drag in either direction is the same window', () => {
+    assert.deepEqual(zoomRange(100, 400), [100, 400]);
+    assert.deepEqual(zoomRange(400, 100), [100, 400]);
+  });
+
+  it('a click, or a drag narrower than one sample (25 m), is not a zoom', () => {
+    assert.equal(zoomRange(100, 100), null);
+    assert.equal(zoomRange(100, 120), null);
+    assert.equal(zoomRange(100, 125)?.[1], 125); // exactly one sample is enough
+  });
+
+  it('what is not a distance is not a zoom', () => {
+    assert.equal(zoomRange(NaN, 100), null);
+    assert.equal(zoomRange(undefined, 100), null);
+    assert.equal(zoomRange(null, 100), null); // null is not 0 m
+  });
+
+  it('keeps the samples inside the window, the edges included, and everything without one', async () => {
+    setTerrainProvider(provider(() => 100));
+    const { data } = (await profileOf([ROUTE]))[0];
+    assert.equal(inRange(data, null).length, data.length);
+    const window = inRange(data, [50, 150]);
+    assert.ok(window.length > 0 && window.length < data.length);
+    assert.ok(window.every((p) => p.length >= 50 && p.length <= 150));
+    assert.equal(inRange(data, [0, data.at(-1).length]).length, data.length);
+  });
+
+  it('the vertical scale of a window can be fitted on its own ground', async () => {
+    setTerrainProvider(provider(RIDGE));
+    const { data } = (await profileOf([ROUTE]))[0];
+    const ridge = data.filter((p) => p.terrain_elevation === 150);
+    const [from, to] = [ridge[0].length - 30, ridge.at(-1).length + 30];
+    const ground = inRange(data, [from, to]).map((p) => p.terrain_elevation);
+    assert.ok(Math.min(...ground) >= 100 && Math.max(...ground) === 150);
+    // the window around the ridge excludes the far flat ground that would flatten it in the full range
+    assert.ok(inRange(data, [from, to]).length < data.length);
   });
 });
 
