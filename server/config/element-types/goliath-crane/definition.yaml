@@ -46,35 +46,25 @@ state:
     value: 0
     unit: " m"
     limits: [-30, 30]
-    adjustable: true
-    suggest_samples: 7
     description: Posición del pórtico a lo largo de los carriles del dique
   upper_trolley_x:
     value: -20
     unit: " m"
     limits: [-52, 52]
-    adjustable: true
-    suggest_samples: 9
     description: Posición del carro superior sobre las vigas
   lower_trolley_x:
     value: 15
     unit: " m"
     limits: [-50, 50]
-    adjustable: true
-    suggest_samples: 9
     description: Posición del carro inferior entre las vigas
   upper_hook_height_m:
     value: 60
     unit: " m"
     limits: [20, 74]
-    adjustable: true
-    suggest_samples: 5
   lower_hook_height_m:
     value: 46
     unit: " m"
     limits: [44, 68]
-    adjustable: true
-    suggest_samples: 5
   operational_status: parked
 
 derived:

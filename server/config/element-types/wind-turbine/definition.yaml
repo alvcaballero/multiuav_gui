@@ -39,8 +39,6 @@ state:
     value: 0
     unit: '°'
     limits: [0, 360]
-    periodic: true
-    adjustable: true # el operador puede girar y bloquear el rotor
     description: 0 = pala A vertical hacia arriba
   blade_pitch_deg: { value: 2, unit: '°', description: 90 = bandera }
   rotor_speed_rpm: { value: 0, unit: rpm }
