@@ -648,7 +648,10 @@ Two checks that need the WHOLE mission, so they run where it is validated (`/mis
   same provider and sample spacing (`terrainSampleSpacing`), a relative height over the takeoff ground of the DEVICE
   (first task of that device in the graph; the client sends `routeMeta: [{ task_id, depends_on, device, altitude_ref }]`
   per route, without it each route starts from its own point), `altitude_ref` respected, and a ground it does not know
-  is `null` with a `warning` text (never 0 m). The plain lookup (`mapModel.ApiElevation`, `GET /map/elevation`) still
+  is `null` with a `warning` text (never 0 m). Each sample also carries the height the route asks there (`h`, and
+  `seg` + `f` between waypoints) and the answer has `routes: [{ altitudeRef, homeElevation }]` and `minClearance`, so the
+  client derives the absolute flight height and the clearance itself (`client/src/common/util/elevationProfile.js`,
+  tested in `test-elevation-profile-client.js`) and draws in red what the validator would refuse. The plain lookup (`mapModel.ApiElevation`, `GET /map/elevation`) still
   answers an unknown point as 0 m with `status: 'warning'`. The chart only draws; the minimum clearance is judged by the validator. `pnpm test` runs with `TERRAIN_PROVIDER=none` so no test goes to the network.
 - Not covered: obstacles with no catalog entry, the climb out of the takeoff point (the first waypoint is checked, the
   ground under the first meters is not).

@@ -1,6 +1,6 @@
 import * as turf from '@turf/turf';
 import { terrainProvider } from './terrain/terrainProvider.js';
-import { terrainSampleSpacing } from './mission/missionSafety.js';
+import { terrainSampleSpacing, DEFAULT_TERRAIN_CLEARANCE_M } from './mission/missionSafety.js';
 import { topologicalOrder, ALTITUDE_REF } from './mission/taskGraph.js';
 import { logger } from '../common/logger.js';
 
@@ -62,9 +62,10 @@ export class mapModel {
    * @param {number} distance - Distancia entre waypoints
    * @param {number} lastAccumulatedDistance - Distancia acumulada hasta el punto anterior
    * @param {number} spacing - Distancia entre muestras de terreno, en metros
+   * @param {number} seg - Índice del waypoint donde empieza el segmento
    * @returns {Object} Objeto con puntos para la lista de waypoints y datos de altitud
    */
-  static interpolateLongSegment(previousWp, currentWp, distance, lastAccumulatedDistance, spacing) {
+  static interpolateLongSegment(previousWp, currentWp, distance, lastAccumulatedDistance, spacing, seg) {
     const steps = Math.floor(distance / spacing) + 1;
     const interpolatedPoints = this.interpolatePointsAlongLine([previousWp, currentWp], steps, distance);
 
@@ -74,9 +75,14 @@ export class mapModel {
     for (const point of interpolatedPoints) {
       waypointCoords.push([point.lat, point.lon]);
       const accumulatedDist = Number((lastAccumulatedDistance + point.dist).toFixed(1));
+      // `seg` + `f` dicen entre qué waypoints cae el punto: con ellos el cliente recalcula `h` si cambia una altura
+      const f = point.dist / distance;
       altitudeData.push({
         length: accumulatedDist,
         uav: null, // Puntos interpolados no tienen altitud de UAV definida
+        h: previousWp[2] + (currentWp[2] - previousWp[2]) * f, // la altura que dice la ruta en este punto
+        seg,
+        f,
       });
     }
 
@@ -111,7 +117,14 @@ export class mapModel {
         // Una muestra de terreno cada `spacing` metros, la misma que mira el validador
         if (segmentDistance >= spacing) {
           const { waypointCoords: interpolatedCoords, altitudeData: interpolatedAltitudes } =
-            this.interpolateLongSegment(previousWaypoint, waypoint, segmentDistance, lastAccumulatedDistance, spacing);
+            this.interpolateLongSegment(
+              previousWaypoint,
+              waypoint,
+              segmentDistance,
+              lastAccumulatedDistance,
+              spacing,
+              lastWaypointIndex
+            );
           waypointCoords.push(...interpolatedCoords);
           altitudeData.push(...interpolatedAltitudes);
         }
@@ -122,6 +135,7 @@ export class mapModel {
       altitudeData.push({
         length: Number(currentLength.toFixed(1)),
         uav: altitude,
+        h: altitude,
       });
 
       lastWaypointIndex = index;
@@ -140,9 +154,11 @@ export class mapModel {
    * @param {(number|null)[]} elevations - Elevación de cada punto
    * @param {Array<{ homeRoute: number, altitudeRef: string }>} routeInfo - Por ruta: la ruta cuyo primer punto es su
    *   punto de despegue, y qué significa su altura
+   * @param {Array<{ altitudeRef: string, homeElevation: number|null }>} [summaries] - Se llena, por ruta, con el
+   *   suelo de su despegue y su `altitude_ref`
    * @returns {Array} Datos enriquecidos con elevación
    */
-  static enrichWithElevationData(altitudeDataByRoute, points, elevations, routeInfo) {
+  static enrichWithElevationData(altitudeDataByRoute, points, elevations, routeInfo, summaries = []) {
     if (elevations.length !== points.length) {
       logger.error(`Elevation data does not match the points (${elevations.length} of ${points.length})`);
       throw new Error('No elevation data available');
@@ -162,6 +178,8 @@ export class mapModel {
       const routeData = altitudeDataByRoute[routeIndex];
       const { homeRoute, altitudeRef } = routeInfo[routeIndex];
       const homeElevation = elevations[starts[homeRoute]] ?? null;
+      // con esto y `h` de cada punto el cliente rehace la altura absoluta sin volver a pedir el terreno
+      summaries.push({ altitudeRef, homeElevation: homeElevation === null ? null : Number(Number(homeElevation).toFixed(1)) });
       let waypointCounter = 0;
 
       for (let pointIndex = 0; pointIndex < routeData.length; pointIndex++) {
@@ -237,7 +255,7 @@ export class mapModel {
    */
   static async calcElevation(routes, meta = []) {
     if (!routes || routes.length === 0) {
-      return { elevation: [], status: true, warning: null };
+      return { elevation: [], routes: [], minClearance: DEFAULT_TERRAIN_CLEARANCE_M, status: true, warning: null };
     }
 
     logger.info(`Calculating elevation profile for ${routes.length} route(s)`);
@@ -280,9 +298,12 @@ export class mapModel {
         homeRoute: altitudeDataByRoute[homes[i]]?.length > 0 ? homes[i] : i,
         altitudeRef: info[i]?.altitude_ref ?? ALTITUDE_REF.RELATIVE,
       }));
-      const enrichedData = this.enrichWithElevationData(altitudeDataByRoute, points, elevations, routeInfo);
+      const summaries = [];
+      const enrichedData = this.enrichWithElevationData(altitudeDataByRoute, points, elevations, routeInfo, summaries);
       logger.info(`Elevation calculation successful, returning ${enrichedData.length} routes`);
-      return { elevation: enrichedData, status: true, warning };
+      // `routes` and `minClearance` let the client mark the legs the validator would refuse (flight height - ground
+      // under `minClearance`) and redo them when a waypoint height changes, with no new terrain request
+      return { elevation: enrichedData, routes: summaries, minClearance: DEFAULT_TERRAIN_CLEARANCE_M, status: true, warning };
     } catch (error) {
       logger.error(`Error processing elevation profile: ${error.message}`);
       return { elevation: [], status: false, warning: null };

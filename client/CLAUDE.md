@@ -83,6 +83,10 @@ client/
     │   │                   #   The editor asks the mission catalog FOR THE ROUTE'S DEVICE (`missionCatalogUrl`,
     │   │                   #   `?deviceId=`): it offers only what that vehicle can carry. MissionValidation is the
     │   │                   #   Validate button: POST /missions/check, the server's rules (never re-implemented here).
+    │   │                   #   `MissionElevation` draws the elevation profile. The clearance over the ground (red where it is
+    │   │                   #   under the minimum: the validator's rule) is derived in `common/util/elevationProfile.js` from what
+    │   │                   #   the server measured once, so a waypoint height that changes needs no new terrain request; a
+    │   │                   #   change of a route's device, dependencies or `altitude_ref` does ask again.
     │   │                   #   `useLoadMission` is every "Load mission" (Menu and Navbar): it asks first, with the
     │   │                   #   check's `battery` warnings of the ROOT tasks (`common/util/lowBattery.js`), whether to take
     │   │                   #   off under the battery minimum, and only then loads, with `?allowLowBattery=true` in the

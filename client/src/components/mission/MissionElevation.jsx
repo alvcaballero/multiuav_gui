@@ -24,6 +24,36 @@ import { routeColor, routeColorKey } from '../../common/util/styles/routeColors'
 import { makeStyles } from 'tss-react/mui';
 import { missionActions } from '../../store';
 import { useAsyncTask } from '../../reactHelper';
+import {
+  altitudesOf,
+  hasMetaChanged,
+  lowClearancePoints,
+  profileItem,
+  retargetProfile,
+  routeMeta,
+  routeMetaKey,
+} from '../../common/util/elevationProfile';
+
+const MAX_LOW_LISTED = 5; // the tightest ones; the rest are a count
+
+// A sample under the minimum clearance: a big red dot ringed in dark red, so it shows over the route's own dots
+// (white-ringed) and over the ground fill. Colours come from the theme.
+const lowDot =
+  (theme) =>
+  ({ cx, cy, key }) =>
+    Number.isFinite(cx) && Number.isFinite(cy) ? (
+      <circle
+        key={key}
+        cx={cx}
+        cy={cy}
+        r={8}
+        fill={theme.palette.error.main}
+        stroke={theme.palette.error.dark}
+        strokeWidth={3}
+      />
+    ) : (
+      <g key={key} />
+    );
 
 const useStyles = makeStyles()((theme) => ({
   chart: {
@@ -68,7 +98,13 @@ const useStyles = makeStyles()((theme) => ({
 // The server leaves a ground it does not know as null (never 0): say so instead of drawing sea level.
 const terrainText = (item) => {
   const terrain = item.terrain_elevation === null ? 'sin datos' : `${item.terrain_elevation} m`;
-  return item.uavheight ? `Terreno: ${terrain} - UAV: ${item.uavheight} m` : `Terreno: ${terrain}`;
+  const margin =
+    item.clearance === null || item.clearance === undefined
+      ? ''
+      : ` - Margen: ${item.clearance.toFixed(1)} m`;
+  return item.uavheight
+    ? `Terreno: ${terrain} - UAV: ${item.uavheight} m${margin}`
+    : `Terreno: ${terrain}${margin}`;
 };
 
 const buildTooltipItems = (payload) => {
@@ -107,16 +143,6 @@ const CustomTooltip = ({ active, payload, label }) => {
 const getWpListFromRoute = (auxroute) =>
   auxroute.map((route) => route.wp.map((wp) => [wp.pos[0], wp.pos[1], wp.pos[2]]));
 
-// What the server needs to measure the ground like the mission validator: the device (its takeoff point is the one
-// of its first task in the graph) and what the height of each route means.
-const getRouteMeta = (auxroute) =>
-  auxroute.map(({ task_id, depends_on, uav, altitude_ref }) => ({
-    task_id,
-    depends_on,
-    device: uav,
-    altitude_ref,
-  }));
-
 const getCoordinatesFromProfile = (profile) =>
   profile.map((route) =>
     route.data
@@ -135,32 +161,6 @@ const hasGeometryChanged = (currentWaypoints, profileCoordinates) => {
   });
 };
 
-const applyAltitudeDelta = (elevProfile, currentWaypoints, profileCoordinates) => {
-  const updated = structuredClone(elevProfile);
-  let changed = false;
-
-  currentWaypoints.forEach((currentRoute, i) => {
-    if (!updated[i]?.data) return;
-
-    const prevRoute = profileCoordinates[i] || [];
-    currentRoute.forEach((wp, j) => {
-      const prevAltitude = prevRoute[j]?.[2];
-      if (prevAltitude === undefined || wp[2] === prevAltitude) return;
-
-      changed = true;
-      updated[i].data.forEach((point) => {
-        if (point.wp === j) {
-          // without the ground of the takeoff point there is no absolute height to move: the next fetch brings it
-          if (point.uavheight !== null) point.uavheight = +point.uavheight - +point.uav + wp[2];
-          point.uav = wp[2];
-        }
-      });
-    });
-  });
-
-  return changed ? updated : null;
-};
-
 // Doesn't read `positions` - memoized so MissionPage's 500ms position-tick
 // re-render doesn't re-run the elevation-profile effect/recharts diff on every tick.
 const MissionElevation = memo(({ active = true }) => {
@@ -176,6 +176,10 @@ const MissionElevation = memo(({ active = true }) => {
   const elevProfile = useSelector((state) => state.mission.elevation.profile);
 
   const missionGeometry = useMemo(() => getWpListFromRoute(missionRoute), [missionRoute]);
+  // what moves the takeoff ground of a route besides its waypoints (device, dependencies, height reference)
+  const metaKeys = useMemo(() => missionRoute.map(routeMetaKey), [missionRoute]);
+  const metaSignature = metaKeys.join('|');
+  const lowPoints = useMemo(() => lowClearancePoints(elevProfile), [elevProfile]);
 
   const selectedItems = useMemo(
     () => (selectRT === -1 ? elevProfile : elevProfile[selectRT] ? [elevProfile[selectRT]] : []),
@@ -186,7 +190,9 @@ const MissionElevation = memo(({ active = true }) => {
 
   const { minValue, maxValue, range } = useMemo(() => {
     // ground the server does not know is null: it must not pull the scale down to 0 m
-    const terrainElevations = chartData.filter((p) => p.terrain_elevation !== null).map((p) => Number(p.terrain_elevation));
+    const terrainElevations = chartData
+      .filter((p) => p.terrain_elevation !== null)
+      .map((p) => Number(p.terrain_elevation));
     const uavHeights = chartData.map((p) => (p.uavheight ? Number(p.uavheight) : 0));
 
     const min = terrainElevations.length > 0 ? Math.min(...terrainElevations) : 0;
@@ -207,12 +213,12 @@ const MissionElevation = memo(({ active = true }) => {
       const hasLastRouteWaypoints = currentWaypoints[currentWaypoints.length - 1]?.length > 0;
       if (!hasLastRouteWaypoints) return;
 
-      if (!hasGeometryChanged(currentWaypoints, profileCoordinates)) {
-        const updatedProfile = applyAltitudeDelta(
-          elevProfile,
-          currentWaypoints,
-          profileCoordinates,
-        );
+      if (
+        !hasGeometryChanged(currentWaypoints, profileCoordinates) &&
+        !hasMetaChanged(elevProfile, metaKeys)
+      ) {
+        // only heights moved: the ground is the same, so the clearance is redone here without asking again
+        const updatedProfile = retargetProfile(elevProfile, missionRoute.map(altitudesOf));
         if (updatedProfile) {
           dispatch(missionActions.setElevationProfile(updatedProfile));
         }
@@ -224,7 +230,10 @@ const MissionElevation = memo(({ active = true }) => {
         const response = await fetch('/api/map/elevation', {
           method: 'POST',
           headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-          body: JSON.stringify({ routes: currentWaypoints, routeMeta: getRouteMeta(missionRoute) }),
+          body: JSON.stringify({
+            routes: currentWaypoints,
+            routeMeta: missionRoute.map(routeMeta),
+          }),
           signal,
         });
 
@@ -232,11 +241,25 @@ const MissionElevation = memo(({ active = true }) => {
 
         const result = await response.json();
         if (result.status && result.elevation) {
-          const elevationData = result.elevation.map((route, idx) => ({
-            name: missionRoute[idx]?.task_id ?? `RT${idx}`,
-            data: route,
-            color: routeColor(routeColorKey(missionRoute[idx], idx)),
-          }));
+          // a server that predates the clearance (no `routes`) cannot be drawn: say so instead of crashing
+          if (!Array.isArray(result.routes)) {
+            throw new Error(
+              'The server is older than this client (no route summaries): restart it',
+            );
+          }
+          const elevationData = result.elevation.map((route, idx) =>
+            profileItem(
+              {
+                name: missionRoute[idx]?.task_id ?? `RT${idx}`,
+                data: route,
+                color: routeColor(routeColorKey(missionRoute[idx], idx)),
+                summary: result.routes[idx],
+                minClearance: result.minClearance,
+                metaKey: metaKeys[idx],
+              },
+              altitudesOf(missionRoute[idx]),
+            ),
+          );
           setSelectRT(-1);
           setWarning(result.warning ?? null);
           dispatch(missionActions.setElevationProfile(elevationData));
@@ -245,7 +268,7 @@ const MissionElevation = memo(({ active = true }) => {
         setLoading(false);
       }
     },
-    [missionGeometry],
+    [missionGeometry, metaSignature],
   );
 
   return (
@@ -276,6 +299,17 @@ const MissionElevation = memo(({ active = true }) => {
           </Box>
         )}
       </Box>
+      {lowPoints.length > 0 && (
+        <Box sx={{ mx: '30px', mb: 1, color: 'error.main', fontSize: 13 }}>
+          <div>{`${lowPoints.length} puntos bajo el margen mínimo sobre el terreno (el más ajustado primero):`}</div>
+          {lowPoints.slice(0, MAX_LOW_LISTED).map((point) => (
+            <div key={`${point.route}-${point.where}-${point.length}`}>{`· ${point.text}`}</div>
+          ))}
+          {lowPoints.length > MAX_LOW_LISTED && (
+            <div>{`· y ${lowPoints.length - MAX_LOW_LISTED} más`}</div>
+          )}
+        </Box>
+      )}
 
       {active && (
         <div className={classes.chart}>
@@ -324,6 +358,19 @@ const MissionElevation = memo(({ active = true }) => {
                       stroke: theme.palette.background.paper,
                       strokeWidth: 2,
                     }}
+                  />
+                  {/* Where the flight is under the minimum clearance over the ground: what the validator refuses.
+                      After the route's own line so a waypoint's dot never hides it. */}
+                  <Line
+                    dataKey="low"
+                    data={item.data}
+                    name={`${item.name}-low`}
+                    legendType="none"
+                    stroke={theme.palette.error.main}
+                    strokeWidth={5}
+                    dot={lowDot(theme)}
+                    activeDot={false}
+                    isAnimationActive={false}
                   />
                 </Fragment>
               ))}
