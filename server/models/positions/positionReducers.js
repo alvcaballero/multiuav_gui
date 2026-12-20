@@ -45,6 +45,7 @@ import { BATTERY_LOW_PERCENT, BATTERY_LOW_RESET_MARGIN } from '../../config/conf
  * @property {number} [commandAckRaw] - the firmware's own command id
  * @property {string} [resultCmdAck] - COMMAND_RESULT (config/status.js)
  * @property {number} [resultCmdAckRaw] - the firmware's own result code
+ *   (the reducer also queues every ack in `attributes.commandAcks`, newest first: `{ seq, command, commandRaw, result, resultRaw, at }`)
  * @property {string} [controlSource] - CONTROL_SOURCE, who holds the control authority
  * @property {boolean} [controlAuthority] - that source holds it (DJI control_auth)
  * @property {number} [controlSourceRaw] - the firmware's own code (DJI device_mode)
@@ -179,6 +180,9 @@ const MISSION_EXEC_KEYS = ['missionExecState', 'missionExecStateRaw', 'missionEx
 export const MISSION_EVENT_REPEAT_MS = 2000;
 // How many the device page shows, newest first, in `attributes.missionEvents`.
 export const MISSION_EVENTS_KEPT = 8;
+// How many command ACKs `attributes.commandAcks` queues, newest first: what can arrive between two broadcasts
+// (WS_POSITIONS_INTERVAL_MS) with room to spare.
+export const COMMAND_ACKS_KEPT = 8;
 
 const missionEventsSeen = new WeakMap(); // position -> Map(`${raw}|${stamp}` -> ms)
 
@@ -333,11 +337,26 @@ export const REDUCERS = [
   },
   {
     when: (p) => has(p, 'commandAck'),
-    apply: (pos, p) => {
+    apply: (pos, p, effects, now) => {
+      // The last one stays as plain attributes (the raw inspector, the history sampler)...
       pos.attributes.commandAck = p.commandAck;
       pos.attributes.commandAckRaw = p.commandAckRaw;
       pos.attributes.resultCmdAck = p.resultCmdAck;
       pos.attributes.resultCmdAckRaw = p.resultCmdAckRaw;
+      // ...but an ACK is an event, not a state: two in one broadcast tick (the batcher sends the newest position
+      // only) or two identical ones in a row must both reach the client, so they are queued, newest first.
+      // `seq` grows with every ack and with the clock, so it keeps growing across a server restart.
+      const acks = pos.attributes.commandAcks ?? [];
+      const seq = Math.max(now, (acks[0]?.seq ?? 0) + 1);
+      const entry = {
+        seq,
+        command: p.commandAck,
+        commandRaw: p.commandAckRaw,
+        result: p.resultCmdAck,
+        resultRaw: p.resultCmdAckRaw,
+        at: new Date(now).toISOString(),
+      };
+      pos.attributes.commandAcks = [entry, ...acks].slice(0, COMMAND_ACKS_KEPT);
     },
   },
   {

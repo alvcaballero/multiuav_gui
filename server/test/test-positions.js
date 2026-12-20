@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { positionsModel } from '../models/positions/positions.js';
 import {
   applyPatch,
+  COMMAND_ACKS_KEPT,
   createDefaultPosition,
   MISSION_EVENT_REPEAT_MS,
   MISSION_EVENTS_KEPT,
@@ -238,6 +239,62 @@ describe('updatePosition: attributes', () => {
     const pos = await update(newId(), { commandAck: 'ARM', resultCmdAck: 'ACCEPTED' });
     assert.equal(pos.attributes.commandAck, 'ARM');
     assert.equal(pos.attributes.resultCmdAck, 'ACCEPTED');
+  });
+});
+
+describe('command ACK queue (attributes.commandAcks)', () => {
+  const T0 = 1_000_000;
+  const ack = (raw, result = 'ACCEPTED') => ({ commandAck: 'ARM', commandAckRaw: raw, resultCmdAck: result });
+
+  test('every ack is queued, newest first, with what the client needs to attribute it', () => {
+    const pos = createDefaultPosition(1);
+    applyPatch(pos, ack(400, 'DENIED'), T0);
+    applyPatch(pos, ack(21196), T0 + 10);
+    const [last, first] = pos.attributes.commandAcks;
+    assert.equal(last.commandRaw, 21196);
+    assert.equal(last.result, 'ACCEPTED');
+    assert.equal(first.commandRaw, 400);
+    assert.equal(first.result, 'DENIED');
+    assert.equal(last.at, new Date(T0 + 10).toISOString());
+  });
+
+  test('two identical acks are two entries, and the second one has a bigger seq', () => {
+    const pos = createDefaultPosition(1);
+    applyPatch(pos, ack(400), T0);
+    applyPatch(pos, ack(400), T0);
+    const [second, first] = pos.attributes.commandAcks;
+    assert.equal(pos.attributes.commandAcks.length, 2);
+    assert.ok(second.seq > first.seq, 'same clock reading must still give a new seq');
+  });
+
+  test('seq keeps growing when the clock starts over (a restarted server)', () => {
+    const pos = createDefaultPosition(1);
+    applyPatch(pos, ack(400), T0 + 1000);
+    applyPatch(pos, ack(400), T0);
+    const [second, first] = pos.attributes.commandAcks;
+    assert.ok(second.seq > first.seq);
+  });
+
+  test('only the last COMMAND_ACKS_KEPT are kept, the oldest go first', () => {
+    const pos = createDefaultPosition(1);
+    for (let i = 0; i < COMMAND_ACKS_KEPT + 3; i++) applyPatch(pos, ack(i), T0 + i);
+    assert.equal(pos.attributes.commandAcks.length, COMMAND_ACKS_KEPT);
+    assert.equal(pos.attributes.commandAcks[0].commandRaw, COMMAND_ACKS_KEPT + 2);
+  });
+
+  test('the plain attributes still hold the last ack', () => {
+    const pos = createDefaultPosition(1);
+    applyPatch(pos, ack(400, 'DENIED'), T0);
+    applyPatch(pos, ack(21196), T0 + 1);
+    assert.equal(pos.attributes.commandAckRaw, 21196);
+    assert.equal(pos.attributes.resultCmdAck, 'ACCEPTED');
+  });
+
+  test('a patch without an ack leaves the queue alone', () => {
+    const pos = createDefaultPosition(1);
+    applyPatch(pos, ack(400), T0);
+    applyPatch(pos, { batteryLevel: 50 }, T0 + 1);
+    assert.equal(pos.attributes.commandAcks.length, 1);
   });
 });
 
