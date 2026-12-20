@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useSelector } from 'react-redux';
-import { Paper, Tabs, Tab, Box } from '@mui/material';
+import { Paper } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
 import { makeStyles } from 'tss-react/mui';
 
 import MapView from '../map/core/MapView';
@@ -11,8 +12,10 @@ import MapPositions from '../map/devices/MapPositions';
 import MapMarkers from '../map/environment/MapMarkers';
 
 import MissionPanel from '../components/mission/MissionPanel';
-import MissionElevation from '../components/mission/MissionElevation';
-import MissionStats from '../components/mission/MissionStats';
+import MissionBottomDock, {
+  DEFAULT_DOCK_HEIGHT,
+  DOCK_BAR_HEIGHT,
+} from '../components/mission/MissionBottomDock';
 import SaveFile from '../common/components/SaveFile';
 import MapScale from '../map/controls/MapScale';
 import MapDefaultCamera from '../map/controls/MapDefaultCamera';
@@ -38,29 +41,21 @@ const useStyles = makeStyles()((theme) => ({
     flex: 1,
     display: 'grid',
   },
-  panelElevation: {
-    display: 'flex',
-    flexDirection: 'column',
-    position: 'fixed',
-    right: 0,
-    bottom: 0,
-    height: '50vh',
-    width: 'calc(100% - 560px)',
-    margin: '0px',
-    zIndex: 3,
-  },
 }));
 
 const MissionPage = () => {
   const { classes } = useStyles();
+  const theme = useTheme();
   const [Opensave, setOpensave] = useState(false);
-  const [bottomTab, setBottomTab] = useState(0);
+  const [dockOpen, setDockOpen] = useState(false);
+  const [dockHeight, setDockHeight] = useState(DEFAULT_DOCK_HEIGHT);
 
   const positions = useSelector((state) => state.session.positions);
   const sessionmarkers = useSelector((state) => state.session.markers);
 
   const filteredPositions = Object.values(positions);
   const markers = sessionmarkers;
+  const currentDockHeight = dockOpen ? dockHeight : DOCK_BAR_HEIGHT;
 
   return (
     <div className={classes.root}>
@@ -70,7 +65,7 @@ const MissionPage = () => {
         style={{
           float: 'right',
           width: 'calc(100% - 560px)',
-          height: 'calc(70vh - 95px)',
+          height: `calc(100vh - ${theme.dimensions.navbarHeight} - ${currentDockHeight}px)`,
           right: '0px',
           margin: 'auto',
         }}
@@ -97,41 +92,12 @@ const MissionPage = () => {
           </Paper>
         </div>
       </div>
-      <div className={classes.panelElevation}>
-        <Paper square sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-          <Tabs
-            value={bottomTab}
-            onChange={(_, newValue) => setBottomTab(newValue)}
-            variant="fullWidth"
-            sx={{ borderBottom: 1, borderColor: 'divider', minHeight: 36 }}
-          >
-            <Tab label="Statistics" sx={{ minHeight: 36, py: 0 }} />
-            <Tab label="Elevation" sx={{ minHeight: 36, py: 0 }} />
-          </Tabs>
-          <Box sx={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-            <Box
-              sx={{
-                flex: 1,
-                overflow: 'hidden',
-                display: bottomTab === 0 ? 'flex' : 'none',
-                flexDirection: 'column',
-              }}
-            >
-              <MissionStats />
-            </Box>
-            <Box
-              sx={{
-                flex: 1,
-                overflow: 'hidden',
-                display: bottomTab === 1 ? 'flex' : 'none',
-                flexDirection: 'column',
-              }}
-            >
-              <MissionElevation active={bottomTab === 1} />
-            </Box>
-          </Box>
-        </Paper>
-      </div>
+      <MissionBottomDock
+        open={dockOpen}
+        height={dockHeight}
+        onOpenChange={setDockOpen}
+        onHeightChange={setDockHeight}
+      />
       {Opensave && <SaveFile SetOpenSave={setOpensave} />}
     </div>
   );

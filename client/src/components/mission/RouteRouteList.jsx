@@ -11,6 +11,7 @@ import {
   Accordion,
   AccordionSummary,
   AccordionDetails,
+  Divider,
   Typography,
   Menu,
   MenuItem,
@@ -20,6 +21,7 @@ import {
 
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import SelectField from '../../common/components/SelectField';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import DeleteIcon from '@mui/icons-material/Delete';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import { routeColor, routeColorKey } from '../../common/util/styles/routeColors';
@@ -279,6 +281,10 @@ const RouteRoutesList = ({
     dispatch(missionActions.deleteRoute(index_route));
   };
 
+  const handleDuplicateRoute = (index_route) => {
+    dispatch(missionActions.duplicateRoute(index_route));
+  };
+
   const handleMenuAction = (action) => {
     setMenuAnchorEl(null);
     action();
@@ -331,6 +337,13 @@ const RouteRoutesList = ({
               onClose={() => setMenuAnchorEl(null)}
               onClick={(e) => e.stopPropagation()}
             >
+              <MenuItem dense onClick={() => handleMenuAction(() => handleDuplicateRoute(index))}>
+                <ListItemIcon>
+                  <ContentCopyIcon fontSize="small" />
+                </ListItemIcon>
+                <ListItemText>Duplicate route</ListItemText>
+              </MenuItem>
+              <Divider />
               <MenuItem dense onClick={() => handleMenuAction(() => handleRemoveRoute(index))}>
                 <ListItemIcon>
                   <DeleteIcon fontSize="small" color="error" />

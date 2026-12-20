@@ -110,6 +110,16 @@ const { reducer: missionReducerBase, actions } = createSlice({
         }
       }
     },
+    duplicateRoute(state, action) {
+      const routeIndex = action.payload;
+      if (routeIndex >= 0 && routeIndex < state.route.length) {
+        const newId = Math.max(-1, ...state.route.map((r) => r.id ?? -1)) + 1;
+        const routeCopy = JSON.parse(JSON.stringify(state.route[routeIndex]));
+        routeCopy.id = newId;
+        routeCopy.task_id = nextTaskId(state.route);
+        state.route.splice(routeIndex + 1, 0, routeCopy);
+      }
+    },
     updateRoute(state, action) {
       const { index, field, value } = action.payload;
       if (state.route[index]) {

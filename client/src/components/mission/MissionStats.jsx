@@ -174,7 +174,7 @@ const estimateFlightTime = (distance, idleVel = 3) => {
  * @param {number} seconds - Tiempo en segundos
  * @returns {string} Tiempo formateado
  */
-const formatTime = (seconds) => {
+export const formatTime = (seconds) => {
   if (seconds < 60) {
     return `${Math.round(seconds)}s`;
   }
@@ -193,7 +193,7 @@ const formatTime = (seconds) => {
  * @param {number} meters - Distancia en metros
  * @returns {string} Distancia formateada
  */
-const formatDistance = (meters) => {
+export const formatDistance = (meters) => {
   if (meters >= 1000) {
     return `${(meters / 1000).toFixed(2)} km`;
   }
@@ -207,55 +207,57 @@ const getMaxtime = (time1, time2) => {
   return time2;
 };
 
+export const computeMissionStats = (missionRoutes) => {
+  if (!missionRoutes || missionRoutes.length === 0) {
+    return null;
+  }
+
+  const routeStats = missionRoutes.map((route, index) => {
+    const distance2D = calculateRouteDistance(route.wp, false);
+    const distance3D = calculateRouteDistance(route.wp, true);
+    const waypoints = route.wp?.length || 0;
+    const maxVel = route.attributes?.max_vel || 10;
+    const idleVel = route.attributes?.idle_vel || 3;
+    // Use 3D distance for time estimation (more realistic)
+    const time = estimateFlightTime(distance3D, idleVel);
+
+    return {
+      id: route.id ?? index,
+      name: route.name || route.task_id || `Route ${index}`,
+      uav: route.uav || '-',
+      distance2D,
+      distance3D,
+      waypoints,
+      time,
+      maxVel,
+      idleVel,
+    };
+  });
+
+  const totalStats = routeStats.reduce(
+    (acc, route) => ({
+      totalDistance2D: acc.totalDistance2D + route.distance2D,
+      totalDistance3D: acc.totalDistance3D + route.distance3D,
+      totalWaypoints: acc.totalWaypoints + route.waypoints,
+      totalTime: getMaxtime(acc.totalTime, route.time),
+    }),
+    { totalDistance2D: 0, totalDistance3D: 0, totalWaypoints: 0, totalTime: 0 },
+  );
+
+  return {
+    totalRoutes: missionRoutes.length,
+    ...totalStats,
+    routeStats,
+  };
+};
+
 // Doesn't read `positions` - memoized so MissionPage's 500ms position-tick
 // re-render doesn't force a full stats recompute pass on every tick.
 const MissionStats = memo(() => {
   const { classes } = useStyles();
   const missionRoutes = useSelector((state) => state.mission.route);
 
-  const stats = useMemo(() => {
-    if (!missionRoutes || missionRoutes.length === 0) {
-      return null;
-    }
-
-    const routeStats = missionRoutes.map((route, index) => {
-      const distance2D = calculateRouteDistance(route.wp, false);
-      const distance3D = calculateRouteDistance(route.wp, true);
-      const waypoints = route.wp?.length || 0;
-      const maxVel = route.attributes?.max_vel || 10;
-      const idleVel = route.attributes?.idle_vel || 3;
-      // Use 3D distance for time estimation (more realistic)
-      const time = estimateFlightTime(distance3D, idleVel);
-
-      return {
-        id: route.id ?? index,
-        name: route.name || route.task_id || `Route ${index}`,
-        uav: route.uav || '-',
-        distance2D,
-        distance3D,
-        waypoints,
-        time,
-        maxVel,
-        idleVel,
-      };
-    });
-
-    const totalStats = routeStats.reduce(
-      (acc, route) => ({
-        totalDistance2D: acc.totalDistance2D + route.distance2D,
-        totalDistance3D: acc.totalDistance3D + route.distance3D,
-        totalWaypoints: acc.totalWaypoints + route.waypoints,
-        totalTime: getMaxtime(acc.totalTime, route.time),
-      }),
-      { totalDistance2D: 0, totalDistance3D: 0, totalWaypoints: 0, totalTime: 0 },
-    );
-
-    return {
-      totalRoutes: missionRoutes.length,
-      ...totalStats,
-      routeStats,
-    };
-  }, [missionRoutes]);
+  const stats = useMemo(() => computeMissionStats(missionRoutes), [missionRoutes]);
 
   if (!stats) {
     return (

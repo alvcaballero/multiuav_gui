@@ -5,7 +5,6 @@ import {
   CartesianGrid,
   ComposedChart,
   Line,
-  Legend,
   ReferenceArea,
   ResponsiveContainer,
   Tooltip,
@@ -14,15 +13,19 @@ import {
 } from 'recharts';
 import {
   Button,
+  Chip,
   FormControl,
   InputLabel,
+  Popover,
   Select,
   Box,
   MenuItem,
   CircularProgress,
   Tooltip as MuiTooltip,
+  Typography,
   useTheme,
 } from '@mui/material';
+import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import { routeColor, routeColorKey } from '../../common/util/styles/routeColors';
 import { makeStyles } from 'tss-react/mui';
 import { missionActions } from '../../store';
@@ -39,8 +42,16 @@ import {
   zoomRange,
 } from '../../common/util/elevationProfile';
 
-const MAX_LOW_LISTED = 3; // the tightest ones, in the header; the rest are one hover away
-const MAX_LOW_TOOLTIP = 20; // what that hover lists, then a count
+const MAX_LOW_POPOVER = 30;
+
+const formatAxisDistance = (meters) => {
+  if (!Number.isFinite(meters)) return '';
+  if (Math.abs(meters) >= 1000) {
+    const km = meters / 1000;
+    return `${Number.isInteger(km) ? km : km.toFixed(1)} km`;
+  }
+  return `${Math.round(meters)} m`;
+};
 
 // The distance (m) under the cursor, from the chart's mouse event; null outside the plot
 const distanceAt = (event) => {
@@ -93,62 +104,92 @@ const useStyles = makeStyles()((theme) => ({
   },
   tooltipContainer: {
     background: theme.palette.background.paper,
-    padding: '8px',
+    padding: '6px 10px',
     border: `1px solid ${theme.palette.divider}`,
-    borderRadius: '4px',
-    boxShadow: theme.shadows[2],
+    borderRadius: '6px',
+    boxShadow: theme.shadows[3],
+    fontSize: '12px',
+    lineHeight: 1.45,
   },
   tooltipLabel: {
-    marginBottom: '6px',
-    fontWeight: 500,
+    marginBottom: '4px',
+    fontWeight: 600,
+    color: theme.palette.text.secondary,
   },
   tooltipRoute: {
-    fontSize: '14px',
     marginTop: '4px',
+  },
+  tooltipMetrics: {
+    display: 'flex',
+    gap: '10px',
+    color: theme.palette.text.primary,
   },
 }));
 
-// The server leaves a ground it does not know as null (never 0): say so instead of drawing sea level.
-const terrainText = (item) => {
-  const terrain = item.terrain_elevation === null ? 'sin datos' : `${item.terrain_elevation} m`;
-  const margin =
-    item.clearance === null || item.clearance === undefined
-      ? ''
-      : ` - Margen: ${item.clearance.toFixed(1)} m`;
-  return item.uavheight
-    ? `Terreno: ${terrain} - UAV: ${item.uavheight} m${margin}`
-    : `Terreno: ${terrain}${margin}`;
-};
-
-const buildTooltipItems = (payload) => {
-  const list = [{ ...payload[0].payload, color: payload[0].color }];
-  payload.forEach((item) => {
-    if (!list.some((existing) => item.payload.rt === existing.rt)) {
-      list.push({ ...item.payload, color: item.color });
-    }
+const buildTooltipItems = (payload, routeByRt) => {
+  const seen = new Set();
+  const list = [];
+  payload.forEach((entry) => {
+    const rt = entry.payload?.rt;
+    if (seen.has(rt)) return;
+    seen.add(rt);
+    const meta = routeByRt[rt];
+    list.push({
+      ...entry.payload,
+      color: meta?.color ?? entry.color,
+      routeName: meta?.name ?? `Ruta ${rt}`,
+    });
   });
   return list;
 };
 
-const CustomTooltip = ({ active, payload, label }) => {
+const CustomTooltip = ({ active, payload, label, routeByRt }) => {
   const { classes } = useStyles();
+  const theme = useTheme();
   if (!active || !payload?.length) return null;
 
-  const list = buildTooltipItems(payload);
+  const list = buildTooltipItems(payload, routeByRt);
 
   return (
     <div className={classes.tooltipContainer}>
-      <div className={classes.tooltipLabel}>{`Distancia: ${label} m`}</div>
-      {list.map((item) => (
-        <Fragment key={`tooltip-${item.rt}`}>
-          <div className={classes.tooltipRoute} style={{ color: item.color }}>
-            {`Ruta ${item.rt} - WP ${item.wp}`}
+      <div className={classes.tooltipLabel}>{formatAxisDistance(Number(label))}</div>
+      {list.map((item) => {
+        const terrain =
+          item.terrain_elevation === null || item.terrain_elevation === undefined
+            ? 'sin datos'
+            : `${Math.round(item.terrain_elevation)} m`;
+        const uavAlt =
+          item.uavheight != null
+            ? `${Math.round(Number(item.uavheight))} m`
+            : Number.isFinite(item.flight)
+              ? `${Math.round(item.flight)} m`
+              : null;
+        const hasClearance = item.clearance !== null && item.clearance !== undefined;
+        const isLow = item.low !== null && item.low !== undefined;
+
+        return (
+          <div key={`tooltip-${item.rt}`} className={classes.tooltipRoute}>
+            <div style={{ color: item.color, fontWeight: 600 }}>
+              {item.routeName}
+              {item.wp !== undefined ? ` · WP ${item.wp}` : ''}
+            </div>
+            <div className={classes.tooltipMetrics}>
+              <span>{`Terreno: ${terrain}`}</span>
+              {uavAlt && <span>{`UAV: ${uavAlt}`}</span>}
+              {hasClearance && (
+                <span
+                  style={{
+                    color: isLow ? theme.palette.error.main : theme.palette.success.main,
+                    fontWeight: 600,
+                  }}
+                >
+                  {`Margen: ${item.clearance.toFixed(1)} m`}
+                </span>
+              )}
+            </div>
           </div>
-          <div className={classes.tooltipRoute} style={{ color: item.color }}>
-            {terrainText(item)}
-          </div>
-        </Fragment>
-      ))}
+        );
+      })}
     </div>
   );
 };
@@ -188,6 +229,7 @@ const MissionElevation = memo(({ active = true }) => {
   // being made with the mouse
   const [zoom, setZoom] = useState(null);
   const [drag, setDrag] = useState(null);
+  const [alertsAnchorEl, setAlertsAnchorEl] = useState(null);
 
   const missionRoute = useSelector((state) => state.mission.route);
   const elevProfile = useSelector((state) => state.mission.elevation.profile);
@@ -197,6 +239,17 @@ const MissionElevation = memo(({ active = true }) => {
   const metaKeys = useMemo(() => missionRoute.map(routeMetaKey), [missionRoute]);
   const metaSignature = metaKeys.join('|');
   const lowPoints = useMemo(() => lowClearancePoints(elevProfile), [elevProfile]);
+
+  const routeByRt = useMemo(
+    () =>
+      Object.fromEntries(
+        elevProfile.map((item, idx) => [
+          item.data[0]?.rt ?? idx,
+          { name: item.name, color: item.color },
+        ]),
+      ),
+    [elevProfile],
+  );
 
   const selectedItems = useMemo(
     () => (selectRT === -1 ? elevProfile : elevProfile[selectRT] ? [elevProfile[selectRT]] : []),
@@ -312,71 +365,123 @@ const MissionElevation = memo(({ active = true }) => {
 
   return (
     <div className={classes.content}>
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', margin: '10px', alignItems: 'center' }}>
-        <span style={{ marginInline: '20px' }}>Elevation Profile</span>
-        <FormControl size="small">
-          <InputLabel id="elevation-route-select-label">Route</InputLabel>
+      <Box
+        sx={{
+          display: 'flex',
+          flexWrap: 'nowrap',
+          alignItems: 'center',
+          gap: 1.5,
+          px: 1.5,
+          py: 0.75,
+          minHeight: 44,
+          overflowX: 'auto',
+        }}
+      >
+        <FormControl size="small" sx={{ minWidth: 130, flexShrink: 0 }}>
+          <InputLabel id="elevation-route-select-label">Ruta</InputLabel>
           <Select
             labelId="elevation-route-select-label"
             id="elevation-route-select"
             value={selectRT}
-            label="Route"
+            label="Ruta"
             onChange={(e) => {
               setSelectRT(e.target.value);
               setZoom(null); // another route, another distances
             }}
           >
-            <MenuItem value={-1}>All Routes</MenuItem>
-            {elevProfile.map((_, index) => (
+            <MenuItem value={-1}>Todas las rutas</MenuItem>
+            {elevProfile.map((item, index) => (
               <MenuItem key={`route-${index}`} value={index}>
-                Route {index}
+                {item.name}
               </MenuItem>
             ))}
           </Select>
         </FormControl>
-        {loading && <CircularProgress size={20} sx={{ ml: 2 }} />}
+
+        {loading && <CircularProgress size={18} sx={{ flexShrink: 0 }} />}
+
+        {lowPoints.length > 0 && (
+          <>
+            <MuiTooltip title="Clic para ver el detalle de puntos bajo margen">
+              <Chip
+                size="small"
+                color="error"
+                icon={<WarningAmberIcon />}
+                label={`${lowPoints.length} bajo margen`}
+                onClick={(e) => setAlertsAnchorEl(e.currentTarget)}
+                sx={{ flexShrink: 0, cursor: 'pointer' }}
+              />
+            </MuiTooltip>
+            <Popover
+              open={Boolean(alertsAnchorEl)}
+              anchorEl={alertsAnchorEl}
+              onClose={() => setAlertsAnchorEl(null)}
+              anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+              transformOrigin={{ vertical: 'top', horizontal: 'left' }}
+            >
+              <Box sx={{ p: 1.5, maxWidth: 360, maxHeight: 240, overflowY: 'auto' }}>
+                <Typography
+                  variant="caption"
+                  color="error"
+                  sx={{ fontWeight: 600, display: 'block', mb: 0.5 }}
+                >
+                  {`${lowPoints.length} puntos bajo el margen mínimo (más ajustado primero)`}
+                </Typography>
+                {lowPoints.slice(0, MAX_LOW_POPOVER).map((point) => (
+                  <Typography
+                    key={`${point.route}-${point.where}-${point.length}`}
+                    variant="caption"
+                    sx={{ display: 'block', lineHeight: 1.5 }}
+                  >
+                    {`· ${point.text}`}
+                  </Typography>
+                ))}
+                {lowPoints.length > MAX_LOW_POPOVER && (
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    sx={{ display: 'block', mt: 0.5 }}
+                  >
+                    {`… y ${lowPoints.length - MAX_LOW_POPOVER} más`}
+                  </Typography>
+                )}
+              </Box>
+            </Popover>
+          </>
+        )}
+
+        {warning && (
+          <MuiTooltip title={`Terreno incompleto: ${warning}`}>
+            <Chip
+              size="small"
+              color="warning"
+              variant="outlined"
+              label="Terreno incompleto"
+              sx={{ flexShrink: 0 }}
+            />
+          </MuiTooltip>
+        )}
+
         {zoom ? (
-          <Button size="small" onClick={() => setZoom(null)} sx={{ ml: 2 }}>
-            {`Reset zoom (${Math.round(zoom[0])}–${Math.round(zoom[1])} m)`}
+          <Button
+            size="small"
+            variant="outlined"
+            onClick={() => setZoom(null)}
+            sx={{ ml: 'auto', flexShrink: 0, whiteSpace: 'nowrap' }}
+          >
+            {`Reset zoom (${formatAxisDistance(zoom[0])}–${formatAxisDistance(zoom[1])})`}
           </Button>
         ) : (
           chartData.length > 0 && (
-            <Box component="span" sx={{ ml: 2, color: 'text.disabled', fontSize: 13 }}>
+            <Typography
+              variant="caption"
+              color="text.disabled"
+              noWrap
+              sx={{ ml: 'auto', flexShrink: 0 }}
+            >
               Arrastrá sobre el gráfico para ampliar
-            </Box>
+            </Typography>
           )
-        )}
-        {warning && (
-          <Box component="span" sx={{ ml: 2, color: 'warning.main', fontSize: 13 }}>
-            {`Terreno incompleto: ${warning}`}
-          </Box>
-        )}
-        {lowPoints.length > 0 && (
-          <Box sx={{ ml: 'auto', mr: '30px', color: 'error.main', fontSize: 12, lineHeight: 1.4 }}>
-            <div>{`${lowPoints.length} puntos bajo el margen mínimo (el más ajustado primero):`}</div>
-            {lowPoints.slice(0, MAX_LOW_LISTED).map((point) => (
-              <div key={`${point.route}-${point.where}-${point.length}`}>{`· ${point.text}`}</div>
-            ))}
-            {lowPoints.length > MAX_LOW_LISTED && (
-              <MuiTooltip
-                placement="bottom-end"
-                title={
-                  <Box sx={{ fontSize: 12 }}>
-                    {lowPoints.slice(0, MAX_LOW_TOOLTIP).map((point) => (
-                      <div key={`${point.route}-${point.where}-${point.length}`}>{point.text}</div>
-                    ))}
-                    {lowPoints.length > MAX_LOW_TOOLTIP && (
-                      <div>{`… y ${lowPoints.length - MAX_LOW_TOOLTIP} más`}</div>
-                    )}
-                  </Box>
-                }
-              >
-                <div style={{ cursor: 'help', textDecoration: 'underline dotted' }}>
-                  {`· y ${lowPoints.length - MAX_LOW_LISTED} más (ver todos)`}
-                </div>
-              </MuiTooltip>
-            )}
-          </Box>
         )}
       </Box>
 
@@ -385,7 +490,7 @@ const MissionElevation = memo(({ active = true }) => {
           <ResponsiveContainer>
             <ComposedChart
               data={chartData}
-              margin={{ top: 10, right: 40, left: 0, bottom: 10 }}
+              margin={{ top: 8, right: 24, left: 4, bottom: 8 }}
               style={{ userSelect: 'none', cursor: 'crosshair' }}
               onMouseDown={startDrag}
               onMouseMove={moveDrag}
@@ -398,15 +503,18 @@ const MissionElevation = memo(({ active = true }) => {
                 type="number"
                 domain={zoom ?? ['dataMin', 'dataMax']}
                 allowDataOverflow
+                tickFormatter={formatAxisDistance}
+                tick={{ fontSize: 12 }}
               />
               <YAxis
                 type="number"
-                tickFormatter={(value) => value.toFixed(2)}
+                width={56}
+                tickFormatter={(value) => `${Math.round(value)} m`}
                 domain={[minValue - range / 5, maxValue + range / 5]}
+                tick={{ fontSize: 12 }}
               />
               <CartesianGrid strokeDasharray="3 3" />
-              <Tooltip content={<CustomTooltip />} />
-              <Legend />
+              <Tooltip content={<CustomTooltip routeByRt={routeByRt} />} />
               {selectedItems.map((item, idx) => (
                 <Fragment key={`route-${idx}`}>
                   <Area
@@ -414,19 +522,20 @@ const MissionElevation = memo(({ active = true }) => {
                     dataKey="terrain_elevation"
                     data={item.data}
                     name={item.name}
+                    legendType="none"
                     stroke={item.color}
                     strokeOpacity={0.4}
                     strokeWidth={1}
                     fill={item.color}
                     fillOpacity={0.18}
                     baseValue="dataMin"
-                    activeDot={{ r: 4 }}
+                    activeDot={{ r: 3, fill: item.color }}
                   />
                   <Line
                     connectNulls
                     dataKey="uavheight"
                     data={item.data}
-                    name={`${item.name}-v`}
+                    name={item.name}
                     stroke={item.color}
                     strokeWidth={2.5}
                     dot={{
@@ -469,6 +578,46 @@ const MissionElevation = memo(({ active = true }) => {
               )}
             </ComposedChart>
           </ResponsiveContainer>
+          {selectedItems.length > 0 && (
+            <Box
+              sx={{
+                position: 'absolute',
+                top: 12,
+                right: 32,
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: 1.25,
+                px: 1,
+                py: 0.25,
+                borderRadius: 1,
+                border: 1,
+                borderColor: 'divider',
+                backgroundColor: 'background.paper',
+                opacity: 0.88,
+                pointerEvents: 'none',
+              }}
+            >
+              {selectedItems.map((item, idx) => (
+                <Box
+                  key={`legend-${item.name}-${idx}`}
+                  sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}
+                >
+                  <Box
+                    sx={{
+                      width: 14,
+                      height: 3,
+                      borderRadius: 1,
+                      backgroundColor: item.color,
+                    }}
+                  />
+                  <Typography variant="caption" sx={{ fontWeight: 500, lineHeight: 1.2 }}>
+                    {item.name}
+                  </Typography>
+                </Box>
+              ))}
+            </Box>
+          )}
           {chartData.length === 0 && (
             <div className={classes.chartOverlay}>Sin datos de elevación</div>
           )}
