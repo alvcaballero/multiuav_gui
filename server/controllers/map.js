@@ -10,7 +10,7 @@ export class mapController {
   }
   static async calcElevation(req, res) {
     logger.debug('Calculating elevation profile');
-    let response = await mapModel.calcElevation(req.body.routes);
+    let response = await mapModel.calcElevation(req.body.routes, req.body.routeMeta);
     res.json(response);
   }
 }

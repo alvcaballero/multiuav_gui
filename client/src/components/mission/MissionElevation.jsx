@@ -65,6 +65,12 @@ const useStyles = makeStyles()((theme) => ({
   },
 }));
 
+// The server leaves a ground it does not know as null (never 0): say so instead of drawing sea level.
+const terrainText = (item) => {
+  const terrain = item.terrain_elevation === null ? 'sin datos' : `${item.terrain_elevation} m`;
+  return item.uavheight ? `Terreno: ${terrain} - UAV: ${item.uavheight} m` : `Terreno: ${terrain}`;
+};
+
 const buildTooltipItems = (payload) => {
   const list = [{ ...payload[0].payload, color: payload[0].color }];
   payload.forEach((item) => {
@@ -90,9 +96,7 @@ const CustomTooltip = ({ active, payload, label }) => {
             {`Ruta ${item.rt} - WP ${item.wp}`}
           </div>
           <div className={classes.tooltipRoute} style={{ color: item.color }}>
-            {item.uavheight
-              ? `Terreno: ${item.terrain_elevation} m - UAV: ${item.uavheight} m`
-              : `Terreno: ${item.terrain_elevation} m`}
+            {terrainText(item)}
           </div>
         </Fragment>
       ))}
@@ -102,6 +106,16 @@ const CustomTooltip = ({ active, payload, label }) => {
 
 const getWpListFromRoute = (auxroute) =>
   auxroute.map((route) => route.wp.map((wp) => [wp.pos[0], wp.pos[1], wp.pos[2]]));
+
+// What the server needs to measure the ground like the mission validator: the device (its takeoff point is the one
+// of its first task in the graph) and what the height of each route means.
+const getRouteMeta = (auxroute) =>
+  auxroute.map(({ task_id, depends_on, uav, altitude_ref }) => ({
+    task_id,
+    depends_on,
+    device: uav,
+    altitude_ref,
+  }));
 
 const getCoordinatesFromProfile = (profile) =>
   profile.map((route) =>
@@ -136,7 +150,8 @@ const applyAltitudeDelta = (elevProfile, currentWaypoints, profileCoordinates) =
       changed = true;
       updated[i].data.forEach((point) => {
         if (point.wp === j) {
-          point.uavheight = +point.uavheight - +point.uav + wp[2];
+          // without the ground of the takeoff point there is no absolute height to move: the next fetch brings it
+          if (point.uavheight !== null) point.uavheight = +point.uavheight - +point.uav + wp[2];
           point.uav = wp[2];
         }
       });
@@ -154,6 +169,8 @@ const MissionElevation = memo(({ active = true }) => {
   const dispatch = useDispatch();
   const [selectRT, setSelectRT] = useState(-1);
   const [loading, setLoading] = useState(false);
+  // what the server could not measure (no internet, outside the DEM): null when everything was
+  const [warning, setWarning] = useState(null);
 
   const missionRoute = useSelector((state) => state.mission.route);
   const elevProfile = useSelector((state) => state.mission.elevation.profile);
@@ -168,7 +185,8 @@ const MissionElevation = memo(({ active = true }) => {
   const chartData = useMemo(() => selectedItems.flatMap((item) => item.data), [selectedItems]);
 
   const { minValue, maxValue, range } = useMemo(() => {
-    const terrainElevations = chartData.map((p) => Number(p.terrain_elevation));
+    // ground the server does not know is null: it must not pull the scale down to 0 m
+    const terrainElevations = chartData.filter((p) => p.terrain_elevation !== null).map((p) => Number(p.terrain_elevation));
     const uavHeights = chartData.map((p) => (p.uavheight ? Number(p.uavheight) : 0));
 
     const min = terrainElevations.length > 0 ? Math.min(...terrainElevations) : 0;
@@ -206,7 +224,7 @@ const MissionElevation = memo(({ active = true }) => {
         const response = await fetch('/api/map/elevation', {
           method: 'POST',
           headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-          body: JSON.stringify({ routes: currentWaypoints }),
+          body: JSON.stringify({ routes: currentWaypoints, routeMeta: getRouteMeta(missionRoute) }),
           signal,
         });
 
@@ -220,6 +238,7 @@ const MissionElevation = memo(({ active = true }) => {
             color: routeColor(routeColorKey(missionRoute[idx], idx)),
           }));
           setSelectRT(-1);
+          setWarning(result.warning ?? null);
           dispatch(missionActions.setElevationProfile(elevationData));
         }
       } finally {
@@ -251,6 +270,11 @@ const MissionElevation = memo(({ active = true }) => {
           </Select>
         </FormControl>
         {loading && <CircularProgress size={20} sx={{ ml: 2 }} />}
+        {warning && (
+          <Box component="span" sx={{ ml: 2, color: 'warning.main', fontSize: 13 }}>
+            {`Terreno incompleto: ${warning}`}
+          </Box>
+        )}
       </Box>
 
       {active && (

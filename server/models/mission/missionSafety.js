@@ -27,6 +27,13 @@ const TERRAIN_SAMPLE_SPACING_M = 25; // the resolution of the DEM: finer says no
 const TERRAIN_MAX_SAMPLES = 300; // one mission = a few requests to the provider, not hundreds
 const MAX_TERRAIN_LEGS_REPORTED = 5; // per task: the worst ones, then a count
 
+/**
+ * Distance between terrain samples for flights of `totalLength` meters in all: every 25 m, widening so the mission
+ * stays under ~300 samples. The map's elevation profile (models/map.js) uses it too, so the chart draws the ground
+ * the validator judges.
+ */
+export const terrainSampleSpacing = (totalLength) => Math.max(TERRAIN_SAMPLE_SPACING_M, totalLength / TERRAIN_MAX_SAMPLES);
+
 const EARTH_M_PER_DEG = 111320;
 const AERIAL_VEHICLE_TYPES = new Set([
   VEHICLE_TYPE.MULTIROTOR,
@@ -168,7 +175,7 @@ export async function terrainProblems(tasks, { provider, minClearance = DEFAULT_
     (sum, { task }) => sum + task.wp.slice(1).reduce((s, w, i) => s + metersBetween(task.wp[i].pos, w.pos), 0),
     0
   );
-  const spacing = Math.max(TERRAIN_SAMPLE_SPACING_M, totalLength / TERRAIN_MAX_SAMPLES);
+  const spacing = terrainSampleSpacing(totalLength);
   const samples = aerial.flatMap(({ task, index }) => samplesOf(task, index, spacing));
 
   const homeList = [...homes.entries()];

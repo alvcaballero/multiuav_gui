@@ -644,10 +644,20 @@ Two checks that need the WHOLE mission, so they run where it is validated (`/mis
   batch is split and paced) and `none`. A new source (local tiles, a GeoTIFF) is one more entry there with
   `elevations([{ lat, lng }]) → { elevations: (number|null)[], reason }`; nothing else changes. `terrainProvider()` is the
   one the server uses: `TERRAIN_PROVIDER` (default `opentopodata`), or `none` when `NO_ELEVATION=true`. The map's
-  elevation profile (`mapModel.ApiElevation`) uses the same provider and still draws an unknown point at 0 m, but its
-  `status` says `warning`. `pnpm test` runs with `TERRAIN_PROVIDER=none` so no test goes to the network.
+  elevation profile the editor draws (`POST /map/elevation`, `mapModel.calcElevation`) measures like the validator: the
+  same provider and sample spacing (`terrainSampleSpacing`), a relative height over the takeoff ground of the DEVICE
+  (first task of that device in the graph; the client sends `routeMeta: [{ task_id, depends_on, device, altitude_ref }]`
+  per route, without it each route starts from its own point), `altitude_ref` respected, and a ground it does not know
+  is `null` with a `warning` text (never 0 m). The plain lookup (`mapModel.ApiElevation`, `GET /map/elevation`) still
+  answers an unknown point as 0 m with `status: 'warning'`. The chart only draws; the minimum clearance is judged by the validator. `pnpm test` runs with `TERRAIN_PROVIDER=none` so no test goes to the network.
 - Not covered: obstacles with no catalog entry, the climb out of the takeoff point (the first waypoint is checked, the
-  ground under the first meters is not), and `POST /missions/validate` (XYZ, the LLM gate) does not check terrain yet.
+  ground under the first meters is not).
+- **`POST /missions/validate`** (XYZ, the LLM gate) checks the terrain too: it converts the mission with
+  `convertMissionXYZToLatLong` (needs `mission.global_origin`; without it the answer says the terrain was NOT checked, a
+  WARNING, and the mission is not refused for it) and runs the same rule through `missionTerrainProblems`. The answer
+  carries `terrain: { checked, problems }` (the validator's located shape) and a `[TERRAIN]` block in `report`; a terrain
+  ERROR makes `valid` false. A provider call goes out on every validate (the LLM loops it): `TERRAIN_PROVIDER=none` or
+  `NO_ELEVATION=true` turns it into the "NOT checked" warning.
 
 The category editor (Settings › Category) edits these four blocks (`subscribers`, `services`,
 `actions`, `publishers`). The keys and types it offers come from `GET /api/category/messages`

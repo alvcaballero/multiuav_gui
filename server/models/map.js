@@ -1,9 +1,8 @@
 import * as turf from '@turf/turf';
 import { terrainProvider } from './terrain/terrainProvider.js';
+import { terrainSampleSpacing } from './mission/missionSafety.js';
+import { topologicalOrder, ALTITUDE_REF } from './mission/taskGraph.js';
 import { logger } from '../common/logger.js';
-
-// Constantes de configuración
-const MIN_DISTANCE_FOR_INTERPOLATION_METERS = 200;
 
 export class mapModel {
   /**
@@ -62,10 +61,11 @@ export class mapModel {
    * @param {Array} currentWp - Waypoint actual
    * @param {number} distance - Distancia entre waypoints
    * @param {number} lastAccumulatedDistance - Distancia acumulada hasta el punto anterior
+   * @param {number} spacing - Distancia entre muestras de terreno, en metros
    * @returns {Object} Objeto con puntos para la lista de waypoints y datos de altitud
    */
-  static interpolateLongSegment(previousWp, currentWp, distance, lastAccumulatedDistance) {
-    const steps = Math.floor(distance / MIN_DISTANCE_FOR_INTERPOLATION_METERS) + 1;
+  static interpolateLongSegment(previousWp, currentWp, distance, lastAccumulatedDistance, spacing) {
+    const steps = Math.floor(distance / spacing) + 1;
     const interpolatedPoints = this.interpolatePointsAlongLine([previousWp, currentWp], steps, distance);
 
     const waypointCoords = [];
@@ -86,9 +86,10 @@ export class mapModel {
   /**
    * Procesa una ruta individual extrayendo waypoints y calculando distancias
    * @param {Array} route - Lista de waypoints de la ruta [lat, lng, alt]
+   * @param {number} spacing - Distancia entre muestras de terreno, en metros
    * @returns {Object} Objeto con coordenadas y datos de altitud
    */
-  static processRoute(route) {
+  static processRoute(route, spacing) {
     const waypointCoords = [];
     const altitudeData = [];
     const accumulatedWaypoints = [];
@@ -107,10 +108,10 @@ export class mapModel {
         const previousWaypoint = route[lastWaypointIndex];
         const segmentDistance = this.calculateDistanceBetweenWaypoints(previousWaypoint, waypoint);
 
-        // Si el segmento es largo, interpolar puntos intermedios para mejor resolución de elevación
-        if (segmentDistance > MIN_DISTANCE_FOR_INTERPOLATION_METERS) {
+        // Una muestra de terreno cada `spacing` metros, la misma que mira el validador
+        if (segmentDistance >= spacing) {
           const { waypointCoords: interpolatedCoords, altitudeData: interpolatedAltitudes } =
-            this.interpolateLongSegment(previousWaypoint, waypoint, segmentDistance, lastAccumulatedDistance);
+            this.interpolateLongSegment(previousWaypoint, waypoint, segmentDistance, lastAccumulatedDistance, spacing);
           waypointCoords.push(...interpolatedCoords);
           altitudeData.push(...interpolatedAltitudes);
         }
@@ -132,48 +133,56 @@ export class mapModel {
 
   /**
    * Enriquece los datos de altitud con información de elevación del terreno
+   * Un dato que el proveedor no tiene queda en `null` (nunca 0): sin el suelo no hay terreno que dibujar y, si la
+   * altura es relativa, tampoco la altura absoluta del UAV.
    * @param {Array} altitudeDataByRoute - Datos de altitud organizados por ruta
-   * @param {Object} elevationProfile - Respuesta de la API de elevación
+   * @param {Array<{lat: number, lng: number}>} points - Coordenadas pedidas, en el orden de las rutas
+   * @param {(number|null)[]} elevations - Elevación de cada punto
+   * @param {Array<{ homeRoute: number, altitudeRef: string }>} routeInfo - Por ruta: la ruta cuyo primer punto es su
+   *   punto de despegue, y qué significa su altura
    * @returns {Array} Datos enriquecidos con elevación
    */
-  static enrichWithElevationData(altitudeDataByRoute, elevationProfile) {
-    if (!elevationProfile?.results || elevationProfile.results.length === 0) {
-      logger.error('No elevation results available');
+  static enrichWithElevationData(altitudeDataByRoute, points, elevations, routeInfo) {
+    if (elevations.length !== points.length) {
+      logger.error(`Elevation data does not match the points (${elevations.length} of ${points.length})`);
       throw new Error('No elevation data available');
+    }
+
+    // Donde empieza cada ruta en la lista plana de puntos
+    const starts = [];
+    let offset = 0;
+    for (const routeData of altitudeDataByRoute) {
+      starts.push(offset);
+      offset += routeData.length;
     }
 
     let elevationIndex = 0;
 
     for (let routeIndex = 0; routeIndex < altitudeDataByRoute.length; routeIndex++) {
       const routeData = altitudeDataByRoute[routeIndex];
+      const { homeRoute, altitudeRef } = routeInfo[routeIndex];
+      const homeElevation = elevations[starts[homeRoute]] ?? null;
       let waypointCounter = 0;
-      let routeStartElevation = 0;
 
       for (let pointIndex = 0; pointIndex < routeData.length; pointIndex++) {
-        const elevationResult = elevationProfile.results[elevationIndex];
-
-        if (!elevationResult) {
-          logger.error(`Missing elevation data at index ${elevationIndex}`);
-          throw new Error(`Missing elevation data at index ${elevationIndex}`);
-        }
-
         const point = routeData[pointIndex];
+        const ground = elevations[elevationIndex] ?? null;
 
         // Añadir datos de elevación del terreno
-        point.terrain_elevation = Number(Number(elevationResult.elevation).toFixed(1));
-        point.lat = Number(elevationResult.location.lat);
-        point.lng = Number(elevationResult.location.lng);
+        point.terrain_elevation = ground === null ? null : Number(Number(ground).toFixed(1));
+        point.lat = Number(points[elevationIndex].lat);
+        point.lng = Number(points[elevationIndex].lng);
         point.rt = routeIndex;
-
-        // Guardar la elevación inicial de la ruta para calcular altura absoluta
-        if (pointIndex === 0) {
-          routeStartElevation = Number(elevationResult.elevation);
-        }
 
         // Si es un waypoint real (no interpolado), calcular altura absoluta del UAV
         if (point.uav !== null) {
           point.wp = waypointCounter;
-          point.uavheight = (Number(point.uav) + routeStartElevation).toFixed(1);
+          if (altitudeRef === ALTITUDE_REF.AMSL) {
+            point.uavheight = Number(point.uav).toFixed(1);
+          } else {
+            // relativa: sobre el suelo del punto de despegue
+            point.uavheight = homeElevation === null ? null : (Number(point.uav) + homeElevation).toFixed(1);
+          }
           waypointCounter++;
         }
 
@@ -185,42 +194,98 @@ export class mapModel {
   }
 
   /**
-   * Calcula el perfil de elevación para un conjunto de rutas
-   * @param {Array} routes - Lista de rutas, cada una con waypoints [lat, lng, alt]
-   * @returns {Object} Objeto con elevation (datos de elevación) y status (éxito/fallo)
+   * Para cada ruta, la ruta cuyo primer punto es su despegue. Las rutas de un mismo device comparten el del
+   * primero en el orden del grafo de tareas (igual que el validador); sin `device` cada ruta parte de su propio punto.
+   * @param {number} count - Cantidad de rutas
+   * @param {Array<{task_id?: string, depends_on?: string[], device?: string}>} meta
+   * @returns {number[]}
    */
-  static async calcElevation(routes) {
+  static homeRoutes(count, meta) {
+    const natural = [...Array(count).keys()];
+    let order = natural;
+    const tasks = natural.map((i) => ({ task_id: meta[i]?.task_id, depends_on: meta[i]?.depends_on ?? [] }));
+    if (tasks.every((t) => typeof t.task_id === 'string') && new Set(tasks.map((t) => t.task_id)).size === count) {
+      try {
+        const ids = topologicalOrder(tasks);
+        // con un ciclo o una dependencia desconocida el orden queda corto: el del arreglo
+        if (ids.length === count) order = ids.map((id) => tasks.findIndex((t) => t.task_id === id));
+      } catch {
+        order = natural;
+      }
+    }
+
+    const byDevice = new Map();
+    const homes = [...natural];
+    for (const i of order) {
+      const device = meta[i]?.device;
+      if (device === undefined || device === null) continue;
+      if (!byDevice.has(device)) byDevice.set(device, i);
+      homes[i] = byDevice.get(device);
+    }
+    return homes;
+  }
+
+  /**
+   * Calcula el perfil de elevación para un conjunto de rutas
+   * Mide el terreno como el validador de misiones (missionSafety.js): una muestra cada `terrainSampleSpacing`, la
+   * altura relativa sobre el suelo del despegue del device y `altitude_ref` respetado. Lo que el proveedor no sabe
+   * queda en `null` y se avisa en `warning`, nunca se dibuja a 0 m.
+   * @param {Array} routes - Lista de rutas, cada una con waypoints [lat, lng, alt]
+   * @param {Array<{task_id?: string, depends_on?: string[], device?: string, altitude_ref?: string}>} [meta] - Por ruta
+   *   (mismo orden): lo que hace falta para elegir su punto de despegue y leer su altura. Sin él: relativa y propio
+   * @returns {Object} Objeto con elevation (datos de elevación), status (éxito/fallo) y warning (texto o null)
+   */
+  static async calcElevation(routes, meta = []) {
     if (!routes || routes.length === 0) {
-      return { elevation: [], status: true };
+      return { elevation: [], status: true, warning: null };
     }
 
     logger.info(`Calculating elevation profile for ${routes.length} route(s)`);
+    const info = Array.isArray(meta) ? meta : [];
 
     // Paso 1: Procesar todas las rutas y extraer waypoints
+    const totalLength = routes.reduce((sum, route) => sum + this.calculateAccumulatedLength(route), 0);
+    const spacing = terrainSampleSpacing(totalLength);
     const allWaypointCoords = [];
     const altitudeDataByRoute = [];
 
     for (const route of routes) {
-      const { waypointCoords, altitudeData } = this.processRoute(route);
+      const { waypointCoords, altitudeData } = this.processRoute(route, spacing);
       allWaypointCoords.push(...waypointCoords);
       altitudeDataByRoute.push(altitudeData);
     }
 
     logger.debug(`Total waypoint coords: ${allWaypointCoords.length}, Routes processed: ${altitudeDataByRoute.length}`);
 
-    // Paso 2: Obtener elevación del terreno para todos los puntos
-    const elevationProfile = await this.ApiElevation(allWaypointCoords);
-
-    logger.debug(`Elevation API returned ${elevationProfile?.results?.length || 0} results`);
+    // Paso 2: Obtener elevación del terreno para todos los puntos, directo del proveedor (sin el 0 de ApiElevation)
+    const points = allWaypointCoords.map(([lat, lng]) => ({ lat, lng }));
+    let elevations;
+    let reason = null;
+    try {
+      ({ elevations, reason } = await terrainProvider().elevations(points));
+    } catch (error) {
+      logger.error(`Elevation provider failed: ${error.message}`);
+      elevations = points.map(() => null);
+      reason = error.message;
+    }
+    const unknown = elevations.filter((e) => e === null || e === undefined).length;
+    const warning =
+      unknown === 0 ? null : `terrain data missing for ${unknown} of ${points.length} points${reason ? `: ${reason}` : ''}`;
+    if (warning) logger.warn(`Elevation data incomplete: ${warning}`);
 
     // Paso 3: Enriquecer datos con elevación del terreno
     try {
-      const enrichedData = this.enrichWithElevationData(altitudeDataByRoute, elevationProfile);
+      const homes = this.homeRoutes(routes.length, info);
+      const routeInfo = routes.map((_, i) => ({
+        homeRoute: altitudeDataByRoute[homes[i]]?.length > 0 ? homes[i] : i,
+        altitudeRef: info[i]?.altitude_ref ?? ALTITUDE_REF.RELATIVE,
+      }));
+      const enrichedData = this.enrichWithElevationData(altitudeDataByRoute, points, elevations, routeInfo);
       logger.info(`Elevation calculation successful, returning ${enrichedData.length} routes`);
-      return { elevation: enrichedData, status: true };
+      return { elevation: enrichedData, status: true, warning };
     } catch (error) {
       logger.error(`Error processing elevation profile: ${error.message}`);
-      return { elevation: [], status: false };
+      return { elevation: [], status: false, warning: null };
     }
   }
 
