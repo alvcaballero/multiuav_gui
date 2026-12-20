@@ -9,12 +9,16 @@ import { decodeMsg } from '../msgDecode.js';
 import { rawTap } from '../inspect/rawTap.js';
 import { telemetryWatchdog } from '../inspect/telemetryWatchdog.js';
 import { logger } from '../../common/logger.js';
-import { SUBSCRIPTIONS, parseTopic, requestTopic } from './mqttTopics.js';
+import { SUBSCRIPTIONS, commandTopic, parseTopic, requestTopic } from './mqttTopics.js';
+import { splitNaN } from './mqttEnvelope.js';
 
 // The drone's bridge has its own service timeout (5 s in the plan); this one is the GCS's
 // last line of defence, so it must be longer or a slow-but-valid reply would be reported
 // as a timeout. A call never stays pending past it.
 const DEFAULT_TIMEOUT_MS = 8000;
+// How long a published command stays valid for the drone (ts + ttl): an Arm or a Takeoff that waited in the broker
+// for a drone that was away must never run when it comes back.
+const DEFAULT_COMMAND_TTL_MS = 5000;
 const DEVICE_CACHE_TTL_MS = 30000;
 // A miss is cached briefly: a device created while its drone is already publishing must show up in
 // seconds, not after the 30 s of a hit.
@@ -43,8 +47,9 @@ function parseJson(text) {
  * `connect` is injectable so tests run without a broker.
  */
 export class MqttServer {
-  constructor(url, { connect = mqtt.connect, timeoutMs = DEFAULT_TIMEOUT_MS, deps = {} } = {}) {
+  constructor(url, { connect = mqtt.connect, timeoutMs = DEFAULT_TIMEOUT_MS, commandTtlMs = DEFAULT_COMMAND_TTL_MS, deps = {} } = {}) {
     this.timeoutMs = timeoutMs;
+    this.commandTtlMs = commandTtlMs;
     this.devices = deps.devices ?? devicesController;
     this.positions = deps.positions ?? positionsController;
     this.categories = deps.categories ?? categoryModel;
@@ -71,12 +76,18 @@ export class MqttServer {
    * answers (or the timeout / an error closes the call) — unlike robofleet, which reports
    * success as soon as the bytes are sent.
    */
-  async sendCommand({ uav_id, type, attributes }) {
+  async sendCommand({ uav_id, type, attributes, block = 'services' }) {
     const device = await this.devices.getDevice(uav_id);
     if (!device) return { state: 'error', msg: `device ${uav_id} not found` };
 
-    const serviceDef = this.categories.getCategory(device.category)?.services?.[type];
-    if (!serviceDef) return { state: 'warning', msg: `${type} to ${device.name} dont have this service` };
+    // Services are called and answered; publishers are sent and forgotten. Actions are not bridged.
+    if (block !== 'services' && block !== 'publishers') {
+      return { state: 'warning', msg: `${type} to ${device.name}: ${block} are not bridged over MQTT` };
+    }
+    const endpointDef = this.categories.getCategory(device.category)?.[block]?.[type];
+    if (!endpointDef) {
+      return { state: 'warning', msg: `${type} to ${device.name} dont have this ${block === 'services' ? 'service' : 'publisher'}` };
+    }
 
     // The name becomes a topic segment: a wildcard or separator in it would publish elsewhere.
     if (/[+#/\s]/.test(device.name)) {
@@ -85,12 +96,17 @@ export class MqttServer {
 
     if (!this.client.connected) return { state: 'error', msg: 'MQTT broker not connected' };
 
-    // `attributes` arrive already encoded for the serviceType (models/msgEncode.js, before the
+    // `attributes` arrive already encoded for the message type (models/msgEncode.js, before the
     // gateway): MQTT carries the same JSON shape rosbridge does.
-    const request = attributes ?? {};
+    if (block === 'publishers') return this._publishCommand(device, type, attributes ?? {});
+
+    // A NaN of the request (JSON would turn it into null) travels as null plus its path in `nan`
+    const { value: request, nan } = splitNaN(attributes ?? {});
 
     const id = randomUUID();
-    const envelope = JSON.stringify({ id, ts: Date.now(), request });
+    // `ttlMs`: the drone answers `expired` to a request older than this instead of running it (a late
+    // command_mission must not arm a drone); it is also what the GCS itself waits at most.
+    const envelope = JSON.stringify({ id, ts: Date.now(), ttlMs: this.commandTtlMs, request, ...(nan.length > 0 ? { nan } : {}) });
 
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
@@ -101,6 +117,36 @@ export class MqttServer {
 
       this.client.publish(requestTopic(device.name, type), envelope, { qos: 1, retain: false }, (err) => {
         if (err) this._settle(id, { state: 'error', msg: `Failed to publish ${type}: ${err.message}` });
+      });
+    });
+  }
+
+  /**
+   * Publishes a ROS topic of the drone (a `publishers` entry: PX4's vehicle_command…). Nothing comes back for a
+   * publish, so `success` means the broker took it, not that the drone acted: what the vehicle did with it is in
+   * its own telemetry (vehicle_command_ack). A command can sit queued in the broker for a drone that is away, so
+   * the envelope carries `ttlMs` and the drone drops one older than that (it needs a synchronized clock).
+   */
+  _publishCommand(device, key, message) {
+    const { value, nan } = splitNaN(message);
+    const envelope = JSON.stringify({
+      id: randomUUID(),
+      ts: Date.now(),
+      ttlMs: this.commandTtlMs,
+      message: value,
+      ...(nan.length > 0 ? { nan } : {}),
+    });
+
+    return new Promise((resolve) => {
+      // The publish callback of QoS 1 comes with the broker's ack; if the link dropped meanwhile it may never.
+      const timer = setTimeout(() => resolve({ state: 'error', msg: `${key} to ${device.name}: the broker did not take it in time` }), this.timeoutMs);
+      this.client.publish(commandTopic(device.name, key), envelope, { qos: 1, retain: false }, (err) => {
+        clearTimeout(timer);
+        resolve(
+          err
+            ? { state: 'error', msg: `Failed to publish ${key}: ${err.message}` }
+            : { state: 'success', msg: `${key} sent to ${device.name} (published: a publish gets no answer from the drone)` }
+        );
       });
     });
   }

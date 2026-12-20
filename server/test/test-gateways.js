@@ -75,9 +75,19 @@ describe('flatbuffer and mqtt gateways', () => {
     for (const make of [createFlatbufferGateway, createMqttGateway]) {
       seen.length = 0;
       const r = await make({ getServer: () => server }).sendCommand({ device: DEVICE, endpoint, message: { data: true } });
-      assert.deepEqual(seen, [{ uav_id: 7, type: 'command_mission', attributes: { data: true } }]);
+      // MQTT also says which block the endpoint is: a service call and a publish use different topics
+      const mqtt = make === createMqttGateway ? { block: 'services' } : {};
+      assert.deepEqual(seen, [{ uav_id: 7, type: 'command_mission', attributes: { data: true }, ...mqtt }]);
       assert.equal(r.state, 'success');
     }
+  });
+
+  test('mqtt forwards a publisher endpoint as a publish', async () => {
+    const seen = [];
+    const server = { sendCommand: async (a) => (seen.push(a), { state: 'success', msg: 'sent' }) };
+    const endpoint = { block: 'publishers', key: 'vehicle_command', msgType: 'px4_msgs/msg/VehicleCommand' };
+    await createMqttGateway({ getServer: () => server }).sendCommand({ device: DEVICE, endpoint, message: { command: 1000 } });
+    assert.deepEqual(seen, [{ uav_id: 7, type: 'vehicle_command', attributes: { command: 1000 }, block: 'publishers' }]);
   });
 
   test('a disabled transport answers an error instead of throwing', async () => {

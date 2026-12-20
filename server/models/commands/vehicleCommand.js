@@ -7,8 +7,9 @@
 // Notes that are easy to get wrong:
 //   - The message goes straight to uORB, so angles are RADIANS (navigator writes
 //     param4 into position_setpoint.yaw as-is), unlike the MAVLink spec's degrees.
-//   - NaN reaches rosbridge as the bare `NaN` literal (rosConnection's transport), but MQTT's
-//     JSON would turn it into null. Positions/angles PX4 would read as NaN are filled with the
+//   - NaN reaches rosbridge as the bare `NaN` literal (rosConnection's transport); MQTT's JSON
+//     would turn it into null, so its envelope lists the NaN fields in `nan` (mqttEnvelope.js).
+//     Positions/angles PX4 would read as NaN are filled with the
 //     current value; only the gimbal rates go as NaN (a finite 0 doesn't move the gimbal).
 //   - target_system is the vehicle's MAV_SYS_ID, different per drone (multi-vehicle SITL:
 //     instance + 1). It comes from telemetry (vehicle_status.system_id →

@@ -215,6 +215,7 @@ describe('MqttServer: service calls', () => {
     assert.equal(sent.opts.qos, 1);
     assert.equal(sent.opts.retain, false);
     assert.deepEqual(sent.payload.request, { data: true });
+    assert.equal(sent.payload.ttlMs, 5000, 'a service request expires too: a late command_mission must not arm a drone');
     assert.equal(typeof sent.payload.id, 'string');
     assert.equal(typeof sent.payload.ts, 'number');
     client.emit('message', 'muav/uav1/srv/command_mission/response', Buffer.from(JSON.stringify({ id: sent.payload.id, success: true, response: { success: true } })));
@@ -301,5 +302,113 @@ describe('MqttServer: service calls', () => {
     const r = await p;
     assert.equal(r.state, 'error');
     assert.equal(server.pending.size, 0);
+  });
+});
+
+const PUBLISHER_CATEGORY = {
+  ...CATEGORY,
+  publishers: { vehicle_command: { name: '/fmu/in/vehicle_command', messageType: 'px4_msgs/msg/VehicleCommand' } },
+};
+const GIMBAL = { param1: 10, param2: 20, param3: NaN, param4: NaN, param5: 4, command: 1000 };
+const publish = (server, extra = {}) =>
+  server.sendCommand({ uav_id: 7, type: 'vehicle_command', attributes: GIMBAL, block: 'publishers', ...extra });
+
+describe('MqttServer: publishers (a topic the GCS publishes on the drone)', () => {
+  test('publishes the enveloped message on cmd/<key>, QoS 1, not retained, and does not wait for an answer', async () => {
+    const { client, server } = setup({ category: PUBLISHER_CATEGORY });
+    const r = await publish(server);
+    assert.equal(r.state, 'success');
+    const [sent] = client.published;
+    assert.equal(sent.topic, 'muav/uav1/cmd/vehicle_command');
+    assert.equal(sent.opts.qos, 1);
+    assert.equal(sent.opts.retain, false);
+    assert.equal(typeof sent.payload.id, 'string');
+    assert.equal(typeof sent.payload.ts, 'number');
+    assert.equal(sent.payload.ttlMs, 5000);
+    assert.equal(sent.payload.request, undefined, 'a publish carries a `message`, not a `request`');
+    assert.equal(server.pending.size, 0, 'nothing is left waiting for a response');
+  });
+
+  test('a NaN travels as null plus its JSON Pointer in `nan`, so the envelope stays standard JSON', async () => {
+    const { client, server } = setup({ category: PUBLISHER_CATEGORY });
+    await publish(server);
+    const { message, nan } = client.published[0].payload;
+    assert.deepEqual(message, { param1: 10, param2: 20, param3: null, param4: null, param5: 4, command: 1000 });
+    assert.deepEqual(nan, ['/param3', '/param4']);
+  });
+
+  test('no `nan` field when nothing was NaN', async () => {
+    const { client, server } = setup({ category: PUBLISHER_CATEGORY });
+    await publish(server, { attributes: { param1: 1 } });
+    assert.equal('nan' in client.published[0].payload, false);
+  });
+
+  test('the same NaN rule applies to a service request', async () => {
+    const { client, server } = setup();
+    const p = server.sendCommand({ uav_id: 7, type: 'command_mission', attributes: { data: NaN } });
+    await tick();
+    assert.deepEqual(client.published[0].payload.request, { data: null });
+    assert.deepEqual(client.published[0].payload.nan, ['/data']);
+    client.emit('message', 'muav/uav1/srv/command_mission/response', Buffer.from(JSON.stringify({ id: client.published[0].payload.id, success: true, response: {} })));
+    await p;
+  });
+
+  test('the command lifetime is configurable', async () => {
+    const client = new FakeClient();
+    const server = new MqttServer('mqtt://test', {
+      connect: () => client,
+      commandTtlMs: 1500,
+      deps: {
+        devices: { getDevice: async () => DEVICE, getByName: async () => DEVICE },
+        positions: { updatePosition() {} },
+        categories: { getCategory: () => PUBLISHER_CATEGORY },
+        health: { setPresence: async () => {} },
+      },
+    });
+    await publish(server);
+    assert.equal(client.published[0].payload.ttlMs, 1500);
+  });
+
+  test('a publisher the category does not declare is a warning and sends nothing', async () => {
+    const { client, server } = setup({ category: CATEGORY });
+    const r = await publish(server);
+    assert.equal(r.state, 'warning');
+    assert.match(r.msg, /publisher/);
+    assert.equal(client.published.length, 0);
+  });
+
+  test('a key that is only a service is not published as a command, and the other way round', async () => {
+    const { client, server } = setup({ category: PUBLISHER_CATEGORY });
+    assert.equal((await publish(server, { type: 'command_mission' })).state, 'warning');
+    assert.equal((await server.sendCommand({ uav_id: 7, type: 'vehicle_command', attributes: {} })).state, 'warning');
+    assert.equal(client.published.length, 0);
+  });
+
+  test('actions are still not bridged', async () => {
+    const { client, server } = setup({ category: PUBLISHER_CATEGORY });
+    const r = await server.sendCommand({ uav_id: 7, type: 'go', attributes: {}, block: 'actions' });
+    assert.equal(r.state, 'warning');
+    assert.equal(client.published.length, 0);
+  });
+
+  test('fails fast when the broker is down, and reports a refused publish', async () => {
+    const { client, server } = setup({ category: PUBLISHER_CATEGORY });
+    client.connected = false;
+    assert.equal((await publish(server)).state, 'error');
+    assert.equal(client.published.length, 0);
+
+    client.connected = true;
+    client.publish = (_topic, _payload, _opts, cb) => cb(new Error('refused'));
+    const r = await publish(server);
+    assert.equal(r.state, 'error');
+    assert.match(r.msg, /refused/);
+  });
+
+  test('a broker that never acks is an error at the timeout, not a hang', async () => {
+    const { client, server } = setup({ category: PUBLISHER_CATEGORY, timeoutMs: 20 });
+    client.publish = () => {};
+    const r = await publish(server);
+    assert.equal(r.state, 'error');
+    assert.match(r.msg, /did not take it in time/);
   });
 });

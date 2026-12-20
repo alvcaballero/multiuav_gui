@@ -281,10 +281,13 @@ Decisiones y diseño del lado dron: `docs/decisions/mqtt.md`.
     posterior o un `online` lo levanta: probado con un cliente falso. Falta ver que mosquitto publique el last will al
     matar el bridge del dron y que el chip del cliente cambie sin esperar el timeout
 
-- [ ] **Gimbal PX4 por MQTT: el NaN llega como null** (Server + dron)
-  - `server/models/mqtt/MqttServer.js:93` serializa con `JSON.stringify`: `param3/4 = NaN` (`vehicleCommand.js:188`) llega `null` y
-    PX4 no mueve el gimbal. Reusar `stringifyKeepingNaN` (`ros/rosConnection.js:9`) si el parser del
-    `mqtt_client` acepta `NaN` (Python sí, nlohmann no), o un centinela acordado
+- [ ] **Probar un comando PX4 por MQTT de punta a punta** (Server + dron)
+  - El lado GCS publica los `publishers` en `muav/<device>/cmd/<key>` (sobre `{id, ts, ttlMs, message, nan?}`; NaN como
+    `null` + `nan` con JSON Pointers: `docs/decisions/mqtt.md` › Pieza 2b). Probado solo con un cliente falso: falta el
+    puente del dron (ver `mqtt_client` más abajo) y ver con un SITL que un Gimbal (CONFIGURE y PITCHYAW, en orden) mueva
+    el gimbal con las velocidades en NaN, y que un comando más viejo que `ttlMs` se descarte
+  - El heartbeat de la GCS (`heartbeat:` de `px4_ros2`, que PX4 pide para armar con `NAV_DLL_ACT > 0`) solo lo publica
+    el camino ROS: un dron por MQTT no lo recibe. Decidir si va por el mismo puente
 
 ---
 
@@ -525,12 +528,18 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
   - `/fmu/out/gimbal_device_attitude_status` en el `dds_topics.yaml` del dron y `pub/gimbal` en el `mqtt_client`
     (el GCS ya lo suscribe, `px4_ros2.yaml:25-27`). Sin eso, el eje que falta queda desconocido (`null`) y un Gimbal tiene que traer los dos ejes
 
-- [ ] **`mqtt_client`: bridge de servicios y config**
-  - Spike F3a (`GenericClient`: CDR o struct, `.srv`) y `ServiceBridge` F3b; plan B `rclpy`. Sin esto ningún
-    command MQTT llega al dron (ver `docs/decisions/mqtt.md`)
-  - Config con las keys snake_case (`srv/command_mission`, `pub/imu`…) y los tipos ROS 1 normalizados a `srv/`
-  - Seguridad: ACL en mosquitto (solo el GCS escribe `srv/+/request`), descarte por `ts` (NTP/chrony o expiry de
-    MQTT 5), LWT. Un request de `command_mission` arma un dron
+- [ ] **`mqtt_client` (fork `arpoma16/mqtt_client`, rama `muav/service-bridge`, en `~/ros2_px4_ws/src/work/mqtt_client`)**
+  - El puente de servicios (`bridge.srv`) YA existe (`56e1e29`, `docs/decisions/mqtt.md` › Pieza 2). Le falta
+    **vencimiento**: descartar un request con `now - ts > ttlMs` y responder `{success:false, error:"expired"}`
+    (`default_ttl_ms` si el sobre no trae `ttlMs`; `handleServiceRequest` no mira `ts` hoy) y **aplicar `nan`** sobre el
+    `request`
+  - **Puente de publishers** `bridge.cmd` (`muav/<device>/cmd/<key>` → topic ROS): sin él PX4 no recibe Arm, Takeoff ni
+    Gimbal por MQTT. Sobre `{id, ts, ttlMs, message, nan?}`, FIFO por una cola como `srv_queue_`, `RosMsgJson` para el
+    JSON → mensaje (Pieza 2b)
+  - Config con las keys snake_case (`srv/command_mission`, `pub/imu`…) y los tipos ROS 1 normalizados a `srv/`; los topics
+    de `bridge.srv` van explícitos (`request_topic`/`response_topic`), no se derivan
+  - Seguridad: ACL en mosquitto (solo el GCS escribe `srv/+/request` y `cmd/+`), relojes sincronizados (NTP/chrony) para
+    el descarte por `ts`, LWT. Un request de `command_mission` arma un dron
 
 ---
 
