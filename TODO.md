@@ -110,8 +110,9 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
   - Entre dos tramos EN MOVIMIENTO el tiempo solo se compara en el punto de máximo acercamiento (±`TIME_WINDOW`); un
     dron detenido sí se compara por todo su intervalo `[arrive, depart]`. Dos UAVs
     que vuelan en paralelo a menos de `SPATIAL_THRESHOLD` durante un tramo largo se miran en un solo instante
-  - Terreno (`server/models/mission/missionSafety.js`): solo lo corre el validador de misiones (`/load`, `initMission`,
-    `/check`, preview). `POST /missions/validate` (XYZ, el gate del planner_sandbox) todavía NO lo chequea
+  - Terreno (`server/models/mission/missionSafety.js`): lo corren el validador de misiones (`/load`, `initMission`,
+    `/check`, preview) y `POST /missions/validate` (XYZ, necesita `global_origin`). Del `/validate` falta probar con
+    el planner_sandbox real: que el gate de eve lea `terrain` / `valid` y que la espera del proveedor no lo alargue
   - El terreno usa opentopodata `eudem25m` (solo Europa, 25 m: una torre o un árbol no aparecen). Falta un proveedor
     local (teselas o GeoTIFF) para offline y más resolución: es una entrada más en `models/terrain/terrainProvider.js`
     (`PROVIDERS`). Misma decisión que el DEM del mapa 3D, ver "Elevación del terreno en el mapa y en el 3D"
@@ -136,7 +137,8 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     - Dron con 2 tareas en cadena: que el home sea el de la primera tarea (grafo) y no el de la segunda
     - El perfil de elevación del mapa (`POST /map/elevation`) tras pasar al proveedor: que siga dibujando, con más de 99
       puntos (paso a 1 pedido/s) y con `status: warning` cuando no hay datos
-    - `POST /missions/validate` con una misión XYZ del gate del planner_sandbox: hoy no mira terreno; decidir si se agrega
+    - `POST /missions/validate` con una misión XYZ del gate del planner_sandbox: ya mira terreno (con `global_origin`);
+      probarlo con datos reales, y que `ENUToGeodetic` con un `global_origin.alt` distinto de 0 no corra la altura relativa
 
 - [ ] **Gate de energía antes de ejecutar** (Server)
   - Hoy `batteryLevel` solo viaja al planner externo como `settings.battery_level` (`server/models/mission/mission.js:404`);

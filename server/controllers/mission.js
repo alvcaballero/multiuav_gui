@@ -11,6 +11,26 @@ import {
 import { resolveInspectionTargets } from '../models/markers/inspectionTargets.js';
 import { devicesController } from './devices.js';
 import { missionLogger as logger } from '../common/logger.js';
+import { missionTerrainProblems, formatProblem, PROBLEM_LEVEL } from '../models/mission/missionValidator.js';
+import { convertMissionXYZToLatLong } from '../models/mission/coordinateConverter.js';
+import { terrainProvider } from '../models/terrain/terrainProvider.js';
+
+/**
+ * Terrain clearance of a mission in XYZ (what /validate receives): converts it to geodetic and runs the
+ * validator's rule. `{ checked, problems }`; a provider that cannot answer is a WARNING, never a pass.
+ */
+async function checkTerrainOfXYZ(mission) {
+  if (!mission.global_origin) {
+    const message = 'terrain was NOT checked: the mission has no global_origin to place its waypoints on the map';
+    return { checked: false, problems: [{ level: PROBLEM_LEVEL.WARNING, task: null, device: null, wp: null, field: 'terrain', message }] };
+  }
+  const problems = await missionTerrainProblems(
+    convertMissionXYZToLatLong(mission),
+    (name) => devicesController.getByName(name),
+    { terrain: terrainProvider() }
+  );
+  return { checked: !problems.some((p) => p.message.startsWith('terrain was NOT checked')), problems };
+}
 
 // How a refusal of requestMission that the caller can fix is answered. The planner being unreachable is the
 // server's problem (503), not the request's.
@@ -379,11 +399,24 @@ class missionController {
         }
       }
 
-      const overallValid = result.valid && (inspection?.valid ?? true);
-      const overallReason = buildOverallReason(result, inspection, unknownTargetIds);
+      // Clearance over the ground, the same rule the load applies. It needs the mission in geodetic
+      // coordinates, so it needs global_origin: without it the answer says the terrain was NOT checked.
+      const terrain = await checkTerrainOfXYZ(mission);
+      const terrainErrors = terrain.problems.filter((p) => p.level === PROBLEM_LEVEL.ERROR);
+
+      const overallValid = result.valid && (inspection?.valid ?? true) && terrainErrors.length === 0;
+      const overallReason = [
+        buildOverallReason(result, inspection, unknownTargetIds),
+        terrainErrors.length > 0 ? `${terrainErrors.length} terrain clearance error(s)` : null,
+      ]
+        .filter(Boolean)
+        .join('; ');
 
       let report =
         `OVERALL: ${overallValid ? '✅ VALID' : '❌ INVALID'} — ${overallReason}\n\n` + formatMissionReport(result);
+      if (terrain.problems.length > 0) {
+        report += '\n\n#### [TERRAIN]\n' + terrain.problems.map((p) => `  * ${p.level.toUpperCase()}: ${formatProblem(p)}`).join('\n');
+      }
       if (inspection) {
         report += '\n\n' + formatInspectionReport(inspection);
       }
@@ -398,6 +431,7 @@ class missionController {
         routes: result.routes,
         interRouteCollisions: result.interRouteCollisions,
         inspection,
+        terrain,
         report,
       });
     } catch (error) {

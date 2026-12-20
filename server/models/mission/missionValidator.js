@@ -318,6 +318,23 @@ export async function missionProblems(missionData, findDevice, positionOf = () =
   return { ok: !problems.some((p) => p.level === PROBLEM_LEVEL.ERROR), problems };
 }
 
+/**
+ * Only the terrain clearance of a mission in geodetic coordinates (what POST /missions/validate adds to its
+ * collision check): the same rule as `missionProblems`, without what each task asks of its device.
+ * @returns {Promise<object[]>} problems; a device that does not exist is not a problem here (it is not aerial: its task is skipped)
+ */
+export async function missionTerrainProblems(missionData, findDevice, { terrain }) {
+  const { tasks } = normalizeMission(missionData);
+  const { clearance, problems: clearanceProblems } = terrainClearanceOf(missionData);
+  if (clearanceProblems.length > 0) return clearanceProblems;
+  const devices = new Map();
+  for (const task of tasks) {
+    if (!devices.has(task.device)) devices.set(task.device, await findDevice(task.device));
+  }
+  const isAerial = (task) => isAerialVehicleType(deviceModelsModel.get(devices.get(task.device)?.deviceModel)?.vehicleType);
+  return terrainProblems(tasks, { provider: terrain, minClearance: clearance, isAerial });
+}
+
 /** Throws MissionValidationError (400) when the mission has an ERROR; returns the warnings. */
 export async function assertMissionValid(missionData, findDevice, positionOf, options) {
   const { ok, problems } = await missionProblems(missionData, findDevice, positionOf, options);

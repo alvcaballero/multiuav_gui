@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import { missionController } from '../controllers/mission.js';
 import { devicesController } from '../controllers/devices.js';
+import { setTerrainProvider } from '../models/terrain/terrainProvider.js';
 
 // POST /missions/validate returns the UAV-to-UAV conflicts as structured data, not only inside `report`:
 // the planner_sandbox gate of gcs_eevee_assistant calls it with collision_objects: [] and builds its own report.
@@ -119,5 +120,91 @@ describe('POST /missions/validate › interRouteCollisions', () => {
     assert.equal(response.status, 400);
     const body = await response.json();
     assert.ok(body.errors.some((e) => e.includes("unknown task 'T9'")), JSON.stringify(body));
+  });
+});
+
+// The terrain clearance, the same rule the load applies (needs global_origin to place the XYZ on the map)
+describe('POST /missions/validate › terrain', () => {
+  const ORIGIN = { lat: 37.4, lng: -6.0, alt: 0 };
+  // a ridge: the ground is flat at 100 m, except 140 m north of the takeoff point
+  const ground = (height) => ({
+    name: 'fake',
+    async elevations(points) {
+      return { elevations: points.map(() => height), reason: null };
+    },
+  });
+  const flight = (z) => [
+    { type: 'takeoff', pos: [0, 0, z] },
+    { type: 'inspection', pos: [0, 200, z] },
+  ];
+  const aerialDevice = async () => ({ name: 'uav_1', deviceModel: 'generic_multirotor' });
+
+  afterEach(() => setTerrainProvider(null));
+
+  test('a flight under the minimum clearance makes the mission invalid, with the problem structured', async () => {
+    mock.method(devicesController, 'getByName', aerialDevice);
+    // relative heights: the takeoff ground is added (100) to a 2 m flight, the ground ahead is 130 m
+    let calls = 0;
+    setTerrainProvider({
+      name: 'fake',
+      async elevations(points) {
+        calls += 1;
+        return { elevations: points.map((p, i) => (i === 0 ? 100 : 130)), reason: null };
+      },
+    });
+    const response = await validate({
+      mission: { global_origin: ORIGIN, tasks: [task('T1', 'uav_1', flight(2))] },
+      collision_objects: [],
+    });
+    const body = await response.json();
+    assert.equal(calls, 1);
+    assert.equal(body.valid, false);
+    assert.equal(body.terrain.checked, true);
+    const errors = body.terrain.problems.filter((p) => p.level === 'error');
+    assert.ok(errors.length > 0, JSON.stringify(body.terrain));
+    assert.equal(errors[0].field, 'terrain');
+    assert.match(body.report, /\[TERRAIN\]/);
+  });
+
+  test('a flight with room over the ground stays valid', async () => {
+    mock.method(devicesController, 'getByName', aerialDevice);
+    setTerrainProvider(ground(100));
+    const response = await validate({
+      mission: { global_origin: ORIGIN, tasks: [task('T1', 'uav_1', flight(30))] },
+      collision_objects: [],
+    });
+    const body = await response.json();
+    assert.equal(body.valid, true);
+    assert.deepEqual(body.terrain, { checked: true, problems: [] });
+  });
+
+  test('without global_origin the terrain is NOT checked, said as a warning, and the mission is not refused for it', async () => {
+    mock.method(devicesController, 'getByName', aerialDevice);
+    const response = await validate({
+      mission: { tasks: [task('T1', 'uav_1', flight(2))] },
+      collision_objects: [],
+    });
+    const body = await response.json();
+    assert.equal(body.valid, true);
+    assert.equal(body.terrain.checked, false);
+    assert.match(body.terrain.problems[0].message, /terrain was NOT checked/);
+  });
+
+  test('a provider with no data is a warning, never a pass', async () => {
+    mock.method(devicesController, 'getByName', aerialDevice);
+    setTerrainProvider({
+      name: 'fake',
+      async elevations(points) {
+        return { elevations: points.map(() => null), reason: 'no internet' };
+      },
+    });
+    const response = await validate({
+      mission: { global_origin: ORIGIN, tasks: [task('T1', 'uav_1', flight(2))] },
+      collision_objects: [],
+    });
+    const body = await response.json();
+    assert.equal(body.valid, true);
+    assert.equal(body.terrain.checked, false);
+    assert.match(body.terrain.problems[0].message, /no internet/);
   });
 });
