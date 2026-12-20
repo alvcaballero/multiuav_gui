@@ -411,6 +411,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 describe('subagent ttl', () => {
   it('tells the parent a silent subagent failed, once, and ignores its late result', async (t) => {
     const sent = t.mock.method(MessageOrchestrator, 'processMessage', async () => ({}));
+    const stopped = t.mock.method(MessageOrchestrator, 'cancel', async () => ({ cancelled: true }));
     t.mock.method(ChatHistoryManager, 'chatExists', async () => true);
     t.mock.method(ChatHistoryManager, 'stampPlanProvenance', async () => null);
     registerSubAgent({ chatId: 'ttl-sub', parentChatId: 'ttl-parent', agentType: 'planner', parentToolName: 'request_mission_plan', firstMessage: 'plan' });
@@ -427,8 +428,10 @@ describe('subagent ttl', () => {
       assert.equal(turn.message.name, 'request_mission_plan');
       assert.equal(JSON.parse(turn.message.output).status, 'error');
       assert.equal(getSubAgent('ttl-sub').status, 'expired');
+      assert.deepEqual(stopped.mock.calls[0].arguments, ['ttl-sub'], 'its own turn is stopped, not only abandoned');
 
       assert.equal(await SubAgentManager.sweepExpired(1), 0, 'not told twice');
+      assert.equal(stopped.mock.callCount(), 1, 'nor stopped twice');
       const late = await SubAgentManager.injectSubAgentResponse({ chatId: 'ttl-sub', toolName: 'x', status: 'valid', payload: {} });
       assert.equal(late.ok, false);
       assert.equal(sent.mock.callCount(), 1, 'the late result does not resume the parent again');

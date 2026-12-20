@@ -175,8 +175,10 @@ export class SubAgentManager {
    */
   /**
    * Gives up the subagents that outlived `SUBAGENT_TTL_MS` without a result: each parent is told, as an error
-   * result, so its turn does not wait forever and the LLM can decide what to do. The subagent's own loop is not
-   * stopped (nothing keeps its handle); a result it sends later is ignored (`injectSubAgentResponse`).
+   * result, so its turn does not wait forever and the LLM can decide what to do. The subagent's own loop is stopped
+   * too, the way Stop stops any chat (`MessageOrchestrator.cancel`: its turn lives in `activeTurns` under its own
+   * chatId), so it neither keeps spending tokens nor calls tools for a parent that moved on; a result it sends anyway
+   * is ignored (`injectSubAgentResponse`).
    * @param {number} [ttlMs]
    * @returns {Promise<number>} how many were given up
    */
@@ -197,6 +199,11 @@ export class SubAgentManager {
       }
       // injectSubAgentResponse marks it done: it is `expired`, which is what the guard above looks for
       updateSubAgentStatus(record.chatId, 'expired', { error: record.error });
+      // NOT awaited: cancel waits for the turn to wind down, and a provider that ignores the abort would hold the
+      // sweep (and with it every other expired subagent) for as long as it hangs.
+      MessageOrchestrator.cancel(record.chatId).catch((error) =>
+        chatLogger.error(`[subAgentSweeper] could not stop ${record.chatId}:`, error)
+      );
     }
     return expired.length;
   }

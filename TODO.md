@@ -257,10 +257,6 @@ eve tiene su propio plan activo: `docs/plans/eve.md`.
     Anthropic, `httpOptions.timeout` en Gemini) contra la API real, y que un planner de 18 iteraciones entre en los
     10 min
 
-- [ ] **Un subagente vencido sigue corriendo** (P1)
-  - `subAgentSweeper` ya lo da por perdido tras `SUBAGENT_TTL_MS` (30 min), avisa al padre y descarta su resultado
-    tardío, pero no detiene su loop: nada guarda su `AbortController`. Probado solo con `processMessage` mockeado
-
 - [ ] **Registro de corridas: lo que falta** (P3)
   - Guardado: `latencyMs` y `promptHash` por request (`ChatUsage`), duración, estado y tipo de error por tool
     (`ChatToolRun`, en `GET /chats/:id/usage`), agente + prompt de la corrida que guardó un plan

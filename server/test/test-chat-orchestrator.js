@@ -5,6 +5,8 @@ import { MessageOrchestrator, legacyDeps } from '../models/chat/legacy/chat.js';
 import { MCPclient } from '../models/chat/legacy/mcpClient.js';
 import { ChatHistoryManager, isToolItem } from '../models/chat/chatHistoryManager.js';
 import { TurnContext } from '../models/chat/legacy/turnContext.js';
+import { SubAgentManager } from '../models/chat/legacy/subAgentManager.js';
+import { registerSubAgent, removeSubAgent } from '../models/chat/legacy/subAgentRegistry.js';
 import { ToolApprovalStore } from '../models/chat/legacy/toolApprovalStore.js';
 import { eventBus, EVENTS } from '../common/eventBus.js';
 
@@ -379,5 +381,43 @@ describe('a whole turn, with fakes', () => {
       sleep(500, 'stuck'),
     ]);
     assert.equal(next.output[0].content, 'alive');
+  });
+});
+
+describe('a subagent that outlives its ttl', () => {
+  it('has its running turn stopped, its parent told, and does not hold the sweep', async (t) => {
+    const { handler, history } = setup(t);
+    const started = deferred();
+    let subSignal = null;
+    handler.processMessage = async (input, _tools, _history, { signal }) => {
+      if (input.type === 'subagent_result') return reply([text('noted')]);
+      subSignal = signal;
+      started.resolve();
+      // a subagent that never makes its final call: it only ends when it is told to stop
+      await new Promise((_resolve, reject) =>
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      );
+    };
+    registerSubAgent({
+      chatId: 'ttl-hang',
+      parentChatId: 'ttl-parent-live',
+      agentType: 'planner',
+      parentToolName: 'request_mission_plan',
+      firstMessage: 'plan',
+    });
+    t.after(() => removeSubAgent('ttl-hang'));
+
+    const running = MessageOrchestrator.processMessage('ttl-hang', 'plan');
+    await started.promise;
+    await sleep(5); // a ttl of 1 ms is "older than that" a few ms later
+    assert.equal(await SubAgentManager.sweepExpired(1), 1);
+
+    assert.equal((await running).cancelled, true, 'the subagent turn ended as a cancellation, not an error');
+    assert.equal(subSignal.aborted, true, 'the provider request was aborted: it stops spending tokens');
+    await settle('ttl-parent-live');
+    const told = history.find((item) => item.chatId === 'ttl-parent-live' && item.from === 'subagent');
+    assert.equal(JSON.parse(told.message.output).status, 'error', 'the parent heard it failed');
+    const free = await Promise.race([settle('ttl-hang').then(() => 'free'), sleep(500, 'stuck')]);
+    assert.equal(free, 'free', 'the subagent chat is not left locked');
   });
 });
