@@ -23,6 +23,13 @@ export const MavlinkLinks = process.env.MAVLINK_LINKS || 'udp:0.0.0.0:14550';
 export const StreamServer = process.env.STREAM_SERVER === 'true'; //if use mediamtx server in local host
 export const LocalGlyphs = process.env.LOCAL_GLYPHS === 'true'; // if local server have a glyphs server
 export const NoElevation = process.env.NO_ELEVATION === 'true'; // no terrain elevation at all (offline): every elevation is unknown
+// Whether the factory element types (server/config/element-types/, tracked by git) can be edited from the UI. Editing
+// one writes into that folder, which is what a developer wants (the change shows up in git) and what a deployment must
+// not allow. Default: on, except when NODE_ENV is `production`; `ELEMENT_TYPES_EDIT_BUILTIN` (true/false) decides either way.
+export const ElementTypesEditBuiltin =
+  process.env.ELEMENT_TYPES_EDIT_BUILTIN === undefined || process.env.ELEMENT_TYPES_EDIT_BUILTIN === ''
+    ? env !== 'production'
+    : process.env.ELEMENT_TYPES_EDIT_BUILTIN === 'true';
 // Where the terrain elevation comes from (models/terrain/terrainProvider.js PROVIDERS): `opentopodata` | `none`
 export const TerrainProvider = process.env.TERRAIN_PROVIDER || 'opentopodata';
 export const useExternalDb = process.env.DB === 'true';

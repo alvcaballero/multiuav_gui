@@ -156,13 +156,24 @@ const SettingsElementTypesPage = () => {
                         <TableCell>{describeGeometry(item.attributes?.geometry) ?? '—'}</TableCell>
                         <TableCell className={classes.columnAction} padding="none">
                           <div className={classes.row}>
-                            <Tooltip title={'Edit'}>
-                              <IconButton
-                                size="small"
-                                onClick={() => navigate(`/settings/elementTypes/${item.id}`)}
-                              >
-                                <EditIcon fontSize="small" />
-                              </IconButton>
+                            {/* `editable` comes from the server: a built-in type is read-only where
+                                ELEMENT_TYPES_EDIT_BUILTIN is off (production); duplicate it to change it. */}
+                            <Tooltip
+                              title={
+                                item.editable === false
+                                  ? 'Built-in type cannot be edited here: duplicate it'
+                                  : 'Edit'
+                              }
+                            >
+                              <span>
+                                <IconButton
+                                  size="small"
+                                  disabled={item.editable === false}
+                                  onClick={() => navigate(`/settings/elementTypes/${item.id}`)}
+                                >
+                                  <EditIcon fontSize="small" />
+                                </IconButton>
+                              </span>
                             </Tooltip>
                             <Tooltip title={'Duplicate'}>
                               <IconButton size="small" onClick={() => handleOpenDuplicate(item)}>

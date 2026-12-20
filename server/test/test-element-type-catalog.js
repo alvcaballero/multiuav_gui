@@ -19,7 +19,8 @@ import { migrateElementTypeCatalog } from '../common/migrations/elementTypeCatal
 
 const silentLogger = { info() {}, warn() {}, error() {} };
 
-async function createTestEnv() {
+// `editBuiltin` is explicit (not the environment's default) so these tests do not depend on NODE_ENV.
+async function createTestEnv({ editBuiltin = true } = {}) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'et-catalog-'));
   const builtinDir = path.join(tmpDir, 'config');
   const userDir = path.join(tmpDir, 'data');
@@ -30,7 +31,7 @@ async function createTestEnv() {
   ElementType.init(ElementTypeSchema, ElementType.config(db));
   await db.sync();
 
-  const model = createElementTypesModel({ db, builtinDir, userDir });
+  const model = createElementTypesModel({ db, builtinDir, userDir, editBuiltin });
   const cleanup = async () => {
     await db.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });

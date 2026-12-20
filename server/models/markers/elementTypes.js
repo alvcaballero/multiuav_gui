@@ -2,6 +2,7 @@ import fs from 'fs';
 import { parse } from 'yaml';
 import sequelize from '../../common/sequelize.js';
 import { normalizeTypeName } from '../../schemas/zod/markers.js';
+import { ElementTypesEditBuiltin } from '../../config/config.js';
 import {
   BUILTIN_ELEMENT_TYPES_DIR,
   USER_ELEMENT_TYPES_DIR,
@@ -136,8 +137,21 @@ export function createElementTypesModel({
   db = sequelize,
   builtinDir = BUILTIN_ELEMENT_TYPES_DIR,
   userDir = USER_ELEMENT_TYPES_DIR,
+  editBuiltin = ElementTypesEditBuiltin,
 } = {}) {
   const storeOpts = { builtinDir, userDir };
+
+  // A factory type lives in a folder tracked by git: editing it from the UI (its type.yaml, its icon, model or
+  // definition) rewrites that folder. Allowed in development, refused where `editBuiltin` is off (production). The
+  // user's own types are always editable, and duplicating a factory type is the way to change one.
+  const isEditable = (type) => Boolean(type.isCustom) || editBuiltin;
+  const assertEditable = (type) => {
+    if (isEditable(type)) return;
+    throw new ElementTypeError(
+      `Built-in element type "${type.name}" cannot be edited here: duplicate it and edit the copy`,
+      { code: 'BUILTIN_EDIT_FORBIDDEN', status: 403 }
+    );
+  };
 
   const model = {
     // Merges in file-derived parameterDefs when the DB copy is empty — used by
@@ -154,8 +168,19 @@ export function createElementTypesModel({
           const derived = parameterDefsFromFile(model.getAssetPath(plain, 'definition'));
           if (derived) plain.attributes = { ...(plain.attributes || {}), parameterDefs: derived };
         }
+        plain.editable = isEditable(plain); // computed, never stored: the UI greys out what the server would refuse
         return plain;
       });
+    },
+
+    /**
+     * For a route to refuse BEFORE a file upload touches disk (multer writes as a side effect of its middleware).
+     * @returns the type, or null when there is none; throws ElementTypeError 403 when it cannot be edited
+     */
+    async assertEditableById(id) {
+      const type = await db.models.ElementType.findByPk(id);
+      if (type) assertEditable(type);
+      return type;
     },
 
     async getById(id) {
@@ -191,6 +216,7 @@ export function createElementTypesModel({
       if (!myType) {
         return null;
       }
+      assertEditable(myType);
       if (name !== undefined) {
         const normalizedName = normalizeTypeName(name);
         if (!normalizedName) {
@@ -298,6 +324,7 @@ export function createElementTypesModel({
           ? idOrType
           : await db.models.ElementType.findByPk(idOrType);
       if (!type?.key) return null;
+      assertEditable(type);
       return storeEnsureAssetDir(type.key, Boolean(type.isCustom), storeOpts);
     },
   };

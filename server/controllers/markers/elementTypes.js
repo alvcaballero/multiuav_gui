@@ -51,6 +51,17 @@ export const upload = multer({ storage });
 // explicitly writes it.
 export const uploadDefinitionFile = multer({ storage: multer.memoryStorage() });
 
+// Refuses an upload to a factory type BEFORE multer writes anything (see ELEMENT_TYPES_EDIT_BUILTIN). A type that does
+// not exist passes: the handler downstream answers its 404.
+export async function requireEditableType(req, res, next) {
+  try {
+    await elementTypesModel.assertEditableById(req.params.id);
+    next();
+  } catch (error) {
+    handleControllerError(res, error);
+  }
+}
+
 export function setIconAssetType(req, res, next) {
   req.assetType = 'icon';
   next();
@@ -220,7 +231,7 @@ export const elementTypesController = {
       res.json(elementType);
     } catch (error) {
       logger.error('Error uploading icon', { error: error.message });
-      res.status(500).json({ error: error.message });
+      handleControllerError(res, error);
     }
   },
 
@@ -233,7 +244,7 @@ export const elementTypesController = {
       res.json(elementType);
     } catch (error) {
       logger.error('Error uploading model', { error: error.message });
-      res.status(500).json({ error: error.message });
+      handleControllerError(res, error);
     }
   },
 
@@ -269,7 +280,7 @@ export const elementTypesController = {
       res.json(elementType);
     } catch (error) {
       logger.error('Error uploading definition', { error: error.message });
-      res.status(500).json({ error: error.message });
+      handleControllerError(res, error);
     }
   },
 };

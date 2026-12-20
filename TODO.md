@@ -578,8 +578,6 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
 
 ## BAJO — Limpieza
 
-- [ ] **Interruptor `ELEMENT_TYPES_EDIT_BUILTIN` para producción** (`docs/decisions/element-type-catalog.md`)
-  - Hoy editar un tipo de fábrica desde la UI escribe en `server/config/element-types/<key>/` (opción A, útil en desarrollo). En producción, añadir `ELEMENT_TYPES_EDIT_BUILTIN` (default `true`, `false` en producción) para impedir editar los tipos de fábrica y dejar solo Duplicar
 - [ ] **Recortar `docs/decisions/mavlink.md` y `mqtt.md`**: las secciones de diseño de F1–F6 (MAVLink) y "Contrato
   MQTT" / "Pieza 3" (MQTT) repiten `server/CLAUDE.md`. Conservar decisiones, mediciones, hallazgos, el diseño del
   lado dron y las anclas que cita el código (`› Resultados F0`, `› F0`, `› F4`)

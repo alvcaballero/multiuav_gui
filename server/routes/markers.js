@@ -6,6 +6,7 @@ import {
   uploadDefinitionFile,
   setIconAssetType,
   setModelAssetType,
+  requireEditableType,
 } from '../controllers/markers/elementTypes.js';
 import { elementGroupsController } from '../controllers/markers/elementGroups.js';
 import { elementItemsController } from '../controllers/markers/elementItems.js';
@@ -32,10 +33,23 @@ markersRouter.get('/types/:id/model', elementTypesController.serveModel);
 markersRouter.get('/types/:id/definition', elementTypesController.serveDefinition);
 markersRouter.get('/types/:id/definition/evaluated', elementTypesController.serveEvaluatedDefinition);
 markersRouter.post('/types/:id/definition/model', elementTypesController.resolveDefinition);
-markersRouter.post('/types/:id/icon', setIconAssetType, upload.single('file'), elementTypesController.uploadIcon);
-markersRouter.post('/types/:id/model', setModelAssetType, upload.single('file'), elementTypesController.uploadModel);
+markersRouter.post(
+  '/types/:id/icon',
+  requireEditableType,
+  setIconAssetType,
+  upload.single('file'),
+  elementTypesController.uploadIcon
+);
+markersRouter.post(
+  '/types/:id/model',
+  requireEditableType,
+  setModelAssetType,
+  upload.single('file'),
+  elementTypesController.uploadModel
+);
 markersRouter.post(
   '/types/:id/definition',
+  requireEditableType,
   uploadDefinitionFile.single('file'),
   elementTypesController.uploadDefinition
 );
