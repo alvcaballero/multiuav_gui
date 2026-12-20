@@ -22,7 +22,7 @@ import {
   TASK_FAILED_STATUS,
 } from '../../config/status.js';
 import { normalizeMission, missionForTask, TASK_GRAPH_VERSION } from './taskGraph.js';
-import { assertMissionValid, missionProblems, formatProblem } from './missionValidator.js';
+import { assertMissionValid, missionProblems, formatProblem, PROBLEM_LEVEL } from './missionValidator.js';
 import { terrainProvider } from '../terrain/terrainProvider.js';
 import { taskScheduler } from './taskScheduler.js';
 import { CommandType } from '../../config/commandTypes.js';
@@ -955,7 +955,8 @@ export class missionModel {
    * every task, and loads only the ROOT tasks (no depends_on), each with its one-task
    * mission. Dependents stay INIT: the scheduler loads them once the mission runs.
    * A root that fails to load (after one retry) goes to ERROR, which skips its
-   * dependents. Returns { missionId, planId, results } (one result per root).
+   * dependents. Returns { missionId, planId, results, warnings } (one result per root; `warnings` are the validator's
+   * problems that did not stop the load, located like POST /missions/check gives them: the load used to throw them away).
    * Throws TaskGraphError (status 400) on an invalid graph.
    * @param {object} missionData - { tasks: [...] } or legacy { route: [...] }
    * @param {{ allowLowBattery?: boolean }} [options] the operator's explicit "take off anyway" for the roots loaded
@@ -967,9 +968,10 @@ export class missionModel {
     const graph = normalizeMission(missionData);
     // What a task asks of its device that it cannot do refuses the whole load, before anything
     // is persisted (400 with every problem, the same list POST /missions/check gives the editor).
-    await assertMissionValid(missionData, (name) => devicesController.getByName(name), positionOfDevice, {
+    const problems = await assertMissionValid(missionData, (name) => devicesController.getByName(name), positionOfDevice, {
       terrain: terrainProvider(),
     });
+    const warnings = problems.filter((problem) => problem.level === PROBLEM_LEVEL.WARNING);
 
     const storedMission = withFormatVersion(missionData);
     const plan = await this.createMissionPlan(storedMission, { source: 'manual' });
@@ -1035,8 +1037,8 @@ export class missionModel {
       await this.editMission({ id: mission.id, status: MISSION_STATUS.ERROR, errorMessage: 'Ninguna tarea se pudo cargar' });
     }
 
-    logger.info(`loadMissionManual finished mission=${mission.id} anyLoaded=${anyLoaded}`);
-    return { missionId: mission.id, planId: plan.id, results };
+    logger.info(`loadMissionManual finished mission=${mission.id} anyLoaded=${anyLoaded} warnings=${warnings.length}`);
+    return { missionId: mission.id, planId: plan.id, results, warnings };
   }
 
   /**

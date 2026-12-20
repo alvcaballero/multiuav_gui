@@ -87,7 +87,10 @@ client/
     │   │                   #   check's `battery` warnings of the ROOT tasks (`common/util/lowBattery.js`), whether to take
     │   │                   #   off under the battery minimum, and only then loads, with `?allowLowBattery=true` in the
     │   │                   #   QUERY (the body is the mission). Asking before matters: a load the server refuses has
-    │   │                   #   already created its Mission/plan/tasks. "No" loads nothing
+    │   │                   #   already created its Mission/plan/tasks. "No" loads nothing. After a load, the `warnings` it
+    │   │                   #   answers with go in a dialog (`loadWarningsToShow`, `common/util/missionProblems.js`, tested
+    │   │                   #   from server/test/test-mission-problems-client.js): all but the low battery of the roots,
+    │   │                   #   which was asked before
     │   ├── camera/         # CameraDevice, CameraDevicePanel, CameraMediaMTXPlayer, SocketCameraCanvas
     │   ├── commands/       # CommandCard (send-command dialog). Labels, params, confirm and severity of
     │   │                   #   each command come from GET /api/commands/types (server command_schema.yaml)

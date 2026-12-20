@@ -2,12 +2,8 @@ import { useEffect, useState } from 'react';
 import { Alert, Box, Button, List, ListItemButton, Stack, Typography } from '@mui/material';
 import FactCheckIcon from '@mui/icons-material/FactCheck';
 import { checkMission } from '../../common/util/fetchs';
+import { problemWhere as whereOf } from '../../common/util/missionProblems';
 import { useCatch } from '../../reactHelper';
-
-// Where a problem is, as the server locates it: `T1 · wp 3 · action.gimbal` (wp is 0-based on the
-// wire, 1-based on screen, like server missionValidator.formatProblem).
-const whereOf = ({ task, wp, field }) =>
-  [task, wp != null ? `wp ${wp + 1}` : null, field].filter(Boolean).join(' · ');
 
 // The Validate button of the mission editor and what it found. The rules are the server's
 // (models/mission/missionValidator.js), the same a load is refused with: nothing is decided here.

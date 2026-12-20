@@ -179,6 +179,25 @@ describe('manual flow', () => {
     assert.equal(cmds.find((c) => c.type === CommandType.LOAD_MISSION).attributes.tasks[0].params.max_vel, 7);
   });
 
+  test('load answers with the validator warnings that did not stop it, located like /missions/check', async () => {
+    const clean = await missionModel.loadMissionManual(maritime());
+    assert.deepEqual(clean.warnings, [], 'a mission with nothing to say carries an empty list, not a missing one');
+
+    const { missionId, warnings } = await missionModel.loadMissionManual({
+      name: 'one ghost',
+      tasks: [
+        { task_id: 'T1', device: 'no_such_drone', depends_on: [], params: {}, wp: wp(1) },
+        { task_id: 'T2', device: uav2, depends_on: [], params: {}, wp: wp(2) },
+      ],
+    });
+    assert.ok(missionId, 'a warning does not refuse the load');
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0].level, 'warning');
+    assert.equal(warnings[0].task, 'T1');
+    assert.equal(warnings[0].field, 'device');
+    assert.match(warnings[0].message, /does not exist/);
+  });
+
   test('an invalid graph is rejected with a 400 before anything is persisted', async () => {
     const plansBefore = (await missionModel.getAllMissionPlans()).length;
     const bad = maritime();

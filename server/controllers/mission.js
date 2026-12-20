@@ -182,7 +182,8 @@ class missionController {
   };
 
   // Manual flow — load. Body: the mission ({ tasks: [...] } or legacy { route: [...] }),
-  // or wrapped as { mission: {...} }. Returns { missionId, planId, results }.
+  // or wrapped as { mission: {...} }. Returns { missionId, planId, results, warnings } (`warnings`: what the validator
+  // found that did not stop the load, located as POST /missions/check gives it).
   static loadMissionManual = async (req, res) => {
     const missionData = req.body?.tasks || req.body?.route ? req.body : (req.body?.mission ?? {});
     try {

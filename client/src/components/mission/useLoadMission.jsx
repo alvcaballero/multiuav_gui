@@ -10,6 +10,8 @@ import {
 } from '@mui/material';
 
 import { commandLoadMission, lowBatteryProblems } from '../../common/util/fetchs';
+import { routesToTasks } from '../../common/util/missionConvert';
+import { loadWarningsToShow, problemWhere } from '../../common/util/missionProblems';
 import { useCatchCallback } from '../../reactHelper';
 import { activeMissionsActions } from '../../store';
 
@@ -26,6 +28,7 @@ export function useLoadMission() {
   const busyRef = useRef(false);
   const [loading, setLoading] = useState(false);
   const [asking, setAsking] = useState(null); // { problems, answer(boolean) } while the dialog is open
+  const [warnings, setWarnings] = useState([]); // what the server found and did not refuse, told after the load
 
   const confirmTakeOff = (problems) =>
     new Promise((resolve) => {
@@ -49,6 +52,8 @@ export function useLoadMission() {
       if (lowBattery.length > 0 && !(await confirmTakeOff(lowBattery))) return undefined;
       const res = await commandLoadMission(mission, { allowLowBattery: lowBattery.length > 0 });
       if (res?.missionId != null) dispatch(activeMissionsActions.selectMission(res.missionId));
+      // The low battery of the roots was answered before the load: it is not told again.
+      setWarnings(loadWarningsToShow(res?.warnings, routesToTasks(mission.route)));
       return res;
     } finally {
       busyRef.current = false;
@@ -78,5 +83,33 @@ export function useLoadMission() {
     </Dialog>
   );
 
-  return { loadMission, loading, lowBatteryDialog };
+  const warningsDialog = (
+    <Dialog open={warnings.length > 0} onClose={() => setWarnings([])} maxWidth="sm" fullWidth>
+      <DialogTitle>Mission loaded, with warnings</DialogTitle>
+      <DialogContent>
+        <DialogContentText component="div">
+          {warnings.map((warning, i) => (
+            <div key={`${problemWhere(warning)}-${i}`}>
+              <strong>{problemWhere(warning) || 'mission'}</strong>: {warning.message}
+            </div>
+          ))}
+        </DialogContentText>
+      </DialogContent>
+      <DialogActions>
+        <Button autoFocus onClick={() => setWarnings([])}>
+          OK
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+
+  // One element for the caller to render: both dialogs of a load live here.
+  const dialogs = (
+    <>
+      {lowBatteryDialog}
+      {warningsDialog}
+    </>
+  );
+
+  return { loadMission, loading, lowBatteryDialog: dialogs };
 }

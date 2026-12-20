@@ -615,7 +615,9 @@ not offered, a number out of range, an unknown key → ERROR, located (`{ level,
 `formatProblem` → `T1 · wp 2 · action.gimbal: …`). It refuses every load: manual (`/missions/load` → 400 with
 `problems`), automatic (`initMission` → mission error) and the bare `LoadMission` command (MCP; in
 `sendToDevice`). A device that does not exist is a WARNING (the task fails and skips its dependents, as before).
-`POST /missions/check` returns `{ ok, problems }` without loading: the editor's Validate button.
+`POST /missions/check` returns `{ ok, problems }` without loading: the editor's Validate button. A manual load that the
+validator lets through answers `{ missionId, planId, results, warnings }`, `warnings` being its non-refusing problems
+(same located shape, `[]` when none); the other loads (`initMission`, the bare `LoadMission` command) do not report them.
 **Geometry on the wing** (VTOL / fixed wing) is a WARNING, never a refusal: estimates from the device model's
 `speeds.fixed_wing`, `limits.min_turn_radius` / `min_fixed_wing_altitude` and `vtol.*` (standard_vtol: PX4 SITL
 parameter values, each named in its file). Walking the route with its `vtol_transition`s, it checks room for the

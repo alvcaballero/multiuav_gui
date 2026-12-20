@@ -88,7 +88,11 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 
 ## Server — Misiones
 
-- [ ] **Mostrar los warnings del validador al cargar**, no solo con el botón Validar (Server + Client)
+- [ ] **Probar en el navegador el diálogo de warnings al cargar** (Client)
+  - `POST /missions/load` ya responde `warnings` y `useLoadMission` los muestra en un diálogo tras cargar (sin los de
+    batería baja de las raíces, que se preguntaron antes). Sin probar en el navegador: una misión con un dispositivo
+    inexistente, y que Menu y Navbar lo muestren una sola vez. Las otras vías de carga (`initMission`, MCP) no los
+    muestran: el warning solo queda en la respuesta
 
 - [ ] **Validar mientras se edita** (con debounce) y marcar el waypoint con error dentro del editor (Client)
   - Hoy: lista de problemas + click
