@@ -1303,6 +1303,7 @@ Sistema dinámico para registrar tipos de elementos de inspección (torres eléc
 | GET    | `/api/markers/types/:id/definition/evaluated` | La definición evaluada UNA vez por tipo (`evaluateDefinition`): JSON con cada expresión como número y las anclas expandidas; el estado queda como forma lineal `{state, scale, offset, azim_front}` para que el planner lo resuelva por instancia. `format` pasa de `insem/<v>` a `insem-evaluated/<v>`. 422 si el archivo guardado no evalúa (una expresión que usa el estado, un `format` que no es `insem/<v>`) |
 | POST   | `/api/markers/types/:id/definition`      | Valida y sube `definition.yaml` (400 si es un documento evaluado, `insem-evaluated/`: se guarda la fuente) |
 | POST   | `/api/markers/types/:id/definition/model`| Resuelve la definición a árbol de links/geometrías para preview 3D |
+| POST   | `/api/markers/definitions/evaluate`      | Dry run de `.../definition/evaluated` sobre una definición NO guardada: `{content}` → el mismo `evaluateDefinition`, no guarda nada. 200 con el documento evaluado, 422 `{error, link, expression}` si no evalúa (también YAML inválido), 400 sin `content`. Lo usa el agente `modeler` de `gcs_eevee_assistant` antes de proponer un tipo |
 
 ### La definición: un solo evaluador
 

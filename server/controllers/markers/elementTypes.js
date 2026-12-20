@@ -193,6 +193,27 @@ export const elementTypesController = {
     }
   },
 
+  // Dry run of serveEvaluatedDefinition on a definition that is not stored: `{content}`
+  // in the body, the same evaluateDefinition, nothing saved. For whoever writes a
+  // definition before uploading it (the modeler agent): the per-type rules (the state
+  // only through the linear form, `format: insem/<v>`) are checked by the GCS itself.
+  // 422 like the stored file: the request is fine, the definition is not.
+  async evaluateDefinitionContent(req, res) {
+    const content = req.body?.content;
+    if (typeof content !== 'string' || !content.trim()) {
+      return res.status(400).json({ error: 'Body must be {"content": "<definition YAML>"}' });
+    }
+    try {
+      res.json(evaluateDefinition(content));
+    } catch (error) {
+      if (error instanceof DefinitionResolveError) {
+        return res.status(422).json({ error: error.message, link: error.link, expression: error.expression });
+      }
+      logger.error('Error evaluating posted definition', { error: error.message });
+      res.status(500).json({ error: error.message });
+    }
+  },
+
   // Resolves the definition file into a plain link tree (expressions already
   // evaluated) for the "Comprobar YAML" 3D comparison viewer. `content` in
   // the body, when present, is evaluated directly instead of the file on

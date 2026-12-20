@@ -33,6 +33,8 @@ markersRouter.get('/types/:id/model', elementTypesController.serveModel);
 markersRouter.get('/types/:id/definition', elementTypesController.serveDefinition);
 markersRouter.get('/types/:id/definition/evaluated', elementTypesController.serveEvaluatedDefinition);
 markersRouter.post('/types/:id/definition/model', elementTypesController.resolveDefinition);
+// Evaluar una definición sin guardarla (dry run de /types/:id/definition/evaluated)
+markersRouter.post('/definitions/evaluate', elementTypesController.evaluateDefinitionContent);
 markersRouter.post(
   '/types/:id/icon',
   requireEditableType,

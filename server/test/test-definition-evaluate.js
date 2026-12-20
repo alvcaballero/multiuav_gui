@@ -254,6 +254,53 @@ describe('upload refuses an evaluated document', () => {
   });
 });
 
+describe('POST /definitions/evaluate: the same evaluation, nothing stored', () => {
+  async function call(body) {
+    const { elementTypesController } = await import('../controllers/markers/elementTypes.js');
+    const reply = {};
+    const res = {
+      status(code) {
+        reply.status = code;
+        return this;
+      },
+      json(body) {
+        reply.body = body;
+        reply.status ??= 200;
+        return this;
+      },
+    };
+    await elementTypesController.evaluateDefinitionContent({ body }, res);
+    return reply;
+  }
+
+  test('200 with exactly what evaluateDefinition gives', async () => {
+    const reply = await call({ content: BASE });
+    assert.equal(reply.status, 200);
+    assert.deepEqual(reply.body, evaluateDefinition(BASE));
+  });
+
+  test('422 naming the path and the expression when it does not evaluate', async () => {
+    const reply = await call({ content: BASE.replace('top_z: "height - 1"', 'top_z: "height - hook_m"') });
+    assert.equal(reply.status, 422);
+    assert.match(reply.body.error, /hook_m/);
+    assert.ok(reply.body.link);
+  });
+
+  test('422 on YAML that does not parse', async () => {
+    const reply = await call({ content: 'links: [a, b' });
+    assert.equal(reply.status, 422);
+    assert.match(reply.body.error, /Invalid YAML/);
+  });
+
+  test('400 without content', async () => {
+    for (const body of [undefined, {}, { content: '' }, { content: 42 }]) {
+      const reply = await call(body);
+      assert.equal(reply.status, 400, JSON.stringify(body));
+      assert.match(reply.body.error, /content/);
+    }
+  });
+});
+
 // The factory definitions (migrated to the linear form in phase 1 step 3): every one of them
 // evaluates per type, so the endpoint never answers 422 for a built-in type.
 describe('factory definitions evaluate per type', () => {
