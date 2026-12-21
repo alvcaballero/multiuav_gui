@@ -341,7 +341,7 @@ const WaypointRouteList = ({
         component="div"
         sx={{ minHeight: 38, '&.Mui-expanded': { minHeight: 38 } }}
       >
-        <Typography variant="body2" sx={{ fontWeight: 500, flexShrink: 0 }}>
+        <Typography variant="body2" sx={{ flexShrink: 0 }}>
           {`WP ${indexWp}`}
         </Typography>
         {xyz && (

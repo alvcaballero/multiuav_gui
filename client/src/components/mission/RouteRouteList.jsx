@@ -381,7 +381,6 @@ const RouteRoutesList = ({
         <Typography
           variant="body2"
           sx={{
-            fontWeight: 600,
             flexShrink: 0,
             whiteSpace: 'nowrap',
             color,
@@ -389,7 +388,7 @@ const RouteRoutesList = ({
         >
           {(route.task_id ?? `Route ${index}`) + (route.action ? ` · ${route.action}` : '')}
         </Typography>
-        <Typography variant="body2" noWrap sx={{ color: 'text.secondary', minWidth: 0, flex: 1 }}>
+        <Typography variant="caption" noWrap sx={{ color: 'text.secondary', minWidth: 0, flex: 1 }}>
           {routeSubtitle}
           {route.depends_on?.length > 0 && ` ← ${route.depends_on.join(', ')}`}
         </Typography>

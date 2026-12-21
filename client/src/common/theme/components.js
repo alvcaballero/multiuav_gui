@@ -68,6 +68,18 @@ export default {
         '&.Mui-expanded': {
           marginBlock: theme.spacing(0.75),
         },
+        // Uniform typography across all AccordionSummary headers: primary titles share
+        // one size & medium weight, while captions remain subtle secondary metadata.
+        '& > .MuiTypography-body1, & > .MuiTypography-body2': {
+          fontSize: '0.875rem',
+          fontWeight: 400,
+          lineHeight: 1.4,
+        },
+        '& > .MuiTypography-caption': {
+          fontSize: '0.75rem',
+          fontWeight: 400,
+          lineHeight: 1.4,
+        },
       }),
     },
   },

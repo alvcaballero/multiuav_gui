@@ -244,7 +244,7 @@ const SceneMarkersPanel = memo(() => {
                 onChange={(_, open) => setExpandedBase(open ? idx : false)}
               >
                 <AccordionSummary expandIcon={<ExpandMoreIcon fontSize="small" />} component="div">
-                  <Typography variant="body2" noWrap sx={{ flex: 1, fontWeight: 500 }}>
+                  <Typography variant="body2" noWrap sx={{ flex: 1 }}>
                     {base.name || `Base ${idx}`}
                   </Typography>
                   <Chip
@@ -306,7 +306,7 @@ const SceneMarkersPanel = memo(() => {
                 onChange={(_, open) => setExpandedElem(open ? realGIdx : false)}
               >
                 <AccordionSummary expandIcon={<ExpandMoreIcon fontSize="small" />}>
-                  <Typography variant="body2" noWrap sx={{ flex: 1, fontWeight: 500 }}>
+                  <Typography variant="body2" noWrap sx={{ flex: 1 }}>
                     {group.name || `Group ${realGIdx}`}
                   </Typography>
                   <Typography variant="caption" color="text.secondary" noWrap>

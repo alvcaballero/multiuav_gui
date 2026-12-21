@@ -179,7 +179,7 @@ const PlanningTab = ({
 
         <Accordion defaultExpanded>
           <AccordionSummary expandIcon={<ExpandMore fontSize="small" />} component="div">
-            <Typography variant="body2" sx={{ fontWeight: 600, flexShrink: 0 }}>
+            <Typography variant="body2" sx={{ flexShrink: 0 }}>
               Inspect
             </Typography>
             <Tooltip

@@ -105,7 +105,7 @@ const BaseSettings = ({
         return (
           <Accordion key={rowKey} expanded={isOpen} onChange={handleChange(`base-${rowKey}`)}>
             <AccordionSummary expandIcon={<ExpandMore fontSize="small" />} component="div">
-              <Typography variant="body2" noWrap sx={{ fontWeight: 600, minWidth: 0, flex: 1 }}>
+              <Typography variant="body2" noWrap sx={{ minWidth: 0, flex: 1 }}>
                 {baseLabel(base, baseIndex, type)}
               </Typography>
               {assignment?.device?.name ? (
@@ -254,11 +254,9 @@ const BaseSettings = ({
                     <Accordion sx={{ bgcolor: 'action.hover' }}>
                       <AccordionSummary
                         expandIcon={<ExpandMore fontSize="small" />}
-                        sx={{ minHeight: 34, '&.Mui-expanded': { minHeight: 34 } }}
+                        sx={{ minHeight: 36, '&.Mui-expanded': { minHeight: 36 } }}
                       >
-                        <Typography variant="caption" sx={{ fontWeight: 600 }}>
-                          Base details & position
-                        </Typography>
+                        <Typography variant="body2">Base details & position</Typography>
                       </AccordionSummary>
                       <AccordionDetails
                         sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}
