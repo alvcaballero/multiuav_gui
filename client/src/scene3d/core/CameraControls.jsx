@@ -1,17 +1,24 @@
 import { useEffect, useRef } from 'react';
 import { useThree, useFrame, invalidate as r3fInvalidate } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
-import { useSelector } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import * as THREE from 'three';
-import { LatLon2XYZ } from './convertion';
+import { LatLon2XYZ, XYZ2LatLon } from './convertion';
 import { deviceObjectName } from '../scene/R3FDevices';
+import { sessionActions } from '../../store';
+import SpeedStreaks from './SpeedStreaks';
+
+const BASE_MOVE_SPEED = 2; // 2x faster than the previous 1 u/frame
+const BOOST_MULTIPLIER = 2.5; // Shift boost
+const BASE_FOV = 35;
+const BOOST_FOV = 48;
 
 export default function CameraControls({ controlsRef: externalRef }) {
   const { camera, scene } = useThree();
   const internalRef = useRef();
   const controlsRef = externalRef ?? internalRef;
-  const moveSpeed = 1;
   const lastAzimuthRef = useRef(null);
+  const motionRef = useRef({ speed: 0, boost: false, localDir: new THREE.Vector3(0, 0, -1) });
 
   useEffect(() => {
     const handleOrientNorth = () => {
@@ -63,10 +70,14 @@ export default function CameraControls({ controlsRef: externalRef }) {
     };
   }, [camera, controlsRef]);
 
+  const dispatch = useDispatch();
   const mapFollow = useSelector((state) => state.devices.follow);
   const selectedDeviceId = useSelector((state) => state.devices.selectedId);
   const followPosition = useSelector((state) => state.session.positions[selectedDeviceId]);
   const origin3d = useSelector((state) => state.session.scene3d.origin);
+  const sceneRange = useSelector((state) => state.session.scene3d.range);
+  const prevOriginRef = useRef(origin3d);
+  const pendingRecenterRef = useRef(false);
 
   // Fallback follow target from raw telemetry, for when the device is not drawn (devices layer hidden).
   // While it is drawn, the camera follows its interpolated group instead: two different smoothings of
@@ -78,6 +89,37 @@ export default function CameraControls({ controlsRef: externalRef }) {
   const followLockedRef = useRef(false);
   const _followPosRef = useRef(null);
   if (_followPosRef.current === null) _followPosRef.current = new THREE.Vector3();
+
+  // Seamless floating-origin shift: when origin3d recenters onto a point the camera was already
+  // looking near (e.g. while following a drone), shift camera & target by the exact same delta
+  // so there is zero visual jump. If origin jumped to a distant place (Pegman / another city),
+  // leave the camera near the new (0, 0, 0).
+  useEffect(() => {
+    pendingRecenterRef.current = false;
+    const prev = prevOriginRef.current;
+    prevOriginRef.current = origin3d;
+    if (!prev || !origin3d || (prev.lat === origin3d.lat && prev.lng === origin3d.lng)) return;
+
+    const controls = controlsRef.current;
+    if (!controls) return;
+
+    const delta = LatLon2XYZ(prev, origin3d);
+    const dx = delta[0];
+    const dz = -delta[1];
+    const distToNewOrigin = Math.hypot(controls.target.x - dx, controls.target.z - dz);
+    if (distToNewOrigin <= Math.max(sceneRange, 1000)) {
+      controls.target.x -= dx;
+      controls.target.z -= dz;
+      camera.position.x -= dx;
+      camera.position.z -= dz;
+      if (followTargetRef.current) {
+        followTargetRef.current.x -= dx;
+        followTargetRef.current.z -= dz;
+      }
+      controls.update();
+      r3fInvalidate();
+    }
+  }, [origin3d, sceneRange, camera, controlsRef]);
 
   useEffect(() => {
     if (!mapFollow || !followPosition?.latitude) return;
@@ -110,20 +152,29 @@ export default function CameraControls({ controlsRef: externalRef }) {
     ArrowDown: false,
     ArrowLeft: false,
     ArrowRight: false,
+    Shift: false,
   });
 
   useEffect(() => {
     const handleKeyDown = (event) => {
       // Already handled elsewhere (e.g. the device page's manual control uses the same keys).
       if (event.defaultPrevented) return;
+      if (event.key === 'Shift') {
+        keysRef.current.Shift = true;
+        return;
+      }
       // For WASD keys, convert to lowercase
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
       if (keysRef.current.hasOwnProperty(key)) {
         keysRef.current[key] = true;
+        keysRef.current.Shift = event.shiftKey;
+        r3fInvalidate();
       }
     };
 
     const handleKeyUp = (event) => {
+      keysRef.current.Shift = event.shiftKey;
+      if (event.key === 'Shift') return;
       // For WASD keys, convert to lowercase
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
       if (keysRef.current.hasOwnProperty(key)) {
@@ -131,12 +182,20 @@ export default function CameraControls({ controlsRef: externalRef }) {
       }
     };
 
+    const handleBlur = () => {
+      Object.keys(keysRef.current).forEach((k) => {
+        keysRef.current[k] = false;
+      });
+    };
+
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleBlur);
 
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleBlur);
     };
   }, []);
 
@@ -183,16 +242,25 @@ export default function CameraControls({ controlsRef: externalRef }) {
       didMove = true;
     }
 
-    _dirRef.current.set(0, 0, 0);
-    if (keysRef.current.w || keysRef.current.ArrowUp) _dirRef.current.z -= moveSpeed;
-    if (keysRef.current.s || keysRef.current.ArrowDown) _dirRef.current.z += moveSpeed;
-    if (keysRef.current.a || keysRef.current.ArrowLeft) _dirRef.current.x -= moveSpeed;
-    if (keysRef.current.d || keysRef.current.ArrowRight) _dirRef.current.x += moveSpeed;
-    if (keysRef.current.q) _dirRef.current.y += moveSpeed;
-    if (keysRef.current.e) _dirRef.current.y -= moveSpeed;
+    const boost = keysRef.current.Shift;
+    const step = BASE_MOVE_SPEED * (boost ? BOOST_MULTIPLIER : 1);
 
-    if (_dirRef.current.lengthSq() > 0) {
-      _dirRef.current.applyQuaternion(camera.quaternion);
+    _dirRef.current.set(0, 0, 0);
+    if (keysRef.current.w || keysRef.current.ArrowUp) _dirRef.current.z -= 1;
+    if (keysRef.current.s || keysRef.current.ArrowDown) _dirRef.current.z += 1;
+    if (keysRef.current.a || keysRef.current.ArrowLeft) _dirRef.current.x -= 1;
+    if (keysRef.current.d || keysRef.current.ArrowRight) _dirRef.current.x += 1;
+    if (keysRef.current.q) _dirRef.current.y += 1;
+    if (keysRef.current.e) _dirRef.current.y -= 1;
+
+    const isKeyMoving = _dirRef.current.lengthSq() > 0;
+    if (isKeyMoving) {
+      _dirRef.current.normalize();
+      motionRef.current.localDir.copy(_dirRef.current);
+      motionRef.current.speed = step;
+      motionRef.current.boost = boost;
+
+      _dirRef.current.multiplyScalar(step).applyQuaternion(camera.quaternion);
       const newY = camera.position.y + _dirRef.current.y;
 
       if (newY >= minHeight) {
@@ -206,6 +274,17 @@ export default function CameraControls({ controlsRef: externalRef }) {
         controls.target.y = minHeight;
       }
       controls.update();
+      didMove = true;
+    } else {
+      motionRef.current.speed = 0;
+      motionRef.current.boost = false;
+    }
+
+    // Dynamic FOV kick reserved for Shift turbo boost.
+    const targetFov = isKeyMoving && boost ? BOOST_FOV : BASE_FOV;
+    if (Math.abs(camera.fov - targetFov) > 0.05) {
+      camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 6, Math.min(delta, 0.1));
+      camera.updateProjectionMatrix();
       didMove = true;
     }
 
@@ -225,23 +304,42 @@ export default function CameraControls({ controlsRef: externalRef }) {
       didMove = true;
     }
 
+    // Floating origin on manual camera pan: when the user pans past half the ground range,
+    // recenter origin3d so nearby markers, devices and raster tiles spawn automatically.
+    if (
+      !mapFollow &&
+      !pendingRecenterRef.current &&
+      origin3d &&
+      Math.hypot(controls.target.x, controls.target.z) > sceneRange / 2
+    ) {
+      pendingRecenterRef.current = true;
+      dispatch(
+        sessionActions.updateScene3dOrigin(
+          XYZ2LatLon(origin3d, controls.target.x, controls.target.z),
+        ),
+      );
+    }
+
     if (didMove) r3fInvalidate();
   });
 
   return (
-    <OrbitControls
-      ref={controlsRef}
-      camera={camera}
-      enableDamping
-      dampingFactor={0.05}
-      rotateSpeed={0.5}
-      zoomSpeed={1}
-      panSpeed={1}
-      minDistance={1}
-      maxDistance={100}
-      minPolarAngle={0}
-      maxPolarAngle={Math.PI / 2}
-      minY={minHeight} // Minimum height restriction for target
-    />
+    <>
+      <OrbitControls
+        ref={controlsRef}
+        camera={camera}
+        enableDamping
+        dampingFactor={0.08}
+        screenSpacePanning={false}
+        rotateSpeed={0.85}
+        zoomSpeed={1}
+        panSpeed={1}
+        minDistance={2}
+        maxDistance={1500}
+        minPolarAngle={0}
+        maxPolarAngle={Math.PI / 2 - 0.05}
+      />
+      <SpeedStreaks motionRef={motionRef} />
+    </>
   );
 }

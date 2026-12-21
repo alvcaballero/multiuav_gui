@@ -75,3 +75,19 @@ export const LatLon2XYZObj = (origin, items, maxDistance = 1000) => {
 
   return { ...items, pos: [distance.x, distance.y, items.alt] };
 };
+
+// Inverse of LatLon2XYZ for R3F scene coordinates (X = East, Z = South / -North).
+export const XYZ2LatLon = (origin, xEast, zSouth) => {
+  const originMerc = maplibregl.MercatorCoordinate.fromLngLat(
+    { lng: origin.lng, lat: origin.lat },
+    origin.alt ?? 0,
+  );
+  const mercatorPerMeter = originMerc.meterInMercatorCoordinateUnits();
+  const targetMerc = new maplibregl.MercatorCoordinate(
+    originMerc.x + xEast * mercatorPerMeter,
+    originMerc.y + zSouth * mercatorPerMeter,
+    originMerc.z,
+  );
+  const { lat, lng } = targetMerc.toLngLat();
+  return { lat, lng, alt: origin.alt ?? 400 };
+};

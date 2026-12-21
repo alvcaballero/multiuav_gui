@@ -3,7 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useSelector } from 'react-redux';
 import * as THREE from 'three';
 import { getModelPath } from '../models/ModelLoader.jsx';
-import { LatLon2XYZObj } from '../core/convertion';
+import { LatLon2XYZ, LatLon2XYZObj } from '../core/convertion';
 import { useGLTF, useHelper } from '@react-three/drei';
 import R3FLidarCloud from '../lidar/R3FLidarCloud';
 
@@ -51,9 +51,10 @@ const _qPitch = new THREE.Quaternion();
 const _axisY = new THREE.Vector3(0, 1, 0);
 const _axisX = new THREE.Vector3(1, 0, 0);
 
-const Device = ({ id, loc, isSelected, model3d }) => {
+const Device = ({ id, loc, isSelected, model3d, origin3d }) => {
   const meshRef = useRef();
   const camRef = useRef();
+  const originRef = useRef(origin3d);
   const { invalidate } = useThree();
 
   // From where the drone was drawn when the last sample arrived, to that sample, over `duration` ms.
@@ -128,6 +129,33 @@ const Device = ({ id, loc, isSelected, model3d }) => {
     const m = motionRef.current;
     const mesh = meshRef.current;
     const yaw = course !== undefined ? -(course * Math.PI) / 180 : m.toYaw;
+
+    // If only the 3D origin shifted (floating-origin recenter), shift the current mesh and
+    // active interpolation endpoints by the exact same delta so the drone never flies across
+    // the scene during recentering.
+    const prevOrigin = originRef.current;
+    if (
+      prevOrigin &&
+      origin3d &&
+      (prevOrigin.lat !== origin3d.lat || prevOrigin.lng !== origin3d.lng)
+    ) {
+      originRef.current = origin3d;
+      const delta = LatLon2XYZ(prevOrigin, origin3d);
+      const dx = delta[0];
+      const dz = -delta[1];
+      if (mesh) {
+        mesh.position.x -= dx;
+        mesh.position.z -= dz;
+      }
+      if (m.lastSample !== null) {
+        m.from.x -= dx;
+        m.from.z -= dz;
+        m.to.set(x, y, z);
+        invalidate();
+        return;
+      }
+    }
+
     if (m.lastSample === null || !mesh) {
       m.from.set(x, y, z);
       m.fromYaw = yaw;
@@ -140,7 +168,7 @@ const Device = ({ id, loc, isSelected, model3d }) => {
     m.toYaw = m.fromYaw + shortestAngle(m.fromYaw, yaw);
     retime(m, performance.now());
     invalidate();
-  }, [x, y, z, course, invalidate]);
+  }, [x, y, z, course, origin3d, invalidate]);
 
   useEffect(() => {
     if (gimbalPitch === undefined) return;
@@ -208,6 +236,7 @@ const R3FDevices = () => {
   const positions = useSelector((state) => state.session.positions);
   const selectedDeviceId = useSelector((state) => state.devices.selectedId);
   const origin3d = useSelector((state) => state.session.scene3d.origin);
+  const range = useSelector((state) => state.session.scene3d.range);
 
   const positionxyz = useMemo(() => {
     const pos = Object.values(positions).map((item) => ({
@@ -216,7 +245,9 @@ const R3FDevices = () => {
       lat: item.hasOwnProperty('latitude') ? item.latitude : origin3d.lat,
       alt: item.attributes?.home ? item.altitude - item.attributes.home[2] : (item.altitude ?? 0),
     }));
-    const posxyz = LatLon2XYZObj(origin3d, pos, 1000);
+    // Match R3DMarkers spawn radius (beyond CAMERA_FAR + recenter threshold) to avoid pop-in.
+    const spawnRange = Math.max(range, 2600);
+    const posxyz = LatLon2XYZObj(origin3d, pos, spawnRange);
     return posxyz.map((item) => ({
       ...item,
       name: devices[item.deviceId]?.name,
@@ -224,7 +255,7 @@ const R3FDevices = () => {
       gimbalPitch: positions[item.deviceId]?.attributes?.gimbal?.[0] ?? 0,
       gimbalYaw: positions[item.deviceId]?.attributes?.gimbal?.[2] ?? 0,
     }));
-  }, [origin3d, positions, devices]);
+  }, [origin3d, range, positions, devices]);
 
   return (
     <>
@@ -235,6 +266,7 @@ const R3FDevices = () => {
           loc={item}
           isSelected={String(selectedDeviceId) === String(item.deviceId)}
           model3d={devices[item.deviceId]?.platform?.model3d}
+          origin3d={origin3d}
         />
       ))}
     </>

@@ -23,7 +23,7 @@ import ObstacleAvoidanceSensors from '../../common/components/ObstacleAvoidanceS
 import { CAUTION_DISTANCE, obstacleColor } from '../../common/util/obstacles';
 import { DEFAULT_LIDAR_LEVEL, LIDAR_LEVELS } from '../../common/util/lidarFrame';
 import { contrastText } from '../../common/theme/palette';
-import { devicesActions, sessionActions } from '../../store';
+import { devicesActions } from '../../store';
 import { blink } from './animations';
 
 // three.js is heavy: only download the 3D scene when it is first shown.
@@ -217,13 +217,6 @@ const geometryFor = (view) => {
   return { camera: FULL, map: PIP };
 };
 
-// Equirectangular distance in meters; plenty for "is it inside the 3D ground".
-const metersBetween = (a, b) =>
-  Math.hypot(
-    (b.lat - a.lat) * 111320,
-    (b.lng - a.lng) * 111320 * Math.cos((a.lat * Math.PI) / 180),
-  );
-
 const fixed = (value, digits = 1) => (value == null ? '—' : Number(value).toFixed(digits));
 
 // Why the server refused the lidar viewer (server/models/lidar/lidarStream.js › LIDAR_REJECT)
@@ -377,20 +370,6 @@ const DeviceStage = ({
     if (is3d) dispatch(devicesActions.updateFollow(true));
   }, [is3d, dispatch]);
 
-  // The 3D ground is only built around the scene origin (scene3d.range meters). The origin is
-  // global (last mission/Pegman, or the default) and SelectDevice3D only recenters when the
-  // selection CHANGES, which never happens here: the UAV is selected before the scene mounts.
-  // So move the origin onto the UAV when it is outside the ground.
-  const sceneOrigin = useSelector((state) => state.session.scene3d.origin);
-  const sceneRange = useSelector((state) => state.session.scene3d.range);
-  const latitude = position?.latitude;
-  const longitude = position?.longitude;
-  useEffect(() => {
-    if (!is3d || latitude == null) return;
-    if (metersBetween(sceneOrigin, { lat: latitude, lng: longitude }) <= sceneRange / 2) return;
-    // alt 400: same origin altitude SelectDevice3D uses.
-    dispatch(sessionActions.updateScene3dOrigin({ lat: latitude, lng: longitude, alt: 400 }));
-  }, [is3d, latitude, longitude, sceneOrigin, sceneRange, dispatch]);
   const pipBorder = theme.palette.text.primary;
 
   return (

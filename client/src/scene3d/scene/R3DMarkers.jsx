@@ -190,9 +190,15 @@ const R3DMarkers = ({ elements, showBoundingBoxes = true }) => {
       ...element,
       pos: [posxyz[index][0], posxyz[index][2], -posxyz[index][1]],
     }));
+    // Spawn beyond CAMERA_FAR (2000 m) + recenter threshold (500 m) so objects always
+    // mount behind the fog and emerge smoothly instead of popping in visibly.
+    const spawnRange = Math.max(range, 2600);
     return elementxyz.filter(
       (item) =>
-        item.pos[0] > -range && item.pos[0] < range && item.pos[2] > -range && item.pos[2] < range,
+        item.pos[0] > -spawnRange &&
+        item.pos[0] < spawnRange &&
+        item.pos[2] > -spawnRange &&
+        item.pos[2] < spawnRange,
     );
   }, [origin3d, elements, range]);
 
