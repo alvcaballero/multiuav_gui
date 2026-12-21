@@ -24,9 +24,17 @@ const SelectDevice3D = () => {
   const latitude = position?.latitude;
   const longitude = position?.longitude;
 
-  // Recenter when switching to another selected device.
+  // Recenter and focus camera when switching to another selected device.
   useEffect(() => {
     if (selectedDeviceId !== previousDeviceIdRef.current && latitude != null && longitude != null) {
+      const alt = position?.attributes?.home
+        ? position.altitude - position.attributes.home[2]
+        : (position?.altitude ?? 0);
+      window.dispatchEvent(
+        new CustomEvent('camera-focus-device', {
+          detail: { deviceId: selectedDeviceId, lat: latitude, lng: longitude, alt },
+        }),
+      );
       dispatch(
         sessionActions.updateScene3dOrigin({
           lng: longitude,
@@ -36,7 +44,7 @@ const SelectDevice3D = () => {
       );
     }
     previousDeviceIdRef.current = selectedDeviceId;
-  }, [selectedDeviceId, latitude, longitude, dispatch]);
+  }, [selectedDeviceId, latitude, longitude, position, dispatch]);
 
   // Floating origin: while following a device, recenter the 3D origin whenever it moves
   // past half the ground range so Float32 precision and raster/offline bounds stay centered.

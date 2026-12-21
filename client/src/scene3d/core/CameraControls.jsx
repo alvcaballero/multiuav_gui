@@ -81,6 +81,8 @@ export default function CameraControls({ controlsRef: externalRef, underwaterVie
   const sceneRange = useSelector((state) => state.session.scene3d.range);
   const prevOriginRef = useRef(origin3d);
   const pendingRecenterRef = useRef(false);
+  const skipNextOriginShiftRef = useRef(false);
+  const focusAnimRef = useRef(null);
 
   // Fallback follow target from raw telemetry, for when the device is not drawn (devices layer hidden).
   // While it is drawn, the camera follows its interpolated group instead: two different smoothings of
@@ -93,14 +95,58 @@ export default function CameraControls({ controlsRef: externalRef, underwaterVie
   const _followPosRef = useRef(null);
   if (_followPosRef.current === null) _followPosRef.current = new THREE.Vector3();
 
+  // Cancel any one-shot device focus animation if the user interacts with OrbitControls.
+  useEffect(() => {
+    const controls = controlsRef.current;
+    if (!controls) return undefined;
+    const cancelFocus = () => {
+      focusAnimRef.current = null;
+    };
+    controls.addEventListener('start', cancelFocus);
+    return () => controls.removeEventListener('start', cancelFocus);
+  }, [controlsRef]);
+
+  // Focus and frame the newly selected device at (0, alt, 0) after SelectDevice3D recenters origin3d.
+  useEffect(() => {
+    const handleFocusDevice = (event) => {
+      const controls = controlsRef.current;
+      if (!controls) return;
+      const alt = Number.isFinite(event.detail?.alt) ? event.detail.alt : 0;
+      const targetY = !underwaterView && alt < 0 ? 0 : alt;
+
+      // Preserve current horizontal viewing azimuth so switching robots doesn't spin the world.
+      const offset = camera.position.clone().sub(controls.target);
+      const horizLen = Math.hypot(offset.x, offset.z);
+      const dirX = horizLen > 1e-3 ? offset.x / horizLen : 0.707;
+      const dirZ = horizLen > 1e-3 ? offset.z / horizLen : 0.707;
+      const dist = THREE.MathUtils.clamp(offset.length(), 25, 80);
+      const camY = Math.max(underwaterView ? -140 : 2, targetY + dist * 0.45);
+
+      skipNextOriginShiftRef.current = true;
+      followLockedRef.current = false;
+      focusAnimRef.current = {
+        target: new THREE.Vector3(0, targetY, 0),
+        cameraPos: new THREE.Vector3(dirX * dist, camY, dirZ * dist),
+      };
+      r3fInvalidate();
+    };
+
+    window.addEventListener('camera-focus-device', handleFocusDevice);
+    return () => window.removeEventListener('camera-focus-device', handleFocusDevice);
+  }, [camera, controlsRef, underwaterView]);
+
   // Seamless floating-origin shift: when origin3d recenters onto a point the camera was already
   // looking near (e.g. while following a drone), shift camera & target by the exact same delta
-  // so there is zero visual jump. If origin jumped to a distant place (Pegman / another city),
-  // leave the camera near the new (0, 0, 0).
+  // so there is zero visual jump. If origin jumped to a distant place (Pegman / another city)
+  // or a device focus jump is active, leave the camera to frame the new (0, 0, 0).
   useEffect(() => {
     pendingRecenterRef.current = false;
     const prev = prevOriginRef.current;
     prevOriginRef.current = origin3d;
+    if (skipNextOriginShiftRef.current) {
+      skipNextOriginShiftRef.current = false;
+      return;
+    }
     if (!prev || !origin3d || (prev.lat === origin3d.lat && prev.lng === origin3d.lng)) return;
 
     const controls = controlsRef.current;
@@ -262,8 +308,27 @@ export default function CameraControls({ controlsRef: externalRef, underwaterVie
     const controls = controlsRef.current;
     let didMove = false;
 
+    // One-shot smooth framing onto a newly selected device (target + camera altitude & distance).
+    if (focusAnimRef.current) {
+      const { target: goalTarget, cameraPos: goalCam } = focusAnimRef.current;
+      const alpha = 1 - Math.exp(-8 * Math.min(delta, 0.1));
+      controls.target.lerp(goalTarget, alpha);
+      camera.position.lerp(goalCam, alpha);
+      controls.update();
+      didMove = true;
+      if (
+        controls.target.distanceToSquared(goalTarget) < 0.05 &&
+        camera.position.distanceToSquared(goalCam) < 0.05
+      ) {
+        controls.target.copy(goalTarget);
+        camera.position.copy(goalCam);
+        controls.update();
+        focusAnimRef.current = null;
+      }
+    }
+
     let followTarget = null;
-    if (mapFollow) {
+    if (mapFollow && !focusAnimRef.current) {
       const name = deviceObjectName(selectedDeviceId);
       let obj = followObjectRef.current;
       // Look it up again when the selection changed or the object left the scene (remount).
@@ -319,6 +384,7 @@ export default function CameraControls({ controlsRef: externalRef, underwaterVie
 
     const isKeyMoving = _dirRef.current.lengthSq() > 0;
     if (isKeyMoving) {
+      focusAnimRef.current = null;
       _dirRef.current.normalize();
       motionRef.current.localDir.copy(_dirRef.current);
       motionRef.current.speed = step;
