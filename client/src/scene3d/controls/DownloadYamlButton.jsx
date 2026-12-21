@@ -1,12 +1,11 @@
 import { useCallback } from 'react';
-import { IconButton, Tooltip } from '@mui/material';
 import DownloadIcon from '@mui/icons-material/Download';
 import { useSelector } from 'react-redux';
 import { LatLon2XYZ } from '../core/convertion';
 import { modelKey } from '../models/ModelLoader.jsx';
 import YAML from 'yaml';
 import Scene3DControl from './registry/Scene3DControl';
-import { controlSurfaceStyle } from './controlStyles';
+import ControlButton from './ControlButton';
 
 const DownloadYamlButton = () => {
   const elements = useSelector((state) => state.session.markers);
@@ -101,11 +100,9 @@ const DownloadYamlButton = () => {
 
   return (
     <Scene3DControl corner="top-right">
-      <Tooltip title="Download Scene YAML">
-        <IconButton onClick={handleDownload} style={controlSurfaceStyle}>
-          <DownloadIcon color="primary" />
-        </IconButton>
-      </Tooltip>
+      <ControlButton title="Download Scene YAML" onClick={handleDownload}>
+        <DownloadIcon fontSize="small" />
+      </ControlButton>
     </Scene3DControl>
   );
 };

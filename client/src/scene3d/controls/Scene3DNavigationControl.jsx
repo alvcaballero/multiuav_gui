@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import Scene3DControl from './registry/Scene3DControl';
-import { controlSurfaceStyle } from './controlStyles';
+import { controlButtonStyle, controlDividerStyle, controlSurfaceStyle } from './controlStyles';
 
 const ZoomInIcon = () => (
   <svg xmlns="http://www.w3.org/2000/svg" width="29" height="29" fill="#333" viewBox="0 0 29 29">
@@ -54,21 +54,8 @@ const CompassIcon = ({ bearing }) => {
   );
 };
 
-const btnStyle = {
-  backgroundColor: 'transparent',
-  border: 0,
-  boxSizing: 'border-box',
-  cursor: 'pointer',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  height: '29px',
-  outline: 'none',
-  padding: 0,
-  width: '29px',
-};
-
-const dividerStyle = { borderTop: '1px solid #ddd' };
+const btnStyle = controlButtonStyle;
+const dividerStyle = controlDividerStyle;
 
 const containerStyle = {
   ...controlSurfaceStyle,

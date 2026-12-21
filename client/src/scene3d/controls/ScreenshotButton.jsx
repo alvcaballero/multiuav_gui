@@ -1,7 +1,6 @@
-import { IconButton, Tooltip } from '@mui/material';
 import PhotoCameraIcon from '@mui/icons-material/PhotoCamera';
 import Scene3DControl from './registry/Scene3DControl';
-import { controlSurfaceStyle } from './controlStyles';
+import ControlButton from './ControlButton';
 
 const ScreenshotButton = () => {
   const handleScreenshot = () => {
@@ -10,11 +9,9 @@ const ScreenshotButton = () => {
 
   return (
     <Scene3DControl corner="top-right">
-      <Tooltip title="Screenshot 3D scene">
-        <IconButton onClick={handleScreenshot} style={controlSurfaceStyle}>
-          <PhotoCameraIcon color="primary" />
-        </IconButton>
-      </Tooltip>
+      <ControlButton title="Screenshot 3D scene" onClick={handleScreenshot}>
+        <PhotoCameraIcon fontSize="small" />
+      </ControlButton>
     </Scene3DControl>
   );
 };

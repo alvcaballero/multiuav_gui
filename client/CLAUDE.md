@@ -246,6 +246,11 @@ The 3D view (React Three Fiber) has no MapLibre `map` object to call `addControl
   `position: absolute; top: <px>` offset — it stacks automatically below the existing controls
   in that corner. See `Scene3DNavigationControl.jsx`, `DownloadYamlButton.jsx`,
   `ScreenshotButton.jsx` for examples.
+- They LOOK like the 2D map's MapLibre controls: a single button is `ControlButton` (29 px white box, a
+  `fontSize="small"` icon in `#333`, `title` as its tooltip), a group of buttons uses `controlStyles.js`
+  (`controlSurfaceStyle`, `controlButtonStyle`, `controlDividerStyle`), and the corners keep MapLibre's 10 px
+  margin and gap. Never an MUI `IconButton` with a `primary` icon: it was 40 px and blue next to a 2D map of 29 px
+  dark ones.
 - `Scene3DControlProvider` must wrap the `<R3FCanvas>` (and its sibling control components) in
   `Scene3DCanvas.jsx`; controls themselves render as normal React siblings, not inside the canvas.
 

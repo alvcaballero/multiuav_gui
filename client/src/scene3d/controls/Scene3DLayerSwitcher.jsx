@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
-import { IconButton, Menu, MenuItem, ListItemText, Switch, Tooltip } from '@mui/material';
+import { Menu, MenuItem, ListItemText, Switch } from '@mui/material';
 import LayersIcon from '@mui/icons-material/Layers';
 import Scene3DControl from './registry/Scene3DControl';
-import { controlSurfaceStyle } from './controlStyles';
+import ControlButton from './ControlButton';
 import { useScene3DLayerContext } from '../layers/Scene3DLayerProvider';
 
 const Scene3DLayerSwitcher = () => {
@@ -12,12 +12,16 @@ const Scene3DLayerSwitcher = () => {
 
   return (
     <Scene3DControl corner="top-right">
-      <Tooltip title="Capas de la escena 3D">
-        <IconButton onClick={(e) => setAnchorEl(e.currentTarget)} style={controlSurfaceStyle}>
-          <LayersIcon color="primary" />
-        </IconButton>
-      </Tooltip>
-      <Menu anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={() => setAnchorEl(null)}>
+      <ControlButton title="3D scene layers" onClick={(e) => setAnchorEl(e.currentTarget)}>
+        <LayersIcon fontSize="small" />
+      </ControlButton>
+      <Menu
+        anchorEl={anchorEl}
+        open={Boolean(anchorEl)}
+        onClose={() => setAnchorEl(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+      >
         {titles.map((title) => (
           <MenuItem
             key={title}

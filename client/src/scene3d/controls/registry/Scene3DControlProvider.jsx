@@ -2,11 +2,14 @@ import { createContext, useContext, useMemo, useRef, useReducer, useCallback } f
 
 export const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
 
+// 10 px from the edges and between controls: MapLibre's `.maplibregl-ctrl` margin, so both views line up.
+const CONTROL_MARGIN = 10;
+
 const CORNER_STYLE = {
-  'top-left': { top: 8, left: 8, alignItems: 'flex-start' },
-  'top-right': { top: 8, right: 8, alignItems: 'flex-end' },
-  'bottom-left': { bottom: 8, left: 8, alignItems: 'flex-start' },
-  'bottom-right': { bottom: 8, right: 8, alignItems: 'flex-end' },
+  'top-left': { top: CONTROL_MARGIN, left: CONTROL_MARGIN, alignItems: 'flex-start' },
+  'top-right': { top: CONTROL_MARGIN, right: CONTROL_MARGIN, alignItems: 'flex-end' },
+  'bottom-left': { bottom: CONTROL_MARGIN, left: CONTROL_MARGIN, alignItems: 'flex-start' },
+  'bottom-right': { bottom: CONTROL_MARGIN, right: CONTROL_MARGIN, alignItems: 'flex-end' },
 };
 
 const Scene3DControlContext = createContext(null);
@@ -40,7 +43,7 @@ export function Scene3DControlProvider({ children }) {
             zIndex: 10,
             display: 'flex',
             flexDirection: 'column',
-            gap: 8,
+            gap: CONTROL_MARGIN,
             pointerEvents: 'none',
             ...CORNER_STYLE[corner],
           }}
