@@ -104,6 +104,7 @@ const MissionBottomDock = memo(
           zIndex: 3,
           display: 'flex',
           flexDirection: 'column',
+          transition: dragging ? 'none' : 'width 0.2s ease',
         }}
       >
         {/* Top resize handle */}

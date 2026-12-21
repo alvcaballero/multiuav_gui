@@ -1,7 +1,17 @@
 import { memo, useRef, useCallback, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import RoutesList from './RoutesList';
-import { Box, Divider, Typography, IconButton, Toolbar, Switch, Tooltip } from '@mui/material';
+import {
+  Box,
+  Divider,
+  Typography,
+  IconButton,
+  Toolbar,
+  Switch,
+  ToggleButton,
+  ToggleButtonGroup,
+  Tooltip,
+} from '@mui/material';
 import { makeStyles } from 'tss-react/mui';
 
 import { useNavigate } from 'react-router-dom';
@@ -47,13 +57,24 @@ const useStyles = makeStyles()((theme) => ({
 
 // Doesn't read `positions` - memoized so MissionPage's 500ms position-tick
 // re-render doesn't cascade into the whole route/waypoint editing tree below it.
-const MissionPanel = memo(({ SetOpenSave }) => {
+const MissionPanel = memo(({ SetOpenSave, coordMode = 'latlon', onCoordModeChange }) => {
   const { classes } = useStyles();
   const navigate = useNavigate();
   const scroolRef = useRef(null);
   const dispatch = useDispatch();
   const handleMissionFile = useMissionFile();
   const [transformOpen, setTransformOpen] = useState(false);
+  const [internalCoordMode, setInternalCoordMode] = useState(coordMode);
+
+  const activeCoordMode = onCoordModeChange ? coordMode : internalCoordMode;
+  const handleCoordMode = (_, next) => {
+    if (!next) return;
+    if (onCoordModeChange) {
+      onCoordModeChange(next);
+    } else {
+      setInternalCoordMode(next);
+    }
+  };
 
   // Read group route mode from Redux
   const groupRouteMode = useSelector((state) => state.mission.groupRouteMode);
@@ -88,9 +109,28 @@ const MissionPanel = memo(({ SetOpenSave }) => {
             <ArrowBackIcon fontSize="small" />
           </IconButton>
         </Tooltip>
-        <Typography variant="subtitle1" noWrap className={classes.title}>
-          Mission
-        </Typography>
+        <Tooltip title="Coordinate format: geographic (Lat/Lon) or local metres (XYZ) relative to origin">
+          <ToggleButtonGroup
+            value={activeCoordMode}
+            exclusive
+            size="small"
+            onChange={handleCoordMode}
+            aria-label="Coordinate format"
+            sx={{
+              mr: 'auto',
+              '& .MuiToggleButton-root': {
+                px: 1,
+                py: 0.25,
+                fontSize: '0.72rem',
+                textTransform: 'none',
+                lineHeight: 1.4,
+              },
+            }}
+          >
+            <ToggleButton value="latlon">Lat/Lon</ToggleButton>
+            <ToggleButton value="xyz">XYZ (m)</ToggleButton>
+          </ToggleButtonGroup>
+        </Tooltip>
 
         <Tooltip title="Move entire route (Group Route)">
           <Box sx={{ display: 'flex', alignItems: 'center' }}>
@@ -138,7 +178,7 @@ const MissionPanel = memo(({ SetOpenSave }) => {
         </label>
       </Toolbar>
       <div ref={scroolRef} className={classes.list}>
-        <RoutesList setScrool={setScrool} />
+        <RoutesList setScrool={setScrool} coordMode={activeCoordMode} />
       </div>
       <MissionTransformDialog open={transformOpen} onClose={() => setTransformOpen(false)} />
     </Box>

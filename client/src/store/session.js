@@ -106,6 +106,12 @@ const { reducer, actions } = createSlice({
     updateScene3dOrigin(state, action) {
       state.scene3d.origin = action.payload;
     },
+    updateScene3dRange(state, action) {
+      const next = Number(action.payload);
+      if (Number.isFinite(next) && next >= 100) {
+        state.scene3d.range = next;
+      }
+    },
   },
 });
 

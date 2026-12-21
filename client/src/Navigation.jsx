@@ -1,5 +1,5 @@
 import { Suspense, lazy } from 'react';
-import { Route, Routes, useNavigate } from 'react-router-dom';
+import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { useAsyncTask } from './reactHelper';
 import App from './App';
 import useQuery from './common/util/useQuery';
@@ -29,8 +29,6 @@ const GeofencesPage = lazy(() => import('./pages/other/GeofencesPage'));
 const GeofencePage = lazy(() => import('./settings/GeofencePage'));
 const ChatPage = lazy(() => import('./pages/ChatPage'));
 const MainPage3D = lazy(() => import('./pages/MainPage3D'));
-const MissionPage3D = lazy(() => import('./pages/MissionPage3D'));
-const Scene3DEditorPage = lazy(() => import('./pages/Scene3DEditorPage'));
 const DevicePage3D = lazy(() => import('./pages/DevicePage3D'));
 
 const PageLoader = () => (
@@ -76,8 +74,8 @@ const Navigation = () => {
 
           <Route path="chat" element={<ChatPage />} />
           <Route path="3Dview" element={<MainPage3D />} />
-          <Route path="3Deditor" element={<Scene3DEditorPage />} />
-          <Route path="3Dmission" element={<MissionPage3D />} />
+          <Route path="3Deditor" element={<Navigate to="/mission?view=3d&tab=scene" replace />} />
+          <Route path="3Dmission" element={<Navigate to="/mission?view=3d" replace />} />
 
           <Route path="mission" element={<MissionPage />} />
           <Route path="missiontest" element={<MissionPageTest />} />

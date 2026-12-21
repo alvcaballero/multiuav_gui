@@ -19,44 +19,60 @@ import {
 import RotateRightIcon from '@mui/icons-material/RotateRight';
 import OpenWithIcon from '@mui/icons-material/OpenWith';
 import { missionActions } from '../../store';
+import { metersOffsetToDeltaLatLng } from '../../common/util/missionGeo';
 
 const MissionTransformDialog = ({ open, onClose }) => {
   const dispatch = useDispatch();
   const routes = useSelector((state) => state.mission.route);
+  const origin = useSelector((state) => state.session.scene3d.origin);
 
   const [mode, setMode] = useState('rotate'); // 'rotate' | 'translate'
+  const [translateUnit, setTranslateUnit] = useState('meters'); // 'meters' | 'degrees'
   const [routeIndex, setRouteIndex] = useState(-1);
 
   // Rotate state
   const [angleDeg, setAngleDeg] = useState('');
 
-  // Translate state
+  // Translate state (metres or degrees)
+  const [dx, setDx] = useState('');
+  const [dy, setDy] = useState('');
   const [deltaLat, setDeltaLat] = useState('');
   const [deltaLng, setDeltaLng] = useState('');
+
+  const handleClose = () => {
+    setAngleDeg('');
+    setDx('');
+    setDy('');
+    setDeltaLat('');
+    setDeltaLng('');
+    onClose();
+  };
 
   const handleApply = () => {
     if (mode === 'rotate') {
       const angle = parseFloat(angleDeg);
       if (isNaN(angle)) return;
       dispatch(missionActions.rotateMission({ angleDeg: angle, routeIndex }));
+    } else if (translateUnit === 'meters') {
+      const east = parseFloat(dx);
+      const north = parseFloat(dy);
+      if (isNaN(east) || isNaN(north)) return;
+      const { deltaLat: dLat, deltaLng: dLng } = metersOffsetToDeltaLatLng(origin, east, north);
+      dispatch(missionActions.translateMission({ deltaLat: dLat, deltaLng: dLng, routeIndex }));
     } else {
       const dLat = parseFloat(deltaLat);
       const dLng = parseFloat(deltaLng);
       if (isNaN(dLat) || isNaN(dLng)) return;
       dispatch(missionActions.translateMission({ deltaLat: dLat, deltaLng: dLng, routeIndex }));
     }
-    onClose();
-  };
-
-  const handleClose = () => {
-    setAngleDeg('');
-    setDeltaLat('');
-    setDeltaLng('');
-    onClose();
+    handleClose();
   };
 
   const isApplyDisabled = () => {
     if (mode === 'rotate') return angleDeg === '' || isNaN(parseFloat(angleDeg));
+    if (translateUnit === 'meters') {
+      return dx === '' || dy === '' || isNaN(parseFloat(dx)) || isNaN(parseFloat(dy));
+    }
     return (
       deltaLat === '' ||
       deltaLng === '' ||
@@ -126,27 +142,66 @@ const MissionTransformDialog = ({ open, onClose }) => {
           {/* Translate inputs */}
           {mode === 'translate' && (
             <>
-              <Typography variant="caption" color="text.secondary">
-                Offset in decimal degrees. Use negative values to go South/West.
-              </Typography>
-              <TextField
-                label="ΔLat (degrees)"
-                type="number"
-                size="small"
-                value={deltaLat}
-                onChange={(e) => setDeltaLat(e.target.value)}
-                slotProps={{ htmlInput: { step: 0.0001 } }}
+              <ToggleButtonGroup
+                value={translateUnit}
+                exclusive
+                onChange={(_, val) => val && setTranslateUnit(val)}
                 fullWidth
-              />
-              <TextField
-                label="ΔLng (degrees)"
-                type="number"
                 size="small"
-                value={deltaLng}
-                onChange={(e) => setDeltaLng(e.target.value)}
-                slotProps={{ htmlInput: { step: 0.0001 } }}
-                fullWidth
-              />
+              >
+                <ToggleButton value="meters">Metres (ΔX / ΔY)</ToggleButton>
+                <ToggleButton value="degrees">Degrees (ΔLat / ΔLng)</ToggleButton>
+              </ToggleButtonGroup>
+
+              {translateUnit === 'meters' ? (
+                <>
+                  <Typography variant="caption" color="text.secondary">
+                    Offset in metres relative to the active origin. X = East, Y = North.
+                  </Typography>
+                  <TextField
+                    label="ΔX East (m)"
+                    type="number"
+                    size="small"
+                    value={dx}
+                    onChange={(e) => setDx(e.target.value)}
+                    slotProps={{ htmlInput: { step: 1 } }}
+                    fullWidth
+                  />
+                  <TextField
+                    label="ΔY North (m)"
+                    type="number"
+                    size="small"
+                    value={dy}
+                    onChange={(e) => setDy(e.target.value)}
+                    slotProps={{ htmlInput: { step: 1 } }}
+                    fullWidth
+                  />
+                </>
+              ) : (
+                <>
+                  <Typography variant="caption" color="text.secondary">
+                    Offset in decimal degrees. Use negative values to go South/West.
+                  </Typography>
+                  <TextField
+                    label="ΔLat (degrees)"
+                    type="number"
+                    size="small"
+                    value={deltaLat}
+                    onChange={(e) => setDeltaLat(e.target.value)}
+                    slotProps={{ htmlInput: { step: 0.0001 } }}
+                    fullWidth
+                  />
+                  <TextField
+                    label="ΔLng (degrees)"
+                    type="number"
+                    size="small"
+                    value={deltaLng}
+                    onChange={(e) => setDeltaLng(e.target.value)}
+                    slotProps={{ htmlInput: { step: 0.0001 } }}
+                    fullWidth
+                  />
+                </>
+              )}
             </>
           )}
         </Box>

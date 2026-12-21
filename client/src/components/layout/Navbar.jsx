@@ -68,7 +68,7 @@ const Navbar = React.memo(
           { title: 'Camera view', action: () => navigate('/camera') },
           { title: '3D view', action: () => navigate('/3Dview') },
           { title: '3D Missionview', action: () => goto3DMission() },
-          { title: '3D Editor', action: () => navigate('/3Deditor') },
+          { title: '3D Editor', action: () => navigate('/mission?view=3d&tab=scene') },
           { title: 'Mission test', action: () => navigate('/missiontest') },
         ],
       },
@@ -127,7 +127,7 @@ const Navbar = React.memo(
       if (centroid) {
         dispatch(sessionActions.updateScene3dOrigin(centroid));
       }
-      navigate('/3Dmission');
+      navigate('/mission?view=3d');
     }
 
     function openAddDevice() {

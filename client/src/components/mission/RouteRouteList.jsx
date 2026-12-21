@@ -256,6 +256,7 @@ const RouteRoutesList = ({
   expanded,
   setExpanded,
   NoEdit = false,
+  coordMode = 'latlon',
 }) => {
   const { classes } = useStyles();
   const dispatch = useDispatch();
@@ -301,7 +302,9 @@ const RouteRoutesList = ({
   }, [NoEdit, matchedCategory, routeUAV, index, route.uav_type, route.attributes, dispatch]);
 
   const handleAddWaypoint = (index_route, index_wp) => {
-    let center = map.getCenter();
+    const origin = store.getState().session.scene3d.origin;
+    const useMapCenter = map?.getContainer()?.isConnected;
+    const center = useMapCenter ? map.getCenter() : origin;
     const mywp = { pos: [center.lat, center.lng, 5], action: {} };
     dispatch(
       missionActions.addWaypoint({ routeIndex: index_route, waypoint: mywp, insertAt: index_wp }),
@@ -488,6 +491,7 @@ const RouteRoutesList = ({
                   setExpanded={setExpanded}
                   onAddWaypoint={handleAddWaypoint}
                   NoEdit={NoEdit}
+                  coordMode={coordMode}
                 />
               ))}
             </Stack>

@@ -7,7 +7,7 @@ import { missionActions } from '../../store';
 import RouteRoutesList from './RouteRouteList';
 import MissionValidation from './MissionValidation';
 
-const RoutesList = ({ mission: missionProp, setScrool, NoEdit = false }) => {
+const RoutesList = ({ mission: missionProp, setScrool, NoEdit = false, coordMode = 'latlon' }) => {
   const dispatch = useDispatch();
 
   // Read from Redux (live editor) unless a mission is supplied via props (e.g. read-only reports)
@@ -89,6 +89,7 @@ const RoutesList = ({ mission: missionProp, setScrool, NoEdit = false }) => {
               expanded={expanded}
               setExpanded={setExpanded}
               NoEdit={NoEdit}
+              coordMode={coordMode}
             />
           ))}
           {!NoEdit && (

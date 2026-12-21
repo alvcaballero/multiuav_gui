@@ -1,5 +1,7 @@
-import React, { Fragment, useState } from 'react';
+import React, { Fragment, useMemo, useState } from 'react';
+import { useSelector } from 'react-redux';
 import {
+  Chip,
   Divider,
   Box,
   Button,
@@ -30,6 +32,7 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import useWaypoint from './useWaypoint';
 import { missionCatalogUrl } from './missionDefaults';
+import { latLonToXyz, xyzToLatLon } from '../../common/util/missionGeo';
 
 const useStyles = makeStyles()((theme) => ({
   list: {
@@ -243,8 +246,10 @@ const WaypointRouteList = ({
   setExpanded,
   onAddWaypoint,
   NoEdit = false,
+  coordMode = 'latlon',
 }) => {
   const { classes } = useStyles();
+  const origin = useSelector((state) => state.session.scene3d.origin);
   const { updateField, updatePos, updateAction, removeAction, addAction, copy, remove, move } =
     useWaypoint(routeIndex, indexWp, uavType, deviceId);
   const actionsUrl = missionCatalogUrl('actions', uavType, deviceId);
@@ -252,6 +257,7 @@ const WaypointRouteList = ({
   const [newactionmenu, setNewactionmenu] = useState(true);
   const [newactionid, setNewactionid] = useState(0);
   const [posInput, setPosInput] = useState({ lat: '', lon: '', alt: '' });
+  const [xyzInput, setXyzInput] = useState({ x: '', y: '', z: '' });
   const [menuAnchorEl, setMenuAnchorEl] = useState(null);
   // Action metadata (payload type/range/unit) keyed by action name, from the catalog
   const [actionDefs, setActionDefs] = useState({});
@@ -260,6 +266,15 @@ const WaypointRouteList = ({
 
   const wpKey = `r${routeIndex}-wp${indexWp}`;
   const isOpen = expanded === wpKey;
+
+  const wpLat = waypoint.pos?.[0] ?? 0;
+  const wpLon = waypoint.pos?.[1] ?? 0;
+  const wpAlt = waypoint.pos?.[2] ?? 0;
+
+  const xyz = useMemo(
+    () => (coordMode === 'xyz' ? latLonToXyz(origin, wpLat, wpLon, wpAlt) : null),
+    [coordMode, origin, wpLat, wpLon, wpAlt],
+  );
 
   // Fetch the rich action catalog + per-waypoint params once open: for the route's device when it
   // has one (what that vehicle can carry), else for its category.
@@ -283,15 +298,18 @@ const WaypointRouteList = ({
     };
   }, [isOpen, uavType, deviceId, actionsUrl]);
 
-  // Keep posInput in sync when waypoint is updated externally (e.g. map drag)
+  // Keep posInput / xyzInput in sync when waypoint or origin updates externally
   React.useEffect(() => {
     if (!isOpen) return;
     setPosInput({
-      lat: waypoint.pos?.[0] ?? 0,
-      lon: waypoint.pos?.[1] ?? 0,
-      alt: waypoint.pos?.[2] ?? 0,
+      lat: wpLat,
+      lon: wpLon,
+      alt: wpAlt,
     });
-  }, [waypoint.pos, isOpen]);
+    if (xyz) {
+      setXyzInput({ x: xyz.x, y: xyz.y, z: xyz.z });
+    }
+  }, [wpLat, wpLon, wpAlt, xyz, isOpen]);
 
   const handleChange_wp = (_, isExpanded) => {
     // closing the WP keeps the parent route open
@@ -300,6 +318,15 @@ const WaypointRouteList = ({
 
   const handlePositionCommit = () => {
     updatePos([+posInput.lat, +posInput.lon, +posInput.alt]);
+  };
+
+  const handleXyzCommit = () => {
+    const x = Number(xyzInput.x);
+    const y = Number(xyzInput.y);
+    const z = Number(xyzInput.z);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
+    const geo = xyzToLatLon(origin, x, y, z);
+    updatePos([geo.lat, geo.lng, geo.alt]);
   };
 
   const handleMenuAction = (action) => {
@@ -327,15 +354,31 @@ const WaypointRouteList = ({
         <Typography variant="body2" sx={{ fontWeight: 500, flexShrink: 0 }}>
           {`WP ${indexWp}`}
         </Typography>
+        {xyz && (
+          <Chip
+            size="small"
+            variant="outlined"
+            label={`${xyz.x}, ${xyz.y}, ${xyz.z} m`}
+            sx={{
+              ml: 1,
+              height: 20,
+              fontFamily: 'monospace',
+              fontSize: '0.7rem',
+              maxWidth: 185,
+            }}
+          />
+        )}
         <IconButton
           size="small"
           sx={{ p: 0.5, flexShrink: 0, marginLeft: 'auto' }}
           onClick={(e) => {
             e.stopPropagation();
-            map.flyTo({
-              center: [waypoint.pos[1], waypoint.pos[0]],
-              zoom: Math.max(map.getZoom(), 16),
-            });
+            if (map?.getContainer()?.isConnected) {
+              map.flyTo({
+                center: [waypoint.pos[1], waypoint.pos[0]],
+                zoom: Math.max(map.getZoom(), 16),
+              });
+            }
           }}
         >
           <MyLocationIcon fontSize="small" />
@@ -405,51 +448,100 @@ const WaypointRouteList = ({
           <>
             <Box>
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-                Position
+                {coordMode === 'xyz'
+                  ? `Local position (m) · lat ${wpLat.toFixed(6)}, lon ${wpLon.toFixed(6)}`
+                  : 'Position'}
               </Typography>
-              <Box className={classes.positionGrid}>
-                <TextField
-                  required
-                  fullWidth
-                  size="small"
-                  disabled={NoEdit}
-                  label="Latitude"
-                  type="number"
-                  variant="outlined"
-                  slotProps={{ htmlInput: { step: 0.0001 } }}
-                  value={posInput.lat}
-                  onChange={(e) => setPosInput((p) => ({ ...p, lat: e.target.value }))}
-                  onBlur={handlePositionCommit}
-                  onKeyDown={(e) => e.key === 'Enter' && handlePositionCommit()}
-                />
-                <TextField
-                  required
-                  fullWidth
-                  size="small"
-                  disabled={NoEdit}
-                  label="Longitude"
-                  type="number"
-                  variant="outlined"
-                  slotProps={{ htmlInput: { step: 0.0001 } }}
-                  value={posInput.lon}
-                  onChange={(e) => setPosInput((p) => ({ ...p, lon: e.target.value }))}
-                  onBlur={handlePositionCommit}
-                  onKeyDown={(e) => e.key === 'Enter' && handlePositionCommit()}
-                />
-                <TextField
-                  required
-                  fullWidth
-                  size="small"
-                  disabled={NoEdit}
-                  label="Altitude"
-                  type="number"
-                  variant="outlined"
-                  value={posInput.alt}
-                  onChange={(e) => setPosInput((p) => ({ ...p, alt: e.target.value }))}
-                  onBlur={handlePositionCommit}
-                  onKeyDown={(e) => e.key === 'Enter' && handlePositionCommit()}
-                />
-              </Box>
+              {coordMode === 'xyz' ? (
+                <Box className={classes.positionGrid}>
+                  <TextField
+                    required
+                    fullWidth
+                    size="small"
+                    disabled={NoEdit}
+                    label="X (E) m"
+                    type="number"
+                    variant="outlined"
+                    slotProps={{ htmlInput: { step: 0.5 } }}
+                    value={xyzInput.x}
+                    onChange={(e) => setXyzInput((p) => ({ ...p, x: e.target.value }))}
+                    onBlur={handleXyzCommit}
+                    onKeyDown={(e) => e.key === 'Enter' && handleXyzCommit()}
+                  />
+                  <TextField
+                    required
+                    fullWidth
+                    size="small"
+                    disabled={NoEdit}
+                    label="Y (N) m"
+                    type="number"
+                    variant="outlined"
+                    slotProps={{ htmlInput: { step: 0.5 } }}
+                    value={xyzInput.y}
+                    onChange={(e) => setXyzInput((p) => ({ ...p, y: e.target.value }))}
+                    onBlur={handleXyzCommit}
+                    onKeyDown={(e) => e.key === 'Enter' && handleXyzCommit()}
+                  />
+                  <TextField
+                    required
+                    fullWidth
+                    size="small"
+                    disabled={NoEdit}
+                    label="Z (Alt) m"
+                    type="number"
+                    variant="outlined"
+                    slotProps={{ htmlInput: { step: 0.5 } }}
+                    value={xyzInput.z}
+                    onChange={(e) => setXyzInput((p) => ({ ...p, z: e.target.value }))}
+                    onBlur={handleXyzCommit}
+                    onKeyDown={(e) => e.key === 'Enter' && handleXyzCommit()}
+                  />
+                </Box>
+              ) : (
+                <Box className={classes.positionGrid}>
+                  <TextField
+                    required
+                    fullWidth
+                    size="small"
+                    disabled={NoEdit}
+                    label="Latitude"
+                    type="number"
+                    variant="outlined"
+                    slotProps={{ htmlInput: { step: 0.0001 } }}
+                    value={posInput.lat}
+                    onChange={(e) => setPosInput((p) => ({ ...p, lat: e.target.value }))}
+                    onBlur={handlePositionCommit}
+                    onKeyDown={(e) => e.key === 'Enter' && handlePositionCommit()}
+                  />
+                  <TextField
+                    required
+                    fullWidth
+                    size="small"
+                    disabled={NoEdit}
+                    label="Longitude"
+                    type="number"
+                    variant="outlined"
+                    slotProps={{ htmlInput: { step: 0.0001 } }}
+                    value={posInput.lon}
+                    onChange={(e) => setPosInput((p) => ({ ...p, lon: e.target.value }))}
+                    onBlur={handlePositionCommit}
+                    onKeyDown={(e) => e.key === 'Enter' && handlePositionCommit()}
+                  />
+                  <TextField
+                    required
+                    fullWidth
+                    size="small"
+                    disabled={NoEdit}
+                    label="Altitude"
+                    type="number"
+                    variant="outlined"
+                    value={posInput.alt}
+                    onChange={(e) => setPosInput((p) => ({ ...p, alt: e.target.value }))}
+                    onBlur={handlePositionCommit}
+                    onKeyDown={(e) => e.key === 'Enter' && handlePositionCommit()}
+                  />
+                </Box>
+              )}
             </Box>
             <Box className={classes.paramsGrid}>
               {/* Yaw is intrinsic to every aerial robot — always shown, but optional:
