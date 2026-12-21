@@ -8,6 +8,8 @@ import { useGLTF, useHelper } from '@react-three/drei';
 import R3FLidarCloud from '../lidar/R3FLidarCloud';
 
 const RING_HEIGHT_OFFSET = 1; // meters above drone
+const MAX_TRAIL_POINTS = 150;
+const MIN_TRAIL_STEP_SQ = 0.25; // record a new trail sample every 0.5 m moved
 
 // Positions arrive in batches (server WS_POSITIONS_INTERVAL_MS, 2 Hz by default). Each new sample is
 // reached at CONSTANT speed (snapshot interpolation): the drone is drawn about one interval behind, but
@@ -51,11 +53,62 @@ const _qPitch = new THREE.Quaternion();
 const _axisY = new THREE.Vector3(0, 1, 0);
 const _axisX = new THREE.Vector3(1, 0, 0);
 
-const Device = ({ id, loc, isSelected, model3d, origin3d }) => {
+const Device = ({ id, loc, isSelected, model3d, origin3d, showTrail = true }) => {
   const meshRef = useRef();
   const camRef = useRef();
+  const dropLineRef = useRef();
+  const dropRingRef = useRef();
+  const trailLineRef = useRef();
+  const trailPointsRef = useRef([]);
   const originRef = useRef(origin3d);
   const { invalidate } = useThree();
+
+  const accentColor = isSelected ? '#00c2ff' : '#ffffff';
+
+  const { dropLineObj, trailLineObj } = useMemo(() => {
+    const dropGeo = new THREE.BufferGeometry();
+    dropGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+    const dropMat = new THREE.LineBasicMaterial({
+      color: accentColor,
+      transparent: true,
+      opacity: isSelected ? 0.75 : 0.45,
+      depthWrite: false,
+    });
+    const dropLine = new THREE.Line(dropGeo, dropMat);
+    dropLine.frustumCulled = false;
+    dropLine.renderOrder = 2;
+
+    const trailGeo = new THREE.BufferGeometry();
+    trailGeo.setAttribute(
+      'position',
+      new THREE.BufferAttribute(new Float32Array(MAX_TRAIL_POINTS * 3), 3),
+    );
+    trailGeo.setAttribute(
+      'color',
+      new THREE.BufferAttribute(new Float32Array(MAX_TRAIL_POINTS * 3), 3),
+    );
+    trailGeo.setDrawRange(0, 0);
+    const trailMat = new THREE.LineBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: isSelected ? 0.9 : 0.6,
+      depthWrite: false,
+    });
+    const trailLine = new THREE.Line(trailGeo, trailMat);
+    trailLine.frustumCulled = false;
+    trailLine.renderOrder = 3;
+
+    return { dropLineObj: dropLine, trailLineObj: trailLine };
+  }, [accentColor, isSelected]);
+
+  useEffect(() => {
+    return () => {
+      dropLineObj.geometry.dispose();
+      dropLineObj.material.dispose();
+      trailLineObj.geometry.dispose();
+      trailLineObj.material.dispose();
+    };
+  }, [dropLineObj, trailLineObj]);
 
   // From where the drone was drawn when the last sample arrived, to that sample, over `duration` ms.
   const motionRef = useRef(null);
@@ -102,6 +155,8 @@ const Device = ({ id, loc, isSelected, model3d, origin3d }) => {
     if (!meshRef.current) return;
     meshRef.current.traverse((child) => {
       if (child.isMesh) {
+        child.castShadow = true;
+        child.receiveShadow = true;
         const mats = Array.isArray(child.material) ? child.material : [child.material];
         mats.forEach((m) => {
           if (m.isMeshStandardMaterial) {
@@ -147,6 +202,17 @@ const Device = ({ id, loc, isSelected, model3d, origin3d }) => {
         mesh.position.x -= dx;
         mesh.position.z -= dz;
       }
+      // Shift live trail points along with the floating origin so the ribbon never stretches.
+      const pts = trailPointsRef.current;
+      if (pts.length > 0) {
+        const posAttr = trailLineObj.geometry.attributes.position;
+        for (let i = 0; i < pts.length; i++) {
+          pts[i].x -= dx;
+          pts[i].z -= dz;
+          posAttr.setXYZ(i, pts[i].x, pts[i].y, pts[i].z);
+        }
+        posAttr.needsUpdate = true;
+      }
       if (m.lastSample !== null) {
         m.from.x -= dx;
         m.from.z -= dz;
@@ -168,7 +234,7 @@ const Device = ({ id, loc, isSelected, model3d, origin3d }) => {
     m.toYaw = m.fromYaw + shortestAngle(m.fromYaw, yaw);
     retime(m, performance.now());
     invalidate();
-  }, [x, y, z, course, origin3d, invalidate]);
+  }, [x, y, z, course, origin3d, trailLineObj, invalidate]);
 
   useEffect(() => {
     if (gimbalPitch === undefined) return;
@@ -197,6 +263,59 @@ const Device = ({ id, loc, isSelected, model3d, origin3d }) => {
       mesh.position.lerpVectors(m.from, m.to, t);
       mesh.rotation.y = m.fromYaw + (m.toYaw - m.fromYaw) * t;
       moving = t < 1;
+
+      // Update vertical drop line & ground ring directly in useFrame (zero React re-renders).
+      const px = mesh.position.x;
+      const py = mesh.position.y;
+      const pz = mesh.position.z;
+      const showDrop = py > 0.3;
+      if (dropLineRef.current) {
+        dropLineRef.current.visible = showDrop;
+        if (showDrop) {
+          const posAttr = dropLineRef.current.geometry.attributes.position;
+          posAttr.setXYZ(0, px, py, pz);
+          posAttr.setXYZ(1, px, 0.08, pz);
+          posAttr.needsUpdate = true;
+        }
+      }
+      if (dropRingRef.current) {
+        dropRingRef.current.visible = showDrop;
+        if (showDrop) {
+          dropRingRef.current.position.set(px, 0.1, pz);
+        }
+      }
+
+      // Append live 3D flight trail sample whenever the drone moves >= 0.5 m.
+      if (showTrail && trailLineRef.current) {
+        const pts = trailPointsRef.current;
+        const last = pts[pts.length - 1];
+        const distSq = last
+          ? (px - last.x) ** 2 + (py - last.y) ** 2 + (pz - last.z) ** 2
+          : Infinity;
+        if (distSq >= MIN_TRAIL_STEP_SQ) {
+          if (pts.length >= MAX_TRAIL_POINTS) pts.shift();
+          pts.push({ x: px, y: py, z: pz });
+          const posAttr = trailLineObj.geometry.attributes.position;
+          const colAttr = trailLineObj.geometry.attributes.color;
+          const headColor = isSelected ? [0.0, 0.76, 1.0] : [0.95, 0.95, 0.95];
+          const tailColor = [0.4, 0.5, 0.6];
+          const denom = Math.max(1, pts.length - 1);
+          for (let i = 0; i < pts.length; i++) {
+            const p = pts[i];
+            posAttr.setXYZ(i, p.x, p.y, p.z);
+            const f = (i / denom) ** 1.5;
+            colAttr.setXYZ(
+              i,
+              tailColor[0] + (headColor[0] - tailColor[0]) * f,
+              tailColor[1] + (headColor[1] - tailColor[1]) * f,
+              tailColor[2] + (headColor[2] - tailColor[2]) * f,
+            );
+          }
+          posAttr.needsUpdate = true;
+          colAttr.needsUpdate = true;
+          trailLineObj.geometry.setDrawRange(0, pts.length);
+        }
+      }
     }
     const g = gimbalRef.current;
     if (camRef.current && g.lastSample !== null) {
@@ -215,23 +334,37 @@ const Device = ({ id, loc, isSelected, model3d, origin3d }) => {
   if (!model) return null;
 
   return (
-    <group ref={meshRef} name={deviceObjectName(id)}>
-      <perspectiveCamera ref={camRef} fov={60} near={1} far={4} position={[0, 0.15, -0.15]} />
-      <primitive object={modelScene} scale={[1, 1, 1]} />
-      {/* Its lidar point cloud, only while the device page has the viewer on for this device */}
-      <R3FLidarCloud deviceId={id} />
-      {/* Camera helper: represents the drone's forward-looking camera direction */}
-      {isSelected && (
-        <mesh position={[0, RING_HEIGHT_OFFSET, 0]}>
-          <boxGeometry args={[0.2, 0.2, 0.2]} />
-          <meshBasicMaterial color="#00aaff" depthTest={false} depthWrite={false} />
-        </mesh>
-      )}
-    </group>
+    <>
+      <group ref={meshRef} name={deviceObjectName(id)}>
+        <perspectiveCamera ref={camRef} fov={60} near={1} far={4} position={[0, 0.15, -0.15]} />
+        <primitive object={modelScene} scale={[1, 1, 1]} />
+        {/* Its lidar point cloud, only while the device page has the viewer on for this device */}
+        <R3FLidarCloud deviceId={id} />
+        {/* Camera helper: represents the drone's forward-looking camera direction */}
+        {isSelected && (
+          <mesh position={[0, RING_HEIGHT_OFFSET, 0]}>
+            <boxGeometry args={[0.2, 0.2, 0.2]} />
+            <meshBasicMaterial color="#00aaff" depthTest={false} depthWrite={false} />
+          </mesh>
+        )}
+      </group>
+      <primitive ref={dropLineRef} object={dropLineObj} visible={false} />
+      <mesh ref={dropRingRef} rotation={[-Math.PI / 2, 0, 0]} visible={false} renderOrder={2}>
+        <ringGeometry args={[0.35, 0.65, 24]} />
+        <meshBasicMaterial
+          color={accentColor}
+          transparent
+          opacity={isSelected ? 0.75 : 0.45}
+          side={THREE.DoubleSide}
+          depthWrite={false}
+        />
+      </mesh>
+      {showTrail && <primitive ref={trailLineRef} object={trailLineObj} />}
+    </>
   );
 };
 
-const R3FDevices = () => {
+const R3FDevices = ({ showTrails = true }) => {
   const devices = useSelector((state) => state.devices.items);
   const positions = useSelector((state) => state.session.positions);
   const selectedDeviceId = useSelector((state) => state.devices.selectedId);
@@ -267,6 +400,7 @@ const R3FDevices = () => {
           isSelected={String(selectedDeviceId) === String(item.deviceId)}
           model3d={devices[item.deviceId]?.platform?.model3d}
           origin3d={origin3d}
+          showTrail={showTrails}
         />
       ))}
     </>

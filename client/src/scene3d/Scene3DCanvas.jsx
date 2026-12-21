@@ -10,6 +10,7 @@ import DownloadYamlButton from './controls/DownloadYamlButton';
 import ScreenshotButton from './controls/ScreenshotButton';
 import Scene3DNavigationControl from './controls/Scene3DNavigationControl';
 import Scene3DLayerSwitcher from './controls/Scene3DLayerSwitcher';
+import { Scene3DInspectReadout, Scene3DMapPicker } from './controls/Scene3DInspector';
 import { Scene3DControlProvider } from './controls/registry/Scene3DControlProvider';
 import { Scene3DLayerProvider, useScene3DLayerContext } from './layers/Scene3DLayerProvider';
 import useSceneLayer from './layers/useSceneLayer';
@@ -23,6 +24,7 @@ const Scene3DSceneContent = ({ routes, sessionMarkers, children }) => {
   const missionVisible = useSceneLayer('Mission');
   const markersVisible = useSceneLayer('Elements');
   const devicesVisible = useSceneLayer('Devices');
+  const trailsVisible = useSceneLayer('Live trails');
   const boundingBoxesVisible = useSceneLayer('Bounding boxes');
   const buildingsVisible = useSceneLayer('3D Buildings');
   const shadowsEnabled = useSceneLayer('Shadows');
@@ -40,8 +42,9 @@ const Scene3DSceneContent = ({ routes, sessionMarkers, children }) => {
         {markersVisible && (
           <R3DMarkers elements={sessionMarkers} showBoundingBoxes={boundingBoxesVisible} />
         )}
-        {devicesVisible && <R3FDevices />}
+        {devicesVisible && <R3FDevices showTrails={trailsVisible} />}
         <SelectDevice3D />
+        <Scene3DMapPicker />
         <SceneScreenshot />
         {children}
       </R3FCanvas>
@@ -49,6 +52,7 @@ const Scene3DSceneContent = ({ routes, sessionMarkers, children }) => {
       <DownloadYamlButton />
       <ScreenshotButton />
       <Scene3DLayerSwitcher />
+      <Scene3DInspectReadout />
     </>
   );
 };

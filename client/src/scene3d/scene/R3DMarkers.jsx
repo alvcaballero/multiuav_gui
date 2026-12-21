@@ -9,7 +9,7 @@ import { useMarkerTypes } from '../../common/util/useMarkerTypes';
 
 const headingToRotationY = (heading = 0) => -(heading * Math.PI) / 180;
 
-const Marker = ({ item, onPick, showBoundingBox }) => {
+const Marker = ({ item, onPick, onInspect, showBoundingBox }) => {
   // react-doctor/no-event-handler false positive: useModelLoader's internal effect
   // does an async GLTF fetch with a module-level cache, not something a click/submit
   // handler could trigger directly — see ModelLoader.jsx's useModelLoader.
@@ -32,8 +32,8 @@ const Marker = ({ item, onPick, showBoundingBox }) => {
     const c = model.scene.clone();
     c.traverse((child) => {
       if (child.isMesh) {
-        child.castShadow = false;
-        child.receiveShadow = false;
+        child.castShadow = true;
+        child.receiveShadow = true;
         // Let the PBR material pick up the scene environment map.
         if (child.material) {
           const mats = Array.isArray(child.material) ? child.material : [child.material];
@@ -79,14 +79,21 @@ const Marker = ({ item, onPick, showBoundingBox }) => {
 
   if (!clone) return null;
 
-  // R3F hace el raycasting: `event.point` es la coordenada 3D del mundo donde el
-  // rayo del mouse tocó la superficie del modelo. `stopPropagation` evita que un
-  // solo click atraviese varios modelos y dispare varios picks.
+  // Left-click: drops a red PickedSphere at the 3D impact point.
   const handleClick = onPick
     ? (event) => {
         event.stopPropagation();
-        // Le paso el punto de impacto + el item de dominio al que pertenece.
         onPick(event.point, item, event);
+      }
+    : undefined;
+
+  // Right-click: quick inspection on the 3D element (ignores right-drag camera pans).
+  const handleContextMenu = onInspect
+    ? (event) => {
+        event.nativeEvent?.preventDefault?.();
+        if (event.delta > 4) return;
+        event.stopPropagation();
+        onInspect(event.point, item, event);
       }
     : undefined;
 
@@ -95,6 +102,7 @@ const Marker = ({ item, onPick, showBoundingBox }) => {
       <primitive
         object={clone}
         onClick={handleClick}
+        onContextMenu={handleContextMenu}
         onPointerOver={onPick ? () => (document.body.style.cursor = 'pointer') : undefined}
         onPointerOut={onPick ? () => (document.body.style.cursor = 'auto') : undefined}
       />
@@ -134,19 +142,13 @@ const R3DMarkers = ({ elements, showBoundingBoxes = true }) => {
   const origin3d = useSelector((state) => state.session.scene3d.origin);
   const range = useSelector((state) => state.session.scene3d.range);
   const { invalidate } = useThree();
+  const { types: markerTypes } = useMarkerTypes();
 
-  // Puntos creados por click sobre los markers (excluye los de type 'base').
+  // Puntos creados por click izquierdo sobre los markers (excluye los de type 'base').
   const [pickedPoints, setPickedPoints] = useState([]);
 
   const handlePick = useCallback(
     (point, item, event) => {
-      // --- Info del PUNTO (raycaster de Three.js) ---
-      // point:        Vector3 exacto del impacto en el mundo (ENU local)
-      // event.face:   triángulo tocado + su normal (orientación de la superficie)
-      // event.distance: distancia cámara → punto
-      // event.uv:     coordenada de textura en el impacto (si el mesh tiene UVs)
-      // event.object: el mesh hoja del GLTF que se tocó
-      // event.eventObject: el <primitive> completo (el modelo entero)
       console.log('[3D pick] punto de impacto (mundo ENU):', {
         x: point.x,
         y: point.y,
@@ -165,17 +167,39 @@ const R3DMarkers = ({ elements, showBoundingBoxes = true }) => {
       setPickedPoints((prev) => [
         ...prev,
         {
-          // Punto 3D del mundo
           pos: [point.x, point.y, point.z],
-          // El item de dominio al que pertenece (type, title, lat/lon, azimFront…)
           owner: item,
-          // Distancia del click (útil para depurar / ordenar por cercanía)
           distance: event.distance,
         },
       ]);
       invalidate();
     },
     [invalidate],
+  );
+
+  const handleInspect = useCallback(
+    (point, item) => {
+      const typeInfo = markerTypes.find((t) => t.id === item.type);
+      const typeName = item.type === 'base' ? 'Base' : typeInfo?.name || typeInfo?.id || item.type;
+
+      window.dispatchEvent(
+        new CustomEvent('scene3d-inspect', {
+          detail: {
+            kind: 'element',
+            title: String(item.title ?? ''),
+            type: item.type,
+            typeName,
+            lat: item.latitude,
+            lng: item.longitude,
+            height: point.y,
+            heading: item.azimFront,
+            point: { x: point.x, y: point.y, z: point.z },
+          },
+        }),
+      );
+      invalidate();
+    },
+    [markerTypes, invalidate],
   );
 
   const markers = useMemo(() => {
@@ -213,6 +237,7 @@ const R3DMarkers = ({ elements, showBoundingBoxes = true }) => {
           key={`${item.type}-${item.title}`}
           item={item}
           onPick={item.type === 'base' ? undefined : handlePick}
+          onInspect={handleInspect}
           showBoundingBox={showBoundingBoxes}
         />
       ))}

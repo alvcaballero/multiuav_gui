@@ -4,6 +4,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { ThreeGeoPlay, TileLayout, ViewMode } from 'lm-three-geo-play';
 import { radialFogCenter } from './radialFog';
+import { activeGeoPlayRef } from './geoPlayRef';
 
 const DEFAULT_ZOOM = 14;
 const DEFAULT_RENDER_DISTANCE = 2.5;
@@ -87,6 +88,7 @@ const MapVectorGround = ({
 
     map.start();
     geoRef.current = map;
+    activeGeoPlayRef.current = map;
     fogRadiusRef.current = DEFAULT_FOG_NEAR;
     invalidate();
 
@@ -99,6 +101,7 @@ const MapVectorGround = ({
       map.destroy();
       buildingMaterial.dispose();
       geoRef.current = null;
+      if (activeGeoPlayRef.current === map) activeGeoPlayRef.current = null;
       focusRef.current = null;
       radialFogCenter.x = 0;
       radialFogCenter.z = 0;

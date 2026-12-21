@@ -1,13 +1,27 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSelector } from 'react-redux';
-import { TextureLoader } from 'three';
-import { useLoader } from '@react-three/fiber';
+import * as THREE from 'three';
+import { useThree } from '@react-three/fiber';
 import * as maplibregl from 'maplibre-gl';
 import { calculateDistanceMercatorToMeters } from './convertion';
 
 const DEFAULT_ZOOM = 17;
 const GRID = 7; // 7x7 tiles centered on origin (~5.3 km at lat 37°)
+const MAX_CACHED_TEXTURES = 200;
 const defaultTileUrl = (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
+
+const TEXTURE_LOADER = new THREE.TextureLoader();
+TEXTURE_LOADER.setCrossOrigin('anonymous');
+const TEXTURE_CACHE = new Map();
+
+const cacheTexture = (url, texture) => {
+  if (TEXTURE_CACHE.size >= MAX_CACHED_TEXTURES) {
+    const oldestKey = TEXTURE_CACHE.keys().next().value;
+    TEXTURE_CACHE.get(oldestKey)?.dispose();
+    TEXTURE_CACHE.delete(oldestKey);
+  }
+  TEXTURE_CACHE.set(url, texture);
+};
 
 // Converts lat/lng to OSM tile coordinates at given zoom
 const lngLatToTile = (lng, lat, zoom) => {
@@ -67,13 +81,70 @@ const tileOffsetFromOrigin = (tx, ty, zoom, sceneOrigin) => {
   return { x: d.x, z: -d.y }; // R3F: X=east, Z=-north
 };
 
-// Single tile mesh — loads texture via useLoader (cached by URL)
+// Single tile mesh — loads asynchronously with per-tile error isolation so one failed
+// tile (network drop or OSM rate limit) never unmounts the rest of the ground.
 const TileMesh = ({ url, offsetX, offsetZ, width, height }) => {
-  const texture = useLoader(TextureLoader, url);
+  const { invalidate } = useThree();
+  const [texture, setTexture] = useState(() => TEXTURE_CACHE.get(url) ?? null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const cached = TEXTURE_CACHE.get(url);
+    if (cached) {
+      setTexture(cached);
+      setFailed(false);
+      invalidate();
+      return undefined;
+    }
+
+    let cancelled = false;
+    setTexture(null);
+    setFailed(false);
+
+    const load = () => {
+      TEXTURE_LOADER.load(
+        url,
+        (tex) => {
+          tex.colorSpace = THREE.SRGBColorSpace;
+          cacheTexture(url, tex);
+          if (!cancelled) {
+            setTexture(tex);
+            setFailed(false);
+            invalidate();
+          }
+        },
+        undefined,
+        () => {
+          if (!cancelled) {
+            setFailed(true);
+            invalidate();
+          }
+        },
+      );
+    };
+
+    load();
+    const handleOnline = () => {
+      if (!TEXTURE_CACHE.has(url)) load();
+    };
+    window.addEventListener('online', handleOnline);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [url, invalidate]);
+
   return (
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[offsetX, 0.0, offsetZ]}>
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[offsetX, 0.0, offsetZ]} receiveShadow>
       <planeGeometry args={[width, height]} />
-      <meshStandardMaterial map={texture} roughness={0.9} metalness={0.0} />
+      <meshStandardMaterial
+        key={texture ? 'loaded' : 'fallback'}
+        map={texture}
+        color={texture ? '#ffffff' : failed ? '#d6d0c6' : '#e4e0d8'}
+        roughness={0.9}
+        metalness={0.0}
+      />
     </mesh>
   );
 };
