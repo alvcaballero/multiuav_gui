@@ -1,5 +1,5 @@
 import { Canvas } from '@react-three/fiber';
-import { Sky, Environment } from '@react-three/drei';
+import { Environment } from '@react-three/drei';
 import React, { Suspense, useRef } from 'react';
 import * as THREE from 'three';
 
@@ -8,7 +8,12 @@ import OrientationGizmo from '../controls/OrientationGizmo';
 import { groundTexture, waterTexture } from './textures';
 import MapTileGround from './MapTileGround';
 import MapVectorGround from './MapVectorGround';
+import SunLighting from './SunLighting';
 import useGroundStyles from './useGroundStyles';
+import { installRadialFog } from './radialFog';
+
+// Patch Three.js fog shaders once before any material compiles so fog is radial around the tile center.
+installRadialFog();
 
 // Crear textura del suelo
 groundTexture.repeat.set(100, 100);
@@ -74,7 +79,7 @@ const Water = () => {
   );
 };
 
-const renderGround = (style, buildingsVisible) => {
+const renderGround = (style, buildingsVisible, controlsRef) => {
   if (!style || style.type === 'offline') {
     return <Ground />;
   }
@@ -84,6 +89,7 @@ const renderGround = (style, buildingsVisible) => {
         tileUrl={style.tileUrl}
         zoomLevel={style.zoomLevel}
         buildingsVisible={buildingsVisible}
+        controlsRef={controlsRef}
       />
     );
   }
@@ -94,7 +100,7 @@ const renderGround = (style, buildingsVisible) => {
 };
 
 // Used only when R3FCanvas is mounted outside Scene3DLayerProvider (e.g. MissionPage3D).
-const AutoGround = ({ buildingsVisible }) => {
+const AutoGround = ({ buildingsVisible, controlsRef }) => {
   const styles = useGroundStyles();
   const fallbackStyle =
     styles.find((s) => s.id === 'martin' && s.available) ||
@@ -102,14 +108,21 @@ const AutoGround = ({ buildingsVisible }) => {
     styles.find((s) => s.id === 'osm' && s.available) ||
     styles.find((s) => s.id === 'offline');
 
-  return renderGround(fallbackStyle, buildingsVisible);
+  return renderGround(fallbackStyle, buildingsVisible, controlsRef);
 };
 
-const R3FCanvas = ({ groundStyle, buildingsVisible = true, children }) => {
+const R3FCanvas = ({
+  groundStyle,
+  buildingsVisible = true,
+  realTimeSun = true,
+  shadowsEnabled = true,
+  children,
+}) => {
   const controlsRef = useRef();
 
   return (
     <Canvas
+      shadows
       gl={{
         antialias: true,
         stencil: true,
@@ -119,14 +132,15 @@ const R3FCanvas = ({ groundStyle, buildingsVisible = true, children }) => {
       frameloop={import.meta.env.DEV ? 'always' : 'demand'}
       camera={{ position: [100, 100, 100], fov: 35, near: 2, far: CAMERA_FAR }}
     >
-      <Sky sunPosition={[1, 0.4, 0]} rayleigh={0.8} turbidity={8} />
       {/* background=false: generates the PBR env cubemap for metallic/roughness materials
           without replacing the Sky or adding per-frame rendering cost */}
       <Environment files={`/textures/venice_sunset_1k.hdr`} background={false} />
       <fog attach="fog" args={['#cce0f0', FOG_NEAR, FOG_FAR]} />
-      <ambientLight intensity={0.4} />
-      <hemisphereLight args={['#87ceeb', '#4a7c59', 0.6]} />
-      <directionalLight position={[200, 400, 100]} intensity={2.5} />
+      <SunLighting
+        controlsRef={controlsRef}
+        realTimeSun={realTimeSun}
+        shadowsEnabled={shadowsEnabled}
+      />
       {/* <Perf /> */}
       <CameraControls controlsRef={controlsRef} />
       <OrientationGizmo controlsRef={controlsRef} />
@@ -135,9 +149,9 @@ const R3FCanvas = ({ groundStyle, buildingsVisible = true, children }) => {
 
       <Suspense fallback={null}>
         {groundStyle ? (
-          renderGround(groundStyle, buildingsVisible)
+          renderGround(groundStyle, buildingsVisible, controlsRef)
         ) : (
-          <AutoGround buildingsVisible={buildingsVisible} />
+          <AutoGround buildingsVisible={buildingsVisible} controlsRef={controlsRef} />
         )}
       </Suspense>
       <Suspense fallback={null}>{children}</Suspense>

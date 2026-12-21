@@ -25,10 +25,17 @@ const Scene3DSceneContent = ({ routes, sessionMarkers, children }) => {
   const devicesVisible = useSceneLayer('Devices');
   const boundingBoxesVisible = useSceneLayer('Bounding boxes');
   const buildingsVisible = useSceneLayer('3D Buildings');
+  const shadowsEnabled = useSceneLayer('Shadows');
+  const realTimeSun = useSceneLayer('Real-time sun');
 
   return (
     <>
-      <R3FCanvas groundStyle={activeGroundStyle} buildingsVisible={buildingsVisible}>
+      <R3FCanvas
+        groundStyle={activeGroundStyle}
+        buildingsVisible={buildingsVisible}
+        shadowsEnabled={shadowsEnabled}
+        realTimeSun={realTimeSun}
+      >
         {missionVisible && <R3FMission routes={routes} />}
         {markersVisible && (
           <R3DMarkers elements={sessionMarkers} showBoundingBoxes={boundingBoxesVisible} />
