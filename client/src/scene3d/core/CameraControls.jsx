@@ -8,6 +8,7 @@ import { deviceObjectName } from '../scene/R3FDevices';
 import { sessionActions } from '../../store';
 import SpeedStreaks from './SpeedStreaks';
 import { activeGeoPlayRef } from './geoPlayRef';
+import { getTerrainHeightAtLatLng, isTerrainActive } from './terrainHeight';
 
 const BASE_MOVE_SPEED = 2; // 2x faster than the previous 1 u/frame
 const BOOST_MULTIPLIER = 2.5; // Shift boost
@@ -358,15 +359,25 @@ export default function CameraControls({ controlsRef: externalRef, underwaterVie
       didMove = true;
     }
 
-    const canDive = underwaterView && isOverWater(camera.position.x, camera.position.z);
-    const effectiveMinHeight = canDive ? -150 : 1;
+    const terrainActive = Boolean(origin3d) && isTerrainActive();
+    let camGroundY = 0;
+    let targetGroundY = 0;
+    if (terrainActive) {
+      const camLL = XYZ2LatLon(origin3d, camera.position.x, camera.position.z);
+      camGroundY = getTerrainHeightAtLatLng(camLL.lat, camLL.lng);
+      const targetLL = XYZ2LatLon(origin3d, controls.target.x, controls.target.z);
+      targetGroundY = getTerrainHeightAtLatLng(targetLL.lat, targetLL.lng);
+    }
+
+    const canDive =
+      !terrainActive && underwaterView && isOverWater(camera.position.x, camera.position.z);
+    const effectiveMinHeight = canDive ? -150 : terrainActive ? camGroundY + 2 : 1;
     controls.maxPolarAngle = canDive ? Math.PI - 0.1 : Math.PI / 2 - 0.05;
 
-    // Prevent swimming underneath solid land: if camera crosses from water onto land while
-    // submerged, bring it cleanly back above ground level.
-    if (!canDive && camera.position.y < 1) {
-      camera.position.y = 1;
-      if (controls.target.y < 0) controls.target.y = 0;
+    // Prevent swimming underneath solid land or clipping through terrain slopes.
+    if (!canDive && camera.position.y < effectiveMinHeight) {
+      camera.position.y = effectiveMinHeight;
+      if (controls.target.y < targetGroundY) controls.target.y = targetGroundY;
       controls.update();
       didMove = true;
     }

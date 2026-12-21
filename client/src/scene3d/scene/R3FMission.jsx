@@ -7,6 +7,7 @@ import { Line } from '@react-three/drei';
 
 import NumberedSphere from '../primitives/NumberedSphere';
 import { LatLon2XYZ, LatLon2XYZObj } from '../core/convertion';
+import { useTerrainHeight } from '../core/terrainHeight';
 
 const HIDE_RADIUS = 3; // meters: hide waypoint sphere when a device is within this distance
 
@@ -41,15 +42,18 @@ function createFeature(myroute, point) {
   };
 }
 
-function routesTowaypoints(myroute, originalRoutes) {
+function routesTowaypoints(myroute, originalRoutes, getTerrainHeight) {
   const waypoint = [];
   myroute.forEach((rt, indexRt) => {
     rt.forEach((wp, indexWp) => {
       const feature = createFeature(originalRoutes, { id: indexWp, routeid: indexRt });
+      const origPos = originalRoutes[indexRt]?.wp?.[indexWp]?.pos;
+      const groundY = origPos ? getTerrainHeight(origPos[0], origPos[1]) : 0;
       waypoint.push({
         x: wp[0],
         y: wp[2],
         z: -wp[1],
+        groundY,
         properties: feature,
       });
     });
@@ -79,6 +83,7 @@ const EMPTY_ROUTES = [];
 const R3FMission = ({ routes = EMPTY_ROUTES }) => {
   const origin3d = useSelector((state) => state.session.scene3d.origin);
   const positions = useSelector((state) => state.session.positions);
+  const getTerrainHeight = useTerrainHeight();
 
   const devicePositionsXYZ = useMemo(() => {
     const pos = Object.values(positions).map((item) => ({
@@ -95,14 +100,14 @@ const R3FMission = ({ routes = EMPTY_ROUTES }) => {
   }, [routes, origin3d]);
 
   const routeWP = useMemo(() => {
-    return routesXYZ.length > 0 ? routesTowaypoints(routesXYZ, routes) : [];
-  }, [routesXYZ, routes]);
+    return routesXYZ.length > 0 ? routesTowaypoints(routesXYZ, routes, getTerrainHeight) : [];
+  }, [routesXYZ, routes, getTerrainHeight]);
 
   const routeLines = useMemo(() => {
     return routesXYZ.length > 0 ? routesToLines(routesXYZ) : [];
   }, [routesXYZ]);
 
-  // Batched vertical drop lines from every elevated or submerged waypoint to y = 0 (1 draw call).
+  // Batched vertical drop lines from every elevated or submerged waypoint to ground (1 draw call).
   const { aboveDropGeo, belowDropGeo } = useMemo(() => {
     const buildGeo = (list) => {
       if (list.length === 0) return null;
@@ -113,7 +118,7 @@ const R3FMission = ({ routes = EMPTY_ROUTES }) => {
         positions[idx + 1] = wp.y;
         positions[idx + 2] = wp.z;
         positions[idx + 3] = wp.x;
-        positions[idx + 4] = 0.08;
+        positions[idx + 4] = wp.groundY + 0.08;
         positions[idx + 5] = wp.z;
       });
       const geo = new THREE.BufferGeometry();
@@ -121,8 +126,8 @@ const R3FMission = ({ routes = EMPTY_ROUTES }) => {
       return geo;
     };
     return {
-      aboveDropGeo: buildGeo(routeWP.filter((wp) => wp.y > 0.2)),
-      belowDropGeo: buildGeo(routeWP.filter((wp) => wp.y < -0.2)),
+      aboveDropGeo: buildGeo(routeWP.filter((wp) => wp.y - wp.groundY > 0.2)),
+      belowDropGeo: buildGeo(routeWP.filter((wp) => wp.y - wp.groundY < -0.2)),
     };
   }, [routeWP]);
 
@@ -153,7 +158,8 @@ const R3FMission = ({ routes = EMPTY_ROUTES }) => {
           const dz = dev.pos[2] - wp.z;
           return Math.sqrt(dx * dx + dy * dy + dz * dz) < HIDE_RADIUS;
         });
-        const isSubmerged = wp.y < -0.2;
+        const clearance = wp.y - wp.groundY;
+        const isSubmerged = clearance < -0.2;
         return (
           <Fragment key={'wp' + index}>
             <NumberedSphere
@@ -161,8 +167,12 @@ const R3FMission = ({ routes = EMPTY_ROUTES }) => {
               properties={wp.properties}
               hideLabel={hideLabel}
             />
-            {Math.abs(wp.y) > 0.2 && (
-              <mesh position={[wp.x, 0.1, wp.z]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={2}>
+            {Math.abs(clearance) > 0.2 && (
+              <mesh
+                position={[wp.x, wp.groundY + 0.1, wp.z]}
+                rotation={[-Math.PI / 2, 0, 0]}
+                renderOrder={2}
+              >
                 <ringGeometry args={[0.25, 0.45, 16]} />
                 <meshBasicMaterial
                   color={isSubmerged ? '#00e5c8' : '#ffffff'}

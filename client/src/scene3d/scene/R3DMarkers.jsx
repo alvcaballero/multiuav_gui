@@ -5,6 +5,7 @@ import { applyJoints } from '../models/applyJoints.js';
 import GeometryWireframe, { FALLBACK_GEOMETRY } from '../models/GeometryWireframe.jsx';
 import { useSelector } from 'react-redux';
 import { LatLon2XYZ } from '../core/convertion';
+import { useTerrainHeight } from '../core/terrainHeight';
 import { useMarkerTypes } from '../../common/util/useMarkerTypes';
 
 const headingToRotationY = (heading = 0) => -(heading * Math.PI) / 180;
@@ -143,6 +144,7 @@ const R3DMarkers = ({ elements, showBoundingBoxes = true }) => {
   const range = useSelector((state) => state.session.scene3d.range);
   const { invalidate } = useThree();
   const { types: markerTypes } = useMarkerTypes();
+  const getTerrainHeight = useTerrainHeight();
 
   // Puntos creados por click izquierdo sobre los markers (excluye los de type 'base').
   const [pickedPoints, setPickedPoints] = useState([]);
@@ -207,7 +209,7 @@ const R3DMarkers = ({ elements, showBoundingBoxes = true }) => {
     const pos = listelemnts.map(({ latitude, longitude }) => ({
       lng: longitude,
       lat: latitude,
-      alt: 0,
+      alt: getTerrainHeight(latitude, longitude),
     }));
     const posxyz = LatLon2XYZ(origin3d, pos);
     const elementxyz = listelemnts.map((element, index) => ({
@@ -224,7 +226,7 @@ const R3DMarkers = ({ elements, showBoundingBoxes = true }) => {
         item.pos[2] > -spawnRange &&
         item.pos[2] < spawnRange,
     );
-  }, [origin3d, elements, range]);
+  }, [origin3d, elements, range, getTerrainHeight]);
 
   useEffect(() => {
     invalidate();

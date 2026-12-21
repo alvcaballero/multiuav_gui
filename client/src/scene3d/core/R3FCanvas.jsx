@@ -7,6 +7,7 @@ import CameraControls from './CameraControls';
 import OrientationGizmo from '../controls/OrientationGizmo';
 import { groundTexture, waterTexture } from './textures';
 import MapTileGround from './MapTileGround';
+import MapTerrainGround from './MapTerrainGround';
 import MapVectorGround from './MapVectorGround';
 import SunLighting from './SunLighting';
 import useGroundStyles from './useGroundStyles';
@@ -111,6 +112,9 @@ const renderGround = (style, buildingsVisible, underwaterView, controlsRef) => {
   if (style.type === 'raster') {
     return <MapTileGround tileUrl={style.tileUrl} zoom={style.zoom} />;
   }
+  if (style.type === 'terrain') {
+    return <MapTerrainGround tileUrl={style.tileUrl} zoom={style.zoom} />;
+  }
   return <Ground underwaterView={underwaterView} />;
 };
 
@@ -173,8 +177,8 @@ const R3FCanvas = ({
       <CameraControls controlsRef={controlsRef} underwaterView={underwaterView} />
       <OrientationGizmo controlsRef={controlsRef} />
       <axesHelper args={[5]} />
-      <gridHelper />
-      {underwaterView && <UnderwaterSeabed />}
+      {groundStyle?.type !== 'terrain' && <gridHelper />}
+      {underwaterView && groundStyle?.type !== 'terrain' && <UnderwaterSeabed />}
 
       <Suspense fallback={null}>
         {groundStyle ? (

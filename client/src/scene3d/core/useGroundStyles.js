@@ -71,6 +71,32 @@ export default function useGroundStyles() {
         available: online,
       },
       {
+        id: 'googleSatelliteTerrain',
+        title: 'Satellite + Terrain (Beta)',
+        type: 'terrain',
+        tileUrl: (z, x, y) =>
+          `https://mt${(x + y) & 3}.google.com/vt/lyrs=s&hl=en&x=${x}&y=${y}&z=${z}&s=Ga`,
+        zoom: 16,
+        available: online,
+      },
+      {
+        id: 'googleHybridTerrain',
+        title: 'Hybrid + Terrain (Beta)',
+        type: 'terrain',
+        tileUrl: (z, x, y) =>
+          `https://mt${(x + y) & 3}.google.com/vt/lyrs=y&hl=en&x=${x}&y=${y}&z=${z}&s=Ga`,
+        zoom: 16,
+        available: online,
+      },
+      {
+        id: 'osmTerrain',
+        title: 'OSM + Terrain (Beta)',
+        type: 'terrain',
+        tileUrl: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`,
+        zoom: 16,
+        available: online,
+      },
+      {
         id: 'offline',
         title: 'Offline Ground',
         type: 'offline',
