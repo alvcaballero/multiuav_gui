@@ -24,6 +24,8 @@ const { reducer: missionReducerBase, actions } = createSlice({
     attributes: {},
     selectpoint: { id: -1 },
     groupRouteMode: false,
+    // 2D map drag mode: 'locked' (click selects only) | 'waypoint' (drag single WP) | 'route' (drag whole route)
+    mapDragMode: 'locked',
     // Elevation profile cache
     elevation: {
       profile: [], // Array of {name, data, color} for each route
@@ -76,7 +78,15 @@ const { reducer: missionReducerBase, actions } = createSlice({
       state.description = action.payload;
     },
     setGroupRouteMode(state, action) {
-      state.groupRouteMode = action.payload;
+      state.groupRouteMode = Boolean(action.payload);
+      state.mapDragMode = state.groupRouteMode ? 'route' : 'waypoint';
+    },
+    setMapDragMode(state, action) {
+      const mode = action.payload;
+      if (mode === 'locked' || mode === 'waypoint' || mode === 'route') {
+        state.mapDragMode = mode;
+        state.groupRouteMode = mode === 'route';
+      }
     },
     createNewMission(state, action) {
       state.name = action.payload?.name || 'new Mission';

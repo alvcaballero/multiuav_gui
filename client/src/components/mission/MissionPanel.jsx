@@ -1,13 +1,11 @@
 import { memo, useRef, useCallback, useState } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { useDispatch } from 'react-redux';
 import RoutesList from './RoutesList';
 import {
   Box,
   Divider,
-  Typography,
   IconButton,
   Toolbar,
-  Switch,
   ToggleButton,
   ToggleButtonGroup,
   Tooltip,
@@ -76,13 +74,6 @@ const MissionPanel = memo(({ SetOpenSave, coordMode = 'latlon', onCoordModeChang
     }
   };
 
-  // Read group route mode from Redux
-  const groupRouteMode = useSelector((state) => state.mission.groupRouteMode);
-
-  const toggleGroupRouteMode = () => {
-    dispatch(missionActions.setGroupRouteMode(!groupRouteMode));
-  };
-
   const setScrool = useCallback((value) => {
     if (scroolRef.current?.scroll) {
       setTimeout(() => {
@@ -132,20 +123,6 @@ const MissionPanel = memo(({ SetOpenSave, coordMode = 'latlon', onCoordModeChang
           </ToggleButtonGroup>
         </Tooltip>
 
-        <Tooltip title="Move entire route (Group Route)">
-          <Box sx={{ display: 'flex', alignItems: 'center' }}>
-            <Typography variant="caption" color="text.secondary" noWrap>
-              Group
-            </Typography>
-            <Switch
-              size="small"
-              checked={groupRouteMode}
-              onChange={toggleGroupRouteMode}
-              name="groupRouteMode"
-              slotProps={{ input: { 'aria-label': 'group route mode' } }}
-            />
-          </Box>
-        </Tooltip>
         <Divider orientation="vertical" flexItem sx={{ my: 1, mx: 0.25 }} />
         <Tooltip title="Transform mission">
           <IconButton size="small" onClick={() => setTransformOpen(true)}>

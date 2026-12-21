@@ -42,21 +42,23 @@ export const MapMissionsCreate = () => {
   const routePoints = `${id}-points`;
   const clusters = `${id}-points-clusters`;
   const routes = useSelector((state) => state.mission.route);
-  const groupRouteMode = useSelector((state) => state.mission.groupRouteMode);
+  const mapDragMode = useSelector((state) => state.mission.mapDragMode);
   const mapCluster = true;
   const iconScale = 0.6;
   const dispatch = useDispatch();
   const [testkeepValue] = useState(() => new keepValue());
 
-  // Use ref to always have the latest groupRouteMode value in event handlers
-  const groupRouteModeRef = useRef(groupRouteMode);
+  // Use ref to always have the latest mapDragMode value in MapLibre event handlers
+  const mapDragModeRef = useRef(mapDragMode);
   useEffect(() => {
-    groupRouteModeRef.current = groupRouteMode;
-  }, [groupRouteMode]);
+    mapDragModeRef.current = mapDragMode;
+  }, [mapDragMode]);
 
   let canvas = map.getCanvasContainer();
 
-  const onMouseEnter = useCallback(() => (map.getCanvas().style.cursor = 'move'), []);
+  const onMouseEnter = useCallback(() => {
+    map.getCanvas().style.cursor = mapDragModeRef.current === 'locked' ? 'pointer' : 'move';
+  }, []);
   const onMouseLeave = useCallback(() => (map.getCanvas().style.cursor = ''), []);
 
   const onMove = useCallback(
@@ -64,12 +66,24 @@ export const MapMissionsCreate = () => {
       // Set a UI indicator for dragging.
       canvas.style.cursor = 'grabbing';
       let auxroute = testkeepValue.getroute();
-      //console.log(auxroute);
 
       let auxselectpoint = testkeepValue.getSelectwp();
       if (auxselectpoint.id >= 0) {
-        auxroute[auxselectpoint.route_id]['wp'][auxselectpoint.id]['pos'][0] = e.lngLat.lat;
-        auxroute[auxselectpoint.route_id]['wp'][auxselectpoint.id]['pos'][1] = e.lngLat.lng;
+        const targetRoute = auxroute[auxselectpoint.route_id];
+        const targetWp = targetRoute?.wp?.[auxselectpoint.id];
+        if (targetWp) {
+          if (mapDragModeRef.current === 'route') {
+            const dLat = e.lngLat.lat - targetWp.pos[0];
+            const dLng = e.lngLat.lng - targetWp.pos[1];
+            targetRoute.wp.forEach((wp) => {
+              wp.pos[0] += dLat;
+              wp.pos[1] += dLng;
+            });
+          } else {
+            targetWp.pos[0] = e.lngLat.lat;
+            targetWp.pos[1] = e.lngLat.lng;
+          }
+        }
       }
 
       let waypointPosition = routeTowaypoints(auxroute);
@@ -98,14 +112,14 @@ export const MapMissionsCreate = () => {
       canvas.style.cursor = '';
       const auxselectpoint = testkeepValue.getSelectwp();
 
-      // Dispatch directly to Redux with groupMode from ref (always current value)
+      // Dispatch directly to Redux with groupMode derived from mapDragModeRef
       dispatch(
         missionActions.moveWaypoint({
           wp_id: auxselectpoint.id,
           route_id: auxselectpoint.route_id,
           lng: e.lngLat.lng,
           lat: e.lngLat.lat,
-          groupMode: groupRouteModeRef.current,
+          groupMode: mapDragModeRef.current === 'route',
         }),
       );
 
@@ -119,12 +133,14 @@ export const MapMissionsCreate = () => {
 
   const onMouseDown = useCallback(
     (e) => {
-      e.preventDefault();
-
-      testkeepValue.setSelecwp(e.features[0].properties);
-
-      // when click  visualize in list
+      // Always select/expand the clicked waypoint in the sidebar
       dispatch(missionActions.selectpoint(e.features[0].properties));
+
+      // Only start dragging when map drag mode is unlocked ('waypoint' or 'route')
+      if (mapDragModeRef.current === 'locked') return;
+
+      e.preventDefault();
+      testkeepValue.setSelecwp(e.features[0].properties);
 
       canvas.style.cursor = 'grab';
       map.on('mousemove', onMove);
@@ -134,15 +150,16 @@ export const MapMissionsCreate = () => {
   );
   const onMouseTouchStart = useCallback(
     (e) => {
-      if (e.points.length !== 1) return;
+      if (e.points.length !== 1 || mapDragModeRef.current === 'locked') return;
 
       // Prevent the default map drag behavior.
       e.preventDefault();
+      testkeepValue.setSelecwp(e.features[0].properties);
 
       map.on('touchmove', onMove);
       map.once('touchend', onUp);
     },
-    [onMove, onUp],
+    [testkeepValue, onMove, onUp],
   );
 
   useEffect(() => {

@@ -22,7 +22,10 @@ import VerticalSplitIcon from '@mui/icons-material/VerticalSplit';
 import MyLocationIcon from '@mui/icons-material/MyLocation';
 import CenterFocusStrongIcon from '@mui/icons-material/CenterFocusStrong';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
-import { sessionActions } from '../../store';
+import LockIcon from '@mui/icons-material/Lock';
+import OpenWithIcon from '@mui/icons-material/OpenWith';
+import PolylineIcon from '@mui/icons-material/Polyline';
+import { missionActions, sessionActions } from '../../store';
 import { getMissionCentroid } from '../../common/util/missionGeo';
 
 const MissionViewportToolbar = memo(({ viewMode, onViewModeChange }) => {
@@ -31,6 +34,7 @@ const MissionViewportToolbar = memo(({ viewMode, onViewModeChange }) => {
   const range = useSelector((state) => state.session.scene3d.range);
   const bases = useSelector((state) => state.session.markers.bases);
   const routes = useSelector((state) => state.mission.route);
+  const mapDragMode = useSelector((state) => state.mission.mapDragMode);
 
   const [originAnchorEl, setOriginAnchorEl] = useState(null);
   const [latLocal, setLatLocal] = useState(String(origin.lat));
@@ -166,6 +170,66 @@ const MissionViewportToolbar = memo(({ viewMode, onViewModeChange }) => {
           </ToggleButton>
         </ToggleButtonGroup>
       </Paper>
+
+      {(viewMode === '2d' || viewMode === 'split') && (
+        <Paper
+          elevation={3}
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            borderRadius: 1.5,
+            overflow: 'hidden',
+            border: 1,
+            borderColor: mapDragMode === 'locked' ? 'divider' : 'primary.main',
+            pointerEvents: 'auto',
+          }}
+        >
+          <ToggleButtonGroup
+            value={mapDragMode}
+            exclusive
+            size="small"
+            onChange={(_, next) => next && dispatch(missionActions.setMapDragMode(next))}
+            aria-label="Map waypoint drag mode"
+            sx={{
+              '& .MuiToggleButton-root': {
+                border: 0,
+                px: 1.1,
+                py: 0.5,
+                textTransform: 'none',
+                fontSize: '0.8rem',
+                fontWeight: 500,
+                gap: 0.5,
+                whiteSpace: 'nowrap',
+              },
+            }}
+          >
+            <ToggleButton value="locked" aria-label="Lock waypoints on map">
+              <Tooltip title="Locked: click waypoints to select without moving them">
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                  <LockIcon sx={{ fontSize: 15 }} />
+                  Lock
+                </Box>
+              </Tooltip>
+            </ToggleButton>
+            <ToggleButton value="waypoint" aria-label="Drag individual waypoints">
+              <Tooltip title="Drag individual waypoints on the 2D map">
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                  <OpenWithIcon sx={{ fontSize: 15 }} />
+                  Move WP
+                </Box>
+              </Tooltip>
+            </ToggleButton>
+            <ToggleButton value="route" aria-label="Drag entire route">
+              <Tooltip title="Drag any waypoint to move its entire route together">
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                  <PolylineIcon sx={{ fontSize: 15 }} />
+                  Move Route
+                </Box>
+              </Tooltip>
+            </ToggleButton>
+          </ToggleButtonGroup>
+        </Paper>
+      )}
 
       <Paper
         elevation={3}
