@@ -28,18 +28,18 @@ const FOG_NEAR = 600;
 const FOG_FAR = CAMERA_FAR;
 
 // Área de tierra interior + agua exterior (fallback offline)
-const Ground = () => (
+const Ground = ({ underwaterView }) => (
   <>
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.1, 0]} receiveShadow>
       <planeGeometry args={[GROUND_SIZE, GROUND_SIZE]} />
       <meshStandardMaterial map={groundTexture} roughness={0.8} metalness={0.2} />
     </mesh>
-    <Water />
+    <Water underwaterView={underwaterView} />
   </>
 );
 
 // Agua exterior con agujero donde está la tierra
-const Water = () => {
+const Water = ({ underwaterView }) => {
   const geometry = React.useMemo(() => {
     const half = WATER_SIZE / 2;
     const halfG = GROUND_SIZE / 2;
@@ -73,15 +73,29 @@ const Water = () => {
   }, []);
 
   return (
-    <mesh geometry={geometry} rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.15, 0]}>
-      <meshStandardMaterial map={waterTexture} roughness={0.2} metalness={0.1} color="#4aafd5" />
+    <mesh
+      geometry={geometry}
+      rotation={[-Math.PI / 2, 0, 0]}
+      position={[0, -0.15, 0]}
+      receiveShadow
+    >
+      <meshStandardMaterial
+        key={underwaterView ? 'underwater' : 'opaque'}
+        map={waterTexture}
+        roughness={0.2}
+        metalness={0.1}
+        color="#4aafd5"
+        transparent={underwaterView}
+        opacity={underwaterView ? 0.5 : 1}
+        side={underwaterView ? THREE.DoubleSide : THREE.FrontSide}
+      />
     </mesh>
   );
 };
 
-const renderGround = (style, buildingsVisible, controlsRef) => {
+const renderGround = (style, buildingsVisible, underwaterView, controlsRef) => {
   if (!style || style.type === 'offline') {
-    return <Ground />;
+    return <Ground underwaterView={underwaterView} />;
   }
   if (style.type === 'vector') {
     return (
@@ -89,6 +103,7 @@ const renderGround = (style, buildingsVisible, controlsRef) => {
         tileUrl={style.tileUrl}
         zoomLevel={style.zoomLevel}
         buildingsVisible={buildingsVisible}
+        underwaterView={underwaterView}
         controlsRef={controlsRef}
       />
     );
@@ -96,11 +111,11 @@ const renderGround = (style, buildingsVisible, controlsRef) => {
   if (style.type === 'raster') {
     return <MapTileGround tileUrl={style.tileUrl} zoom={style.zoom} />;
   }
-  return <Ground />;
+  return <Ground underwaterView={underwaterView} />;
 };
 
 // Used only when R3FCanvas is mounted outside Scene3DLayerProvider (e.g. MissionPage3D).
-const AutoGround = ({ buildingsVisible, controlsRef }) => {
+const AutoGround = ({ buildingsVisible, underwaterView, controlsRef }) => {
   const styles = useGroundStyles();
   const fallbackStyle =
     styles.find((s) => s.id === 'martin' && s.available) ||
@@ -108,14 +123,27 @@ const AutoGround = ({ buildingsVisible, controlsRef }) => {
     styles.find((s) => s.id === 'osm' && s.available) ||
     styles.find((s) => s.id === 'offline');
 
-  return renderGround(fallbackStyle, buildingsVisible, controlsRef);
+  return renderGround(fallbackStyle, buildingsVisible, underwaterView, controlsRef);
 };
+
+// Seabed & depth reference grid at y = -20 m: because land writes depth in MapVectorGround's
+// cutout occluder, this seabed is naturally visible ONLY through the translucent water window.
+const UnderwaterSeabed = () => (
+  <>
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -20.1, 0]}>
+      <planeGeometry args={[8000, 8000]} />
+      <meshBasicMaterial color="#0d354d" />
+    </mesh>
+    <gridHelper args={[2000, 40, '#1e6b8a', '#13465e']} position={[0, -20, 0]} />
+  </>
+);
 
 const R3FCanvas = ({
   groundStyle,
   buildingsVisible = true,
   realTimeSun = true,
   shadowsEnabled = true,
+  underwaterView = false,
   children,
 }) => {
   const controlsRef = useRef();
@@ -142,16 +170,21 @@ const R3FCanvas = ({
         shadowsEnabled={shadowsEnabled}
       />
       {/* <Perf /> */}
-      <CameraControls controlsRef={controlsRef} />
+      <CameraControls controlsRef={controlsRef} underwaterView={underwaterView} />
       <OrientationGizmo controlsRef={controlsRef} />
       <axesHelper args={[5]} />
       <gridHelper />
+      {underwaterView && <UnderwaterSeabed />}
 
       <Suspense fallback={null}>
         {groundStyle ? (
-          renderGround(groundStyle, buildingsVisible, controlsRef)
+          renderGround(groundStyle, buildingsVisible, underwaterView, controlsRef)
         ) : (
-          <AutoGround buildingsVisible={buildingsVisible} controlsRef={controlsRef} />
+          <AutoGround
+            buildingsVisible={buildingsVisible}
+            underwaterView={underwaterView}
+            controlsRef={controlsRef}
+          />
         )}
       </Suspense>
       <Suspense fallback={null}>{children}</Suspense>

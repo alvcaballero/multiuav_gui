@@ -29,6 +29,7 @@ const Scene3DSceneContent = ({ routes, sessionMarkers, children }) => {
   const buildingsVisible = useSceneLayer('3D Buildings');
   const shadowsEnabled = useSceneLayer('Shadows');
   const realTimeSun = useSceneLayer('Real-time sun');
+  const underwaterView = useSceneLayer('Underwater view');
 
   return (
     <>
@@ -37,6 +38,7 @@ const Scene3DSceneContent = ({ routes, sessionMarkers, children }) => {
         buildingsVisible={buildingsVisible}
         shadowsEnabled={shadowsEnabled}
         realTimeSun={realTimeSun}
+        underwaterView={underwaterView}
       >
         {missionVisible && <R3FMission routes={routes} />}
         {markersVisible && (

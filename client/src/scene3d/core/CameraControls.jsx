@@ -7,13 +7,16 @@ import { LatLon2XYZ, XYZ2LatLon } from './convertion';
 import { deviceObjectName } from '../scene/R3FDevices';
 import { sessionActions } from '../../store';
 import SpeedStreaks from './SpeedStreaks';
+import { activeGeoPlayRef } from './geoPlayRef';
 
 const BASE_MOVE_SPEED = 2; // 2x faster than the previous 1 u/frame
 const BOOST_MULTIPLIER = 2.5; // Shift boost
 const BASE_FOV = 35;
 const BOOST_FOV = 48;
+const DOWN = new THREE.Vector3(0, -1, 0);
+const WATER_CHECK_DIST_SQ = 4; // re-check water/land every 2 m of horizontal movement
 
-export default function CameraControls({ controlsRef: externalRef }) {
+export default function CameraControls({ controlsRef: externalRef, underwaterView = false }) {
   const { camera, scene } = useThree();
   const internalRef = useRef();
   const controlsRef = externalRef ?? internalRef;
@@ -140,7 +143,25 @@ export default function CameraControls({ controlsRef: externalRef }) {
     followPosition?.attributes?.home,
     origin3d,
   ]);
-  const minHeight = 1; // Minimum height above ground
+  // When turning Underwater view off while submerged, bring camera & target back above water.
+  useEffect(() => {
+    if (underwaterView) return;
+    const controls = controlsRef.current;
+    if (!controls) return;
+    let changed = false;
+    if (camera.position.y < 1) {
+      camera.position.y = 10;
+      changed = true;
+    }
+    if (controls.target.y < 0) {
+      controls.target.y = 0;
+      changed = true;
+    }
+    if (changed) {
+      controls.update();
+      r3fInvalidate();
+    }
+  }, [underwaterView, camera, controlsRef]);
   const keysRef = useRef({
     w: false,
     a: false,
@@ -199,11 +220,41 @@ export default function CameraControls({ controlsRef: externalRef }) {
     };
   }, []);
 
-  // Reusable vectors to avoid per-frame allocation.
+  // Reusable vectors & raycaster to avoid per-frame allocation.
   const _dirRef = useRef(null);
   if (_dirRef.current === null) _dirRef.current = new THREE.Vector3();
   const _offsetRef = useRef(null);
   if (_offsetRef.current === null) _offsetRef.current = new THREE.Vector3();
+  const waterProbeRef = useRef(null);
+  if (waterProbeRef.current === null) {
+    waterProbeRef.current = {
+      raycaster: new THREE.Raycaster(),
+      origin: new THREE.Vector3(),
+      lastX: NaN,
+      lastZ: NaN,
+      overWater: false,
+    };
+  }
+
+  const isOverWater = (x, z) => {
+    if (!underwaterView) return false;
+    const geo = activeGeoPlayRef.current;
+    // Outside vector maps (offline/raster), allow diving freely when Underwater view is on.
+    if (!geo) return true;
+    const probe = waterProbeRef.current;
+    const dx = x - probe.lastX;
+    const dz = z - probe.lastZ;
+    if (!Number.isNaN(probe.lastX) && dx * dx + dz * dz < WATER_CHECK_DIST_SQ) {
+      return probe.overWater;
+    }
+    probe.origin.set(x, 50, z);
+    probe.raycaster.set(probe.origin, DOWN);
+    const hit = geo.pickFeature(probe.raycaster);
+    probe.lastX = x;
+    probe.lastZ = z;
+    probe.overWater = hit?.layer === 'water' || hit?.layer === 'waterway';
+    return probe.overWater;
+  };
 
   useFrame((_, delta) => {
     if (!controlsRef.current) return;
@@ -242,6 +293,19 @@ export default function CameraControls({ controlsRef: externalRef }) {
       didMove = true;
     }
 
+    const canDive = underwaterView && isOverWater(camera.position.x, camera.position.z);
+    const effectiveMinHeight = canDive ? -150 : 1;
+    controls.maxPolarAngle = canDive ? Math.PI - 0.1 : Math.PI / 2 - 0.05;
+
+    // Prevent swimming underneath solid land: if camera crosses from water onto land while
+    // submerged, bring it cleanly back above ground level.
+    if (!canDive && camera.position.y < 1) {
+      camera.position.y = 1;
+      if (controls.target.y < 0) controls.target.y = 0;
+      controls.update();
+      didMove = true;
+    }
+
     const boost = keysRef.current.Shift;
     const step = BASE_MOVE_SPEED * (boost ? BOOST_MULTIPLIER : 1);
 
@@ -263,15 +327,15 @@ export default function CameraControls({ controlsRef: externalRef }) {
       _dirRef.current.multiplyScalar(step).applyQuaternion(camera.quaternion);
       const newY = camera.position.y + _dirRef.current.y;
 
-      if (newY >= minHeight) {
+      if (newY >= effectiveMinHeight) {
         camera.position.add(_dirRef.current);
         controls.target.add(_dirRef.current);
       } else {
         _dirRef.current.y = 0;
         camera.position.add(_dirRef.current);
         controls.target.add(_dirRef.current);
-        camera.position.y = minHeight;
-        controls.target.y = minHeight;
+        camera.position.y = effectiveMinHeight;
+        controls.target.y = Math.max(controls.target.y, effectiveMinHeight);
       }
       controls.update();
       didMove = true;
@@ -337,7 +401,7 @@ export default function CameraControls({ controlsRef: externalRef }) {
         minDistance={2}
         maxDistance={1500}
         minPolarAngle={0}
-        maxPolarAngle={Math.PI / 2 - 0.05}
+        maxPolarAngle={underwaterView ? Math.PI - 0.1 : Math.PI / 2 - 0.05}
       />
       <SpeedStreaks motionRef={motionRef} />
     </>

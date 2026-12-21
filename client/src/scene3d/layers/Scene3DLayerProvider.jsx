@@ -8,7 +8,7 @@ const Scene3DLayerContext = createContext(null);
 // the 3D-view equivalent of MapView + MapSwitcher in the 2D map.
 export function Scene3DLayerProvider({ children }) {
   const [layers, setLayers] = useState({}); // id -> title, for currently mounted layers
-  const [hidden, setHidden] = usePersistedState('hiddenScene3DLayers', []);
+  const [hidden, setHidden] = usePersistedState('hiddenScene3DLayers', ['Underwater view']);
   const [selectedGroundId, setSelectedGroundId] = usePersistedState('selectedScene3DGround', null);
   const groundStyles = useGroundStyles();
 

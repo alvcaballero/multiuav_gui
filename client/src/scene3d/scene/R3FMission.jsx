@@ -102,36 +102,47 @@ const R3FMission = ({ routes = EMPTY_ROUTES }) => {
     return routesXYZ.length > 0 ? routesToLines(routesXYZ) : [];
   }, [routesXYZ]);
 
-  // Batched vertical drop lines from every elevated waypoint down to the ground (1 draw call).
-  const dropLinesGeo = useMemo(() => {
-    const elevated = routeWP.filter((wp) => wp.y > 0.2);
-    if (elevated.length === 0) return null;
-    const positions = new Float32Array(elevated.length * 6);
-    elevated.forEach((wp, i) => {
-      const idx = i * 6;
-      positions[idx] = wp.x;
-      positions[idx + 1] = wp.y;
-      positions[idx + 2] = wp.z;
-      positions[idx + 3] = wp.x;
-      positions[idx + 4] = 0.08;
-      positions[idx + 5] = wp.z;
-    });
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    return geo;
+  // Batched vertical drop lines from every elevated or submerged waypoint to y = 0 (1 draw call).
+  const { aboveDropGeo, belowDropGeo } = useMemo(() => {
+    const buildGeo = (list) => {
+      if (list.length === 0) return null;
+      const positions = new Float32Array(list.length * 6);
+      list.forEach((wp, i) => {
+        const idx = i * 6;
+        positions[idx] = wp.x;
+        positions[idx + 1] = wp.y;
+        positions[idx + 2] = wp.z;
+        positions[idx + 3] = wp.x;
+        positions[idx + 4] = 0.08;
+        positions[idx + 5] = wp.z;
+      });
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      return geo;
+    };
+    return {
+      aboveDropGeo: buildGeo(routeWP.filter((wp) => wp.y > 0.2)),
+      belowDropGeo: buildGeo(routeWP.filter((wp) => wp.y < -0.2)),
+    };
   }, [routeWP]);
 
   useEffect(() => {
     return () => {
-      dropLinesGeo?.dispose();
+      aboveDropGeo?.dispose();
+      belowDropGeo?.dispose();
     };
-  }, [dropLinesGeo]);
+  }, [aboveDropGeo, belowDropGeo]);
 
   return (
     <Fragment>
-      {dropLinesGeo && (
-        <lineSegments geometry={dropLinesGeo} renderOrder={2}>
+      {aboveDropGeo && (
+        <lineSegments geometry={aboveDropGeo} renderOrder={2}>
           <lineBasicMaterial color="#ffffff" transparent opacity={0.45} depthWrite={false} />
+        </lineSegments>
+      )}
+      {belowDropGeo && (
+        <lineSegments geometry={belowDropGeo} renderOrder={2}>
+          <lineBasicMaterial color="#00e5c8" transparent opacity={0.7} depthWrite={false} />
         </lineSegments>
       )}
       {/* Waypoints*/}
@@ -142,6 +153,7 @@ const R3FMission = ({ routes = EMPTY_ROUTES }) => {
           const dz = dev.pos[2] - wp.z;
           return Math.sqrt(dx * dx + dy * dy + dz * dz) < HIDE_RADIUS;
         });
+        const isSubmerged = wp.y < -0.2;
         return (
           <Fragment key={'wp' + index}>
             <NumberedSphere
@@ -149,13 +161,13 @@ const R3FMission = ({ routes = EMPTY_ROUTES }) => {
               properties={wp.properties}
               hideLabel={hideLabel}
             />
-            {wp.y > 0.2 && (
+            {Math.abs(wp.y) > 0.2 && (
               <mesh position={[wp.x, 0.1, wp.z]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={2}>
                 <ringGeometry args={[0.25, 0.45, 16]} />
                 <meshBasicMaterial
-                  color="#ffffff"
+                  color={isSubmerged ? '#00e5c8' : '#ffffff'}
                   transparent
-                  opacity={0.5}
+                  opacity={isSubmerged ? 0.75 : 0.5}
                   side={THREE.DoubleSide}
                   depthWrite={false}
                 />

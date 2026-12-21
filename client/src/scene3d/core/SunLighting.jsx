@@ -17,6 +17,7 @@ const NIGHT_MOON_COLOR = new THREE.Color('#8ba8d6');
 const DAY_FOG_COLOR = new THREE.Color('#cce0f0');
 const TWILIGHT_FOG_COLOR = new THREE.Color('#d8b89c');
 const NIGHT_FOG_COLOR = new THREE.Color('#162033');
+const UNDERWATER_FOG_COLOR = new THREE.Color('#0a3b57');
 
 function computeLightingMood(elevation) {
   if (elevation >= 12) {
@@ -101,6 +102,7 @@ const SunLighting = ({ controlsRef, realTimeSun = true, shadowsEnabled = true })
   }, [azimuth, elevation, sunDir]);
 
   const sunRef = useRef(null);
+  const wasSubmergedRef = useRef(false);
   const targetObj = useMemo(() => new THREE.Object3D(), []);
   const scratch = useMemo(
     () => ({
@@ -121,13 +123,23 @@ const SunLighting = ({ controlsRef, realTimeSun = true, shadowsEnabled = true })
   }, [gl, shadowsEnabled, invalidate]);
 
   useEffect(() => {
-    if (scene.fog) {
+    if (scene.fog && !wasSubmergedRef.current) {
       scene.fog.color.copy(mood.fogColor);
     }
     invalidate();
   }, [scene, mood.fogColor, invalidate]);
 
   useFrame(() => {
+    // Switch fog/background to deep underwater blue whenever the camera dives below y = 0.
+    const isSubmerged = camera.position.y < 0;
+    if (isSubmerged !== wasSubmergedRef.current) {
+      wasSubmergedRef.current = isSubmerged;
+      if (scene.fog) {
+        scene.fog.color.copy(isSubmerged ? UNDERWATER_FOG_COLOR : mood.fogColor);
+      }
+      scene.background = isSubmerged ? UNDERWATER_FOG_COLOR : null;
+    }
+
     const sun = sunRef.current;
     if (!sun) return;
 
@@ -172,6 +184,7 @@ const SunLighting = ({ controlsRef, realTimeSun = true, shadowsEnabled = true })
   return (
     <>
       <Sky
+        renderOrder={-10000}
         sunPosition={[sunDir.x * 100, sunDir.y * 100, sunDir.z * 100]}
         rayleigh={mood.isNight ? 0.1 : 0.8}
         turbidity={mood.isNight ? 10 : 8}

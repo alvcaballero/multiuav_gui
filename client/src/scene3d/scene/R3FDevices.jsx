@@ -264,14 +264,19 @@ const Device = ({ id, loc, isSelected, model3d, origin3d, showTrail = true }) =>
       mesh.rotation.y = m.fromYaw + (m.toYaw - m.fromYaw) * t;
       moving = t < 1;
 
-      // Update vertical drop line & ground ring directly in useFrame (zero React re-renders).
       const px = mesh.position.x;
       const py = mesh.position.y;
       const pz = mesh.position.z;
-      const showDrop = py > 0.3;
+
+      // Update vertical drop line & surface/ground ring directly in useFrame.
+      // Works both above ground (UAVs -> y = 0) and underwater (ROVs/AUVs -> water surface y = 0).
+      const isSubmerged = py < -0.3;
+      const showDrop = Math.abs(py) > 0.3;
+      const dropColor = isSubmerged ? '#00e5c8' : accentColor;
       if (dropLineRef.current) {
         dropLineRef.current.visible = showDrop;
         if (showDrop) {
+          dropLineRef.current.material.color.set(dropColor);
           const posAttr = dropLineRef.current.geometry.attributes.position;
           posAttr.setXYZ(0, px, py, pz);
           posAttr.setXYZ(1, px, 0.08, pz);
@@ -281,7 +286,8 @@ const Device = ({ id, loc, isSelected, model3d, origin3d, showTrail = true }) =>
       if (dropRingRef.current) {
         dropRingRef.current.visible = showDrop;
         if (showDrop) {
-          dropRingRef.current.position.set(px, 0.1, pz);
+          dropRingRef.current.material.color.set(dropColor);
+          dropRingRef.current.position.set(px, 0.12, pz);
         }
       }
 

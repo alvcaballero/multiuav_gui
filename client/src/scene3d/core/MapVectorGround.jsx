@@ -18,6 +18,7 @@ const MapVectorGround = ({
   zoomLevel = DEFAULT_ZOOM,
   renderDistance = DEFAULT_RENDER_DISTANCE,
   buildingsVisible = true,
+  underwaterView = false,
   controlsRef,
 }) => {
   const { scene, camera, gl, invalidate } = useThree();
@@ -28,12 +29,16 @@ const MapVectorGround = ({
   const geoRef = useRef(null);
   const focusRef = useRef(null);
   const fogRadiusRef = useRef(DEFAULT_FOG_FAR);
+  const waterMaterialsRef = useRef(null);
 
   const originRef = useRef({ lat: originLat, lon: originLng });
   originRef.current = { lat: originLat, lon: originLng };
 
   const buildingsVisibleRef = useRef(buildingsVisible);
   buildingsVisibleRef.current = buildingsVisible;
+
+  const underwaterViewRef = useRef(underwaterView);
+  underwaterViewRef.current = underwaterView;
 
   useEffect(() => {
     if (!tileUrl || !hasOrigin) return undefined;
@@ -53,6 +58,7 @@ const MapVectorGround = ({
       tileLayout: TileLayout.CIRCULAR,
       viewMode: ViewMode.FOLLOW_TARGET,
       followUpdateInterval: 200,
+      occludeBelowGround: true,
     });
 
     // Follow the orbit target (which also tracks the followed drone when mapFollow is active).
@@ -63,12 +69,60 @@ const MapVectorGround = ({
       color: 0xf1ebe0,
       vertexColors: true,
     });
+    const waterMaskMaterial = new THREE.MeshBasicMaterial({
+      colorWrite: false,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      // Stamp bit 0x04 on water pixels (drawn at renderOrder -2000, before backgroundLayer -1000)
+      // so land & land-depth planes skip water pixels and open a real translucent sea window.
+      stencilWrite: true,
+      stencilRef: 0x04,
+      stencilFunc: THREE.AlwaysStencilFunc,
+      stencilWriteMask: 0x04,
+      stencilZPass: THREE.ReplaceStencilOp,
+    });
     const style = map.getMapStyle();
+    const defaultWaterEntries = [
+      ...Object.values(style.waterLayer.types),
+      ...Object.values(style.waterwayLayer.types),
+    ].map((type) => ({ type, material: type.material, renderingOrder: type.renderingOrder }));
+    const defaultBackgroundMat = style.backgroundLayer.material;
+    const cutoutBackgroundMat = defaultBackgroundMat.clone();
+    cutoutBackgroundMat.stencilWrite = true;
+    cutoutBackgroundMat.stencilWriteMask = 0x00;
+    cutoutBackgroundMat.stencilFunc = THREE.NotEqualStencilFunc;
+    cutoutBackgroundMat.stencilRef = 0x04;
+    cutoutBackgroundMat.stencilFuncMask = 0x04;
+
+    const applyWaterCutout = (enabled) => {
+      map.getMapConfig().occludeBelowGround = !enabled;
+      if (enabled) {
+        for (const { type } of defaultWaterEntries) {
+          type.renderingOrder = -2000;
+          type.material = waterMaskMaterial;
+        }
+        style.backgroundLayer.material = cutoutBackgroundMat;
+      } else {
+        for (const { type, material, renderingOrder } of defaultWaterEntries) {
+          type.renderingOrder = renderingOrder;
+          type.material = material;
+        }
+        style.backgroundLayer.material = defaultBackgroundMat;
+      }
+    };
+
+    waterMaterialsRef.current = {
+      waterMaskMaterial,
+      cutoutBackgroundMat,
+      applyWaterCutout,
+    };
+
     style.buildingLayer.material = buildingMaterial;
     style.buildingLayer.roofColor = 0xf6ebe2;
     style.buildingLayer.isVisible = buildingsVisibleRef.current;
     style.shadowLayer.material.opacity = 0.32;
     style.transportationLayer.setOutlineWidthAll(0.01);
+    applyWaterCutout(underwaterViewRef.current);
 
     const requestRender = () => invalidate();
     const handleSourceError = ({ error }) => {
@@ -100,6 +154,9 @@ const MapVectorGround = ({
       map.removeEventListener('tileunload', requestRender);
       map.destroy();
       buildingMaterial.dispose();
+      waterMaskMaterial.dispose();
+      cutoutBackgroundMat.dispose();
+      waterMaterialsRef.current = null;
       geoRef.current = null;
       if (activeGeoPlayRef.current === map) activeGeoPlayRef.current = null;
       focusRef.current = null;
@@ -126,6 +183,13 @@ const MapVectorGround = ({
     map.getMapStyle().buildingLayer.isVisible = buildingsVisible;
     invalidate();
   }, [buildingsVisible, invalidate]);
+
+  useEffect(() => {
+    const mats = waterMaterialsRef.current;
+    if (!mats) return;
+    mats.applyWaterCutout(underwaterView);
+    invalidate();
+  }, [underwaterView, invalidate]);
 
   useFrame((_, delta) => {
     const map = geoRef.current;
@@ -157,8 +221,13 @@ const MapVectorGround = ({
     fogRadiusRef.current = nextRadius;
 
     if (scene.fog) {
-      scene.fog.near = nextRadius * FOG_START_FRACTION;
-      scene.fog.far = nextRadius;
+      if (camera.position.y < 0) {
+        scene.fog.near = 15;
+        scene.fog.far = 220;
+      } else {
+        scene.fog.near = nextRadius * FOG_START_FRACTION;
+        scene.fog.far = nextRadius;
+      }
     }
 
     if (stats.loading > 0 || stats.rebuilding > 0 || Math.abs(desiredRadius - nextRadius) > 1) {
@@ -166,7 +235,41 @@ const MapVectorGround = ({
     }
   });
 
-  return null;
+  return underwaterView ? (
+    <>
+      {/* Land-only depth occluder: writes depth at y = -0.02 only where stencil !== 0x04 (land),
+          so solid land hides everything below it while water pixels stay an open window. */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, 0]} renderOrder={-500}>
+        <planeGeometry args={[16000, 16000]} />
+        <meshBasicMaterial
+          colorWrite={false}
+          depthWrite
+          side={THREE.FrontSide}
+          stencilWrite
+          stencilWriteMask={0x00}
+          stencilFunc={THREE.NotEqualStencilFunc}
+          stencilRef={0x04}
+          stencilFuncMask={0x04}
+        />
+      </mesh>
+      {/* Real translucent blue sea surface drawn only inside the water stencil cutout (0x04). */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, 0]} renderOrder={1}>
+        <planeGeometry args={[16000, 16000]} />
+        <meshBasicMaterial
+          color="#1674b8"
+          transparent
+          opacity={0.48}
+          depthWrite={false}
+          side={THREE.DoubleSide}
+          stencilWrite
+          stencilWriteMask={0x00}
+          stencilFunc={THREE.EqualStencilFunc}
+          stencilRef={0x04}
+          stencilFuncMask={0x04}
+        />
+      </mesh>
+    </>
+  ) : null;
 };
 
 export default MapVectorGround;
