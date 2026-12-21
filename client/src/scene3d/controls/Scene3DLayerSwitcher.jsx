@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
-import { Menu, MenuItem, ListItemText, Switch } from '@mui/material';
+import { Menu, MenuItem, ListItemText, Switch, Divider, Typography } from '@mui/material';
 import LayersIcon from '@mui/icons-material/Layers';
 import Scene3DControl from './registry/Scene3DControl';
 import ControlButton from './ControlButton';
 import { useScene3DLayerContext } from '../layers/Scene3DLayerProvider';
 
 const Scene3DLayerSwitcher = () => {
-  const { layers, hidden, setHidden } = useScene3DLayerContext();
+  const { layers, hidden, setHidden, groundStyles, selectedGroundId, setSelectedGroundId } =
+    useScene3DLayerContext();
   const [anchorEl, setAnchorEl] = useState(null);
   const titles = useMemo(() => [...new Set(Object.values(layers))], [layers]);
 
@@ -22,6 +23,28 @@ const Scene3DLayerSwitcher = () => {
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
       >
+        {groundStyles.map((style) => (
+          <MenuItem
+            key={style.id}
+            selected={style.id === selectedGroundId}
+            onClick={() => {
+              setSelectedGroundId(style.id);
+              setAnchorEl(null);
+            }}
+          >
+            <ListItemText
+              primary={style.title}
+              secondary={
+                !style.available ? (
+                  <Typography component="span" variant="caption" color="text.secondary">
+                    offline
+                  </Typography>
+                ) : null
+              }
+            />
+          </MenuItem>
+        ))}
+        {titles.length > 0 && <Divider />}
         {titles.map((title) => (
           <MenuItem
             key={title}

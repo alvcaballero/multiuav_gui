@@ -11,22 +11,24 @@ import ScreenshotButton from './controls/ScreenshotButton';
 import Scene3DNavigationControl from './controls/Scene3DNavigationControl';
 import Scene3DLayerSwitcher from './controls/Scene3DLayerSwitcher';
 import { Scene3DControlProvider } from './controls/registry/Scene3DControlProvider';
-import { Scene3DLayerProvider } from './layers/Scene3DLayerProvider';
+import { Scene3DLayerProvider, useScene3DLayerContext } from './layers/Scene3DLayerProvider';
 import useSceneLayer from './layers/useSceneLayer';
 
 // Registers each scene group as a togglable layer (Scene3DLayerSwitcher lists
 // them automatically) — must run inside <Scene3DLayerProvider>.
 // `children` are extra scene objects a page adds inside the canvas (e.g. DevicePage's ghost target).
 const Scene3DSceneContent = ({ routes, sessionMarkers, children }) => {
+  const { activeGroundStyle } = useScene3DLayerContext();
   // 'Devices' is the 2D map's title for the same layer (MissionPage's MapPositions)
   const missionVisible = useSceneLayer('Mission');
   const markersVisible = useSceneLayer('Elements');
   const devicesVisible = useSceneLayer('Devices');
   const boundingBoxesVisible = useSceneLayer('Bounding boxes');
+  const buildingsVisible = useSceneLayer('3D Buildings');
 
   return (
     <>
-      <R3FCanvas>
+      <R3FCanvas groundStyle={activeGroundStyle} buildingsVisible={buildingsVisible}>
         {missionVisible && <R3FMission routes={routes} />}
         {markersVisible && (
           <R3DMarkers elements={sessionMarkers} showBoundingBoxes={boundingBoxesVisible} />

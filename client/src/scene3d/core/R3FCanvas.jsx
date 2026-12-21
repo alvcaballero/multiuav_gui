@@ -6,10 +6,10 @@ import * as THREE from 'three';
 import CameraControls from './CameraControls';
 import OrientationGizmo from '../controls/OrientationGizmo';
 import { groundTexture, waterTexture } from './textures';
-import useOnlineStatus from './useOnlineStatus';
 import MapTileGround from './MapTileGround';
 import MapVectorGround from './MapVectorGround';
-import useMartinStatus from './useMartinStatus';
+import useGroundStyles from './useGroundStyles';
+
 // Crear textura del suelo
 groundTexture.repeat.set(100, 100);
 
@@ -74,14 +74,48 @@ const Water = () => {
   );
 };
 
-const R3FCanvas = ({ children }) => {
-  const online = useOnlineStatus();
-  const martinAvailable = useMartinStatus();
+const renderGround = (style, buildingsVisible) => {
+  if (!style || style.type === 'offline') {
+    return <Ground />;
+  }
+  if (style.type === 'vector') {
+    return (
+      <MapVectorGround
+        tileUrl={style.tileUrl}
+        zoomLevel={style.zoomLevel}
+        buildingsVisible={buildingsVisible}
+      />
+    );
+  }
+  if (style.type === 'raster') {
+    return <MapTileGround tileUrl={style.tileUrl} zoom={style.zoom} />;
+  }
+  return <Ground />;
+};
+
+// Used only when R3FCanvas is mounted outside Scene3DLayerProvider (e.g. MissionPage3D).
+const AutoGround = ({ buildingsVisible }) => {
+  const styles = useGroundStyles();
+  const fallbackStyle =
+    styles.find((s) => s.id === 'martin' && s.available) ||
+    styles.find((s) => s.id === 'openFreeMap' && s.available) ||
+    styles.find((s) => s.id === 'osm' && s.available) ||
+    styles.find((s) => s.id === 'offline');
+
+  return renderGround(fallbackStyle, buildingsVisible);
+};
+
+const R3FCanvas = ({ groundStyle, buildingsVisible = true, children }) => {
   const controlsRef = useRef();
 
   return (
     <Canvas
-      gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.9 }}
+      gl={{
+        antialias: true,
+        stencil: true,
+        toneMapping: THREE.ACESFilmicToneMapping,
+        toneMappingExposure: 0.9,
+      }}
       frameloop={import.meta.env.DEV ? 'always' : 'demand'}
       camera={{ position: [100, 100, 100], fov: 35, near: 2, far: CAMERA_FAR }}
     >
@@ -100,21 +134,13 @@ const R3FCanvas = ({ children }) => {
       <gridHelper />
 
       <Suspense fallback={null}>
-        {martinAvailable ? (
-          <>
-            <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.05, 0]}>
-              <planeGeometry args={[GROUND_SIZE * 8, GROUND_SIZE * 8]} />
-              <meshBasicMaterial color="#e8e4dc" />
-            </mesh>
-            <MapVectorGround />
-          </>
-        ) : online ? (
-          <MapTileGround />
+        {groundStyle ? (
+          renderGround(groundStyle, buildingsVisible)
         ) : (
-          <Ground />
+          <AutoGround buildingsVisible={buildingsVisible} />
         )}
-        {children}
       </Suspense>
+      <Suspense fallback={null}>{children}</Suspense>
     </Canvas>
   );
 };

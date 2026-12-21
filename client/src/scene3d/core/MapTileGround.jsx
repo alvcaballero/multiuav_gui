@@ -5,8 +5,9 @@ import { useLoader } from '@react-three/fiber';
 import * as maplibregl from 'maplibre-gl';
 import { calculateDistanceMercatorToMeters } from './convertion';
 
-const ZOOM = 17;
+const DEFAULT_ZOOM = 17;
 const GRID = 7; // 7x7 tiles centered on origin (~5.3 km at lat 37°)
+const defaultTileUrl = (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
 
 // Converts lat/lng to OSM tile coordinates at given zoom
 const lngLatToTile = (lng, lat, zoom) => {
@@ -77,12 +78,12 @@ const TileMesh = ({ url, offsetX, offsetZ, width, height }) => {
   );
 };
 
-const MapTileGround = () => {
+const MapTileGround = ({ tileUrl = defaultTileUrl, zoom = DEFAULT_ZOOM }) => {
   const origin = useSelector((state) => state.session.scene3d.origin);
 
   const tiles = useMemo(() => {
     if (!origin) return [];
-    const center = lngLatToTile(origin.lng, origin.lat, ZOOM);
+    const center = lngLatToTile(origin.lng, origin.lat, zoom);
     const half = Math.floor(GRID / 2);
     const result = [];
 
@@ -90,14 +91,14 @@ const MapTileGround = () => {
       for (let dx = -half; dx <= half; dx++) {
         const tx = center.x + dx;
         const ty = center.y + dy;
-        const url = `https://tile.openstreetmap.org/${ZOOM}/${tx}/${ty}.png`;
-        const offset = tileOffsetFromOrigin(tx, ty, ZOOM, origin);
-        const size = tileSizeMeters(tx, ty, ZOOM);
-        result.push({ url, offset, size, key: `${tx}-${ty}` });
+        const url = tileUrl(zoom, tx, ty);
+        const offset = tileOffsetFromOrigin(tx, ty, zoom, origin);
+        const size = tileSizeMeters(tx, ty, zoom);
+        result.push({ url, offset, size, key: url });
       }
     }
     return result;
-  }, [origin]);
+  }, [origin, tileUrl, zoom]);
 
   return (
     <>
