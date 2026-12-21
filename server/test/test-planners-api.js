@@ -180,11 +180,11 @@ describe('missionModel.requestMission: choosing and recording the planner', () =
       [{ objetivo: '99' }, REQUEST_ERROR.UNKNOWN_MISSION_TYPE, /Tipo de misión desconocido: '99'/],
       [{ planner: 'ghost' }, PLANNER_ERROR.UNKNOWN, /'ghost' no está registrado/],
       [{ planner: 'off' }, PLANNER_ERROR.DISABLED, /'off' no está disponible: unreachable/],
-      [{ planner: 'other', objetivo: '1' }, PLANNER_ERROR.UNSUPPORTED, /'other' no planifica 'inspeccion de torre'/],
+      [{ planner: 'other', objetivo: '1' }, PLANNER_ERROR.UNSUPPORTED, /'other' no planifica 'Tower inspection'/],
       [
         { objetivo: '3' },
         PLANNER_ERROR.UNSUPPORTED,
-        /Ningún planificador disponible planifica 'inspeccion de vegetacion'/,
+        /Ningún planificador disponible planifica 'Vegetation inspection'/,
       ],
     ];
     for (const [extra, code, message] of cases) {

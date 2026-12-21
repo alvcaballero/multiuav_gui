@@ -326,7 +326,7 @@ describe('the builtin in planners.yaml', () => {
   test('it plans vegetation and overfly and nothing else of config.yaml', () => {
     const { missionTypes } = readDataFile('../config/planning/config.yaml');
     const plans = missionTypes.filter((m) => plannerMismatch(BUILTIN_MANIFEST, m) === null).map((m) => m.name);
-    assert.deepEqual(plans, ['inspeccion de vegetacion', 'sobrevuelo']);
+    assert.deepEqual(plans, ['Vegetation inspection', 'Overflight']);
   });
 
   test('overfly is planned by the builtin and by no other planner of the file', () => {
@@ -409,7 +409,7 @@ describe('PlannersRegistry with the shipped file', () => {
           undefined,
           missionTypes.find((m) => m.id === 1)
         ),
-      /Ningún planificador disponible planifica 'inspeccion de torre'/
+      /Ningún planificador disponible planifica 'Tower inspection'/
     );
   });
 });

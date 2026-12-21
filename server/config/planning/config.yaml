@@ -7,10 +7,10 @@ types:
 # if dont have name is not modify
 missionTypes:
   - id: 0
-    name: 'Inspeccion de linea'
+    name: 'Line inspection'
     type: 'path-object'
     case: 0 # planning
-    description: 'select towers to create a path'
+    description: 'Select towers to create a path'
     data:
       devices:
         id:
@@ -46,7 +46,7 @@ missionTypes:
           default: 10
         security_height:
           type: 'number'
-          name: 'Segurity height'
+          name: 'Security height'
           default: 10
         battery_level:
           type: 'number'
@@ -54,9 +54,9 @@ missionTypes:
           default: 1
 
   - id: 1
-    name: 'inspeccion de torre'
+    name: 'Tower inspection'
     type: 'object'
-    description: 'select towers '
+    description: 'Select targets to inspect'
     case: 1
     data:
       devices:
@@ -92,7 +92,7 @@ missionTypes:
           default: 12
         security_height:
           type: 'number'
-          name: 'Segurity height'
+          name: 'Security height'
           default: 10
         orbital_points:
           type: 'number'
@@ -104,8 +104,8 @@ missionTypes:
           default: 1
 
   - id: 2
-    name: 'inspeccion de lidar'
-    description: 'select towers to create a path'
+    name: 'LiDAR inspection'
+    description: 'Select towers to create a path'
     type: 'path-object'
     case: 2
     data:
@@ -142,15 +142,15 @@ missionTypes:
           default: 10
         security_height:
           type: 'number'
-          name: 'Segurity height'
+          name: 'Security height'
           default: 10
         battery_level:
           type: 'number'
           name: 'Battery level'
           default: 1
   - id: 3
-    name: 'inspeccion de vegetacion'
-    description: 'select empty in a map to inspection '
+    name: 'Vegetation inspection'
+    description: 'Click empty points on the map to inspect'
     type: 'point'
     case: 1
     data:
@@ -185,11 +185,11 @@ missionTypes:
           default: 0
         security_height:
           type: 'number'
-          name: 'Segurity height'
+          name: 'Security height'
           default: 20
         orbital_points:
           type: 'number'
-          name: 'points in circle'
+          name: 'Points in circle'
           default: 5
         takeoff_height:
           type: 'number'
@@ -202,8 +202,8 @@ missionTypes:
   # Pass over the selected targets at a safe height, no camera. Only the builtin planner (planners.yaml) plans it.
   # `type: object`: the map selects one point per target, which is what the builtin takes; it flies over each.
   - id: 4
-    name: 'sobrevuelo'
-    description: 'select the places to fly over'
+    name: 'Overflight'
+    description: 'Select targets to fly over'
     type: 'object'
     case: 4
     data:
