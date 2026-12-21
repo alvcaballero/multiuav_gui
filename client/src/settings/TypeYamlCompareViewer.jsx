@@ -1,5 +1,13 @@
-import { useMemo, useRef, useState } from 'react';
-import { Box, Button, Checkbox, FormControlLabel, Typography } from '@mui/material';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Box,
+  Button,
+  Checkbox,
+  CircularProgress,
+  FormControlLabel,
+  Typography,
+} from '@mui/material';
+import RefreshIcon from '@mui/icons-material/Refresh';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls, Bounds, Html } from '@react-three/drei';
 import useModelLoader from '../scene3d/models/ModelLoader.jsx';
@@ -82,7 +90,7 @@ const CompareScene = ({ gltf, model, hasGlb, geometry, visibleLayers }) => (
  * model on its own, which is useful on its own (e.g. before anyone's
  * uploaded a GLB yet).
  */
-const TypeYamlCompareViewer = ({ item, yamlContent }) => {
+const TypeYamlCompareViewer = ({ item, yamlContent, compareTrigger = 0 }) => {
   const [model, setModel] = useState(null);
   const [status, setStatus] = useState('idle'); // idle | loading | error
   const [error, setError] = useState(null);
@@ -151,54 +159,56 @@ const TypeYamlCompareViewer = ({ item, yamlContent }) => {
     handleCompare({ ...defaultPreviewParameters, ...currentParameters });
   };
 
-  return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-      {!hasGlb && (
-        <Typography variant="body2" color="text.secondary">
-          Todavía no hay modelo 3D subido — esto solo va a mostrar lo que sale del YAML.
-        </Typography>
-      )}
+  // Auto-resolve when Compare mode opens with YAML or when an external YAML update arrives (e.g. from modeler)
+  useEffect(() => {
+    if (yamlContent && item?.id != null) {
+      handleCompare();
+    }
+    // eslint-disable-next-line @eslint-react/exhaustive-deps
+  }, [compareTrigger, item?.id, Boolean(yamlContent)]);
 
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, height: '100%', minHeight: 0 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', flexShrink: 0 }}>
         <Button
+          size="small"
           variant="contained"
+          startIcon={
+            status === 'loading' ? (
+              <CircularProgress size={14} color="inherit" />
+            ) : (
+              <RefreshIcon fontSize="small" />
+            )
+          }
           onClick={() => handleCompare()}
           disabled={!canCompare || status === 'loading'}
         >
-          {hasGlb ? 'Comprobar YAML vs modelo 3D' : 'Ver modelo derivado del YAML'}
+          {hasGlb ? 'Compare YAML vs 3D' : 'Render YAML model'}
         </Button>
-        {status === 'loading' && (
-          <Typography variant="body2" color="text.secondary">
-            Resolviendo...
+
+        {!hasGlb && (
+          <Typography variant="caption" color="text.secondary">
+            No GLB uploaded yet — showing YAML wireframe only.
           </Typography>
         )}
       </Box>
 
       {error && (
-        <Typography variant="body2" color="error.main">
-          {error.link ? `Error en "${error.link}"` : 'Error'}
-          {error.expression ? ` (expresión: ${error.expression})` : ''}: {error.error}
+        <Typography variant="caption" color="error.main" sx={{ flexShrink: 0 }}>
+          {error.link ? `Error in "${error.link}"` : 'Error'}
+          {error.expression ? ` (expression: ${error.expression})` : ''}: {error.error}
         </Typography>
-      )}
-
-      {numericParameterDefs.length > 0 && (
-        <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1, p: 2 }}>
-          <ItemParametersFields
-            parameterDefs={numericParameterDefs}
-            attributes={effectivePreviewParameters}
-            onChange={handlePreviewParametersChange}
-            title="Parámetros de previsualización"
-          />
-        </Box>
       )}
 
       {model && (
         <>
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, flexShrink: 0 }}>
             <FormControlLabel
+              sx={{ m: 0 }}
               control={
                 <Checkbox
                   size="small"
+                  sx={{ p: 0.4 }}
                   checked={visibleLayers.glb}
                   disabled={!hasGlb}
                   onChange={(event) =>
@@ -206,24 +216,28 @@ const TypeYamlCompareViewer = ({ item, yamlContent }) => {
                   }
                 />
               }
-              label="Modelo GLB real"
+              label={<Typography variant="caption">GLB model</Typography>}
             />
             <FormControlLabel
+              sx={{ m: 0 }}
               control={
                 <Checkbox
                   size="small"
+                  sx={{ p: 0.4 }}
                   checked={visibleLayers.yaml}
                   onChange={(event) =>
                     setVisibleLayers((current) => ({ ...current, yaml: event.target.checked }))
                   }
                 />
               }
-              label="Derivado del YAML (naranja)"
+              label={<Typography variant="caption">YAML wireframe (orange)</Typography>}
             />
             <FormControlLabel
+              sx={{ m: 0 }}
               control={
                 <Checkbox
                   size="small"
+                  sx={{ p: 0.4 }}
                   checked={visibleLayers.geometry}
                   disabled={!item.attributes?.geometry}
                   onChange={(event) =>
@@ -231,22 +245,25 @@ const TypeYamlCompareViewer = ({ item, yamlContent }) => {
                   }
                 />
               }
-              label="Geometría por defecto (azul)"
+              label={<Typography variant="caption">Default geometry (blue)</Typography>}
             />
           </Box>
+
           {hasGlb && unarticulatedLinks.length > 0 && (
-            <Typography variant="body2" color="warning.main">
-              The GLB has no node named after these articulated links, so they do not follow the
-              parameters: {unarticulatedLinks.join(', ')}.
+            <Typography variant="caption" color="warning.main" sx={{ flexShrink: 0 }}>
+              GLB has no node named after these articulated links: {unarticulatedLinks.join(', ')}.
             </Typography>
           )}
+
           <Box
             sx={{
-              height: 360,
+              flex: 1,
+              minHeight: 280,
               border: '1px solid',
               borderColor: 'divider',
               borderRadius: 1,
               overflow: 'hidden',
+              bgcolor: 'background.default',
             }}
           >
             <Canvas camera={{ fov: 40, position: [6, 4, 6] }}>
@@ -265,6 +282,27 @@ const TypeYamlCompareViewer = ({ item, yamlContent }) => {
             </Canvas>
           </Box>
         </>
+      )}
+
+      {numericParameterDefs.length > 0 && (
+        <Box
+          sx={{
+            border: '1px solid',
+            borderColor: 'divider',
+            borderRadius: 1,
+            p: 1.25,
+            flexShrink: 0,
+            maxHeight: 160,
+            overflowY: 'auto',
+          }}
+        >
+          <ItemParametersFields
+            parameterDefs={numericParameterDefs}
+            attributes={effectivePreviewParameters}
+            onChange={handlePreviewParametersChange}
+            title="Preview parameters"
+          />
+        </Box>
       )}
     </Box>
   );

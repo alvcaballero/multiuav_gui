@@ -58,7 +58,8 @@ const GeometryFields = ({ value, onChange }) => {
         <TextField
           select
           fullWidth
-          label="Forma"
+          size="small"
+          label="Shape"
           value={geometry.geometry_type}
           onChange={(event) => handleTypeChange(event.target.value)}
         >
@@ -71,8 +72,9 @@ const GeometryFields = ({ value, onChange }) => {
         <Grid size={{ xs: 12, sm: 4 }}>
           <TextField
             fullWidth
+            size="small"
             type="number"
-            label="Radio (m)"
+            label="Radius (m)"
             value={geometry.dimensions.radius ?? ''}
             onChange={(event) => handleDimensionChange('radius', event.target.value)}
           />
@@ -82,8 +84,9 @@ const GeometryFields = ({ value, onChange }) => {
           <Grid size={{ xs: 12, sm: 4 }}>
             <TextField
               fullWidth
+              size="small"
               type="number"
-              label="Ancho (m)"
+              label="Width (m)"
               value={geometry.dimensions.width ?? ''}
               onChange={(event) => handleDimensionChange('width', event.target.value)}
             />
@@ -91,8 +94,9 @@ const GeometryFields = ({ value, onChange }) => {
           <Grid size={{ xs: 12, sm: 4 }}>
             <TextField
               fullWidth
+              size="small"
               type="number"
-              label="Largo (m)"
+              label="Length (m)"
               value={geometry.dimensions.length ?? ''}
               onChange={(event) => handleDimensionChange('length', event.target.value)}
             />
@@ -103,8 +107,9 @@ const GeometryFields = ({ value, onChange }) => {
       <Grid size={{ xs: 12, sm: 4 }}>
         <TextField
           fullWidth
+          size="small"
           type="number"
-          label="Altura (m)"
+          label="Height (m)"
           value={geometry.dimensions.height ?? ''}
           onChange={(event) => handleDimensionChange('height', event.target.value)}
         />

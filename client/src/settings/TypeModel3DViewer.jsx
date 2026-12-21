@@ -27,20 +27,36 @@ const Model = ({ typeId }) => {
 const TypeModel3DViewer = ({ item }) => {
   if (!item?.model3d) {
     return (
-      <Typography variant="body2" color="text.secondary">
-        Subí un modelo 3D primero para poder previsualizarlo.
-      </Typography>
+      <Box
+        sx={{
+          flex: 1,
+          minHeight: 280,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          border: '1px dashed',
+          borderColor: 'divider',
+          borderRadius: 1,
+          p: 2,
+        }}
+      >
+        <Typography variant="body2" color="text.secondary">
+          Upload a 3D model (.glb / .gltf) to preview it here.
+        </Typography>
+      </Box>
     );
   }
 
   return (
     <Box
       sx={{
-        height: 320,
+        flex: 1,
+        minHeight: 280,
         border: '1px solid',
         borderColor: 'divider',
         borderRadius: 1,
         overflow: 'hidden',
+        bgcolor: 'background.default',
       }}
     >
       <Canvas camera={{ fov: 40 }}>

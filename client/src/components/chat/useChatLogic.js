@@ -17,7 +17,8 @@ const STICK_TO_BOTTOM_PX = 120;
  */
 const USER_SCROLL_INTENT_MS = 400;
 
-const useChatLogic = (open = true) => {
+const useChatLogic = (open = true, options = {}) => {
+  const { defaultAgent = null } = options;
   const dispatch = useDispatch();
 
   const activeChatId = useSelector((state) => state.chat.activeChatId);
@@ -57,7 +58,9 @@ const useChatLogic = (open = true) => {
     };
   }, []);
   // The agent of a chat that has no row yet. A chat with one is the server's word (`activeChat`), never this.
-  const draftAgent = activeChatId ? null : resolveDraftAgent(agentCatalog, draftPick);
+  const draftAgent = activeChatId
+    ? null
+    : resolveDraftAgent(agentCatalog, draftPick ?? defaultAgent);
   // Which engine the active chat runs on — the draft agent's for a brand-new chat, 'legacy' for one not listed yet.
   const activeEngine = activeChatId
     ? activeChat?.engine === 'eve'

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Box, Button, Typography } from '@mui/material';
+import { Box, Button, Chip, Typography } from '@mui/material';
+import UploadFileIcon from '@mui/icons-material/UploadFile';
+import SaveIcon from '@mui/icons-material/Save';
 import Editor from 'react-simple-code-editor';
 import Prism from 'prismjs';
 import 'prismjs/components/prism-yaml';
@@ -10,21 +12,24 @@ const highlightYaml = (code) => Prism.highlight(code, Prism.languages.yaml, 'yam
 
 /**
  * Raw view/edit of an ElementType's stored semantic/parametric model file
- * (e.g. a wtsem-format .type.yaml) — an asset like icon/model3d, not a
+ * (e.g. a wtsem/insem .type.yaml) — an asset like icon/model3d, not a
  * structured form for its (much richer) schema. Its `state_defaults` back
  * `parameterDefs` when the type's own DB copy is empty — see
  * elementTypesModel.resolveEffectiveParameterDefs on the server.
  */
-const TypeDefinitionYamlEditor = ({ typeId, isNew, onContentChange }) => {
-  const [content, setContentState] = useState('');
+const TypeDefinitionYamlEditor = ({
+  typeId,
+  isNew,
+  onContentChange,
+  externalContent,
+  externalVersion = 0,
+}) => {
+  const [content, setContent] = useState('');
+  const [savedContent, setSavedContent] = useState('');
   const [status, setStatus] = useState('idle'); // idle | loading | saving | ok | error
 
-  // Mirrors every change up to the parent (used by TypeYamlCompareViewer to
-  // "Comprobar" whatever is currently in the editor, saved or not) without
-  // turning this into a controlled component — this stays the source of
-  // truth for its own content, the parent just gets a copy.
-  const setContent = (value) => {
-    setContentState(value);
+  const updateContent = (value) => {
+    setContent(value);
     onContentChange?.(value);
   };
 
@@ -34,14 +39,24 @@ const TypeDefinitionYamlEditor = ({ typeId, isNew, onContentChange }) => {
     setStatus('loading');
     fetch(`/api/markers/types/${typeId}/definition`, { signal: controller.signal })
       .then((response) => (response.ok ? response.text() : ''))
-      .then((text) => setContent(text))
+      .then((text) => {
+        setSavedContent(text);
+        updateContent(text);
+      })
       .catch(() => {})
       .finally(() => setStatus('idle'));
     return () => controller.abort();
-    // setContent is a stable local wrapper, not a prop-derived value —
-    // including it would just re-fetch on every parent render for no reason.
+    // updateContent is a local wrapper; re-fetching should only happen when typeId/isNew changes.
     // eslint-disable-next-line @eslint-react/exhaustive-deps
   }, [typeId, isNew]);
+
+  // Apply YAML pushed from external source (e.g. modeler agent check_definition)
+  useEffect(() => {
+    if (externalVersion > 0 && typeof externalContent === 'string') {
+      updateContent(externalContent);
+    }
+    // eslint-disable-next-line @eslint-react/exhaustive-deps
+  }, [externalVersion]);
 
   const handleSave = useCatch(async () => {
     setStatus('saving');
@@ -55,75 +70,81 @@ const TypeDefinitionYamlEditor = ({ typeId, isNew, onContentChange }) => {
       setStatus('error');
       throw new Error(await response.text());
     }
+    setSavedContent(content);
     setStatus('ok');
     setTimeout(() => setStatus('idle'), 2000);
   });
 
   const handleLoadFromDisk = (file) => {
     const reader = new FileReader();
-    reader.onload = () => setContent(String(reader.result));
+    reader.onload = () => updateContent(String(reader.result));
     reader.readAsText(file);
   };
 
   if (isNew) {
     return (
       <Typography variant="body2" color="text.secondary">
-        Guardá el tipo primero para poder subir su definición YAML.
+        Save the element type first to attach a YAML definition.
       </Typography>
     );
   }
 
-  return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-      <Typography variant="body2" color="text.secondary">
-        Modelo semántico/paramétrico del tipo (formato wtsem-type). Sus <code>state_defaults</code>{' '}
-        se usan como parámetros por defecto cuando este tipo todavía no tiene{' '}
-        <code>parameterDefs</code> propios.
-      </Typography>
+  const isDirty = content !== savedContent;
 
-      <Button component="label" variant="outlined" sx={{ alignSelf: 'flex-start' }}>
-        Cargar desde archivo
-        <input
-          hidden
-          type="file"
-          accept=".yaml,.yml"
-          onChange={(event) => event.target.files[0] && handleLoadFromDisk(event.target.files[0])}
-        />
-      </Button>
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, height: '100%' }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', flexShrink: 0 }}>
+        <Button
+          component="label"
+          size="small"
+          variant="outlined"
+          startIcon={<UploadFileIcon fontSize="small" />}
+        >
+          Load file
+          <input
+            hidden
+            type="file"
+            accept=".yaml,.yml"
+            onChange={(event) => event.target.files[0] && handleLoadFromDisk(event.target.files[0])}
+          />
+        </Button>
+
+        <Button
+          size="small"
+          variant="contained"
+          startIcon={<SaveIcon fontSize="small" />}
+          onClick={handleSave}
+          disabled={status === 'saving' || !content}
+        >
+          {status === 'saving' ? 'Saving…' : 'Save definition'}
+        </Button>
+
+        {isDirty && (
+          <Chip size="small" color="warning" variant="outlined" label="Unsaved changes" />
+        )}
+        {status === 'ok' && <Chip size="small" color="success" label="Saved" />}
+        {status === 'error' && <Chip size="small" color="error" label="Invalid YAML — not saved" />}
+      </Box>
 
       <Box
         sx={{
+          flex: 1,
+          minHeight: 280,
           border: '1px solid',
           borderColor: 'divider',
           borderRadius: 1,
-          height: 400,
           overflow: 'auto',
+          bgcolor: 'background.paper',
           '& textarea:focus': { outline: 'none' },
         }}
       >
         <Editor
           value={content}
-          onValueChange={setContent}
+          onValueChange={updateContent}
           highlight={highlightYaml}
           padding={10}
-          style={{ fontFamily: '"Roboto Mono", monospace', fontSize: 13, minHeight: '100%' }}
+          style={{ fontFamily: '"Roboto Mono", monospace', fontSize: 12.5, minHeight: '100%' }}
         />
-      </Box>
-
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-        <Button variant="contained" onClick={handleSave} disabled={status === 'saving' || !content}>
-          Guardar definición
-        </Button>
-        {status === 'ok' && (
-          <Typography variant="body2" color="success.main">
-            Guardado
-          </Typography>
-        )}
-        {status === 'error' && (
-          <Typography variant="body2" color="error.main">
-            YAML inválido — no se guardó
-          </Typography>
-        )}
       </Box>
     </Box>
   );
