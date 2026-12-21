@@ -18,10 +18,11 @@ import useSceneLayer from './layers/useSceneLayer';
 // them automatically) — must run inside <Scene3DLayerProvider>.
 // `children` are extra scene objects a page adds inside the canvas (e.g. DevicePage's ghost target).
 const Scene3DSceneContent = ({ routes, sessionMarkers, children }) => {
-  const missionVisible = useSceneLayer('Misión');
-  const markersVisible = useSceneLayer('Elementos');
-  const devicesVisible = useSceneLayer('Vehículos');
-  const boundingBoxesVisible = useSceneLayer('Cajas delimitadoras');
+  // 'Devices' is the 2D map's title for the same layer (MissionPage's MapPositions)
+  const missionVisible = useSceneLayer('Mission');
+  const markersVisible = useSceneLayer('Elements');
+  const devicesVisible = useSceneLayer('Devices');
+  const boundingBoxesVisible = useSceneLayer('Bounding boxes');
 
   return (
     <>

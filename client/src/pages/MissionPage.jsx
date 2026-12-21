@@ -95,6 +95,7 @@ const MissionPage = () => {
           onClick={null}
           selectedPosition={null}
           showStatus
+          layerTitle="Devices"
         />
       </MapView>
       <MapScale />

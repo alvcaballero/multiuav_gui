@@ -10,7 +10,17 @@ import { deviceRouteColorKey } from '../../common/util/styles/routeColors';
 const onMouseEnter = () => (map.getCanvas().style.cursor = 'pointer');
 const onMouseLeave = () => (map.getCanvas().style.cursor = '');
 
-const MapPositions = ({ positions, onClick, showStatus, selectedPosition, titleField }) => {
+// `layerTitle`: when given, every layer of the devices is grouped under it in MapSwitcher (the layers icon), so
+// the page can hide them. Opt-in per page: the hidden list is persisted for every page, and hiding the
+// devices on the live map (MainPage) would hide flying aircraft.
+const MapPositions = ({
+  positions,
+  onClick,
+  showStatus,
+  selectedPosition,
+  titleField,
+  layerTitle,
+}) => {
   const id = useId();
   const clusters = `${id}-clusters`;
   const direction = `${id}-direction`;
@@ -97,6 +107,7 @@ const MapPositions = ({ positions, onClick, showStatus, selectedPosition, titleF
   );
 
   useEffect(() => {
+    const metadata = layerTitle ? { 'traccar:title': layerTitle } : undefined;
     map.addSource(id, {
       type: 'geojson',
       data: {
@@ -111,6 +122,7 @@ const MapPositions = ({ positions, onClick, showStatus, selectedPosition, titleF
       id,
       type: 'symbol',
       source: id,
+      metadata,
       filter: ['!has', 'point_count'],
       layout: {
         'icon-image': '{category}-{color}',
@@ -132,6 +144,7 @@ const MapPositions = ({ positions, onClick, showStatus, selectedPosition, titleF
       id: clusters,
       type: 'symbol',
       source: id,
+      metadata,
       filter: ['has', 'point_count'],
       layout: {
         'icon-image': 'background',
@@ -145,6 +158,7 @@ const MapPositions = ({ positions, onClick, showStatus, selectedPosition, titleF
       id: direction,
       type: 'symbol',
       source: id,
+      metadata,
       filter: ['all', ['!has', 'point_count'], ['==', 'direction', true]],
       layout: {
         'icon-image': 'direction',
@@ -158,6 +172,7 @@ const MapPositions = ({ positions, onClick, showStatus, selectedPosition, titleF
       id: mission,
       type: 'symbol',
       source: id,
+      metadata,
       filter: ['all', ['!has', 'point_count'], ['==', 'mission', true]],
       layout: {
         'icon-image': 'mission-{missionColor}',
@@ -212,6 +227,7 @@ const MapPositions = ({ positions, onClick, showStatus, selectedPosition, titleF
     id,
     onMapClick,
     titleField,
+    layerTitle,
   ]);
 
   useEffect(() => {

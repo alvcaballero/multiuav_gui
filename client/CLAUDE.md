@@ -228,6 +228,11 @@ All layers sharing the same title are shown/hidden as one unit — tag every lay
 just one, or part of it will stay stuck visible. Existing examples: `map/environment/MapGeofence.js`
 (`'Geofences'`) and `map/environment/MapObstacles.js` (`'ObstaclesRegions'`).
 
+The hidden list (`hiddenMapLayers`) is persisted once for every page, so a title hides its layers wherever they
+carry it. That is why `map/devices/MapPositions.js` only tags its layers when the page passes `layerTitle`: the
+mission editor (`MissionPage`, `'Devices'`) lets the robots be hidden to see the waypoints under them, while the
+live map (MainPage) passes none and its aircraft can never be switched off from there.
+
 **3D view controls & layers (`client/src/scene3d/`):**
 
 The 3D view (React Three Fiber) has no MapLibre `map` object to call `addControl` on, so
