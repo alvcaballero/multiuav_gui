@@ -152,7 +152,9 @@ const PlanningPage = () => {
     setTabValue(newTabValue);
     setShowTitles([TABS.ELEMENTS, TABS.PLANNING, TABS.SETTINGS].includes(newTabValue));
     setShowLines(newTabValue === TABS.ELEMENTS);
-    setMoveMarkers(newTabValue === TABS.ELEMENTS);
+    if (newTabValue === TABS.PLANNING) {
+      setMoveMarkers(false);
+    }
   }, []);
 
   const handleNavigateBack = useCallback(() => navigate(-1), [navigate]);
@@ -244,6 +246,7 @@ const PlanningPage = () => {
   }, [missionRequest.objetivo, auxobjetive]); // eslint-disable-line @eslint-react/exhaustive-deps
 
   const isInPlanningTab = tabValue === TABS.PLANNING;
+  const effectiveMoveMarkers = !isInPlanningTab && moveMarkers;
   const SelectMarkers = isInPlanningTab && missionRequest.objetivo.id !== 3;
   const CreateMarkers = isInPlanningTab && missionRequest.objetivo.id === 3;
 
@@ -259,7 +262,7 @@ const PlanningPage = () => {
           selectMarkers={missionRequest.loc}
           showTitles={showTitles}
           showLines={showLines}
-          moveMarkers={moveMarkers}
+          moveMarkers={effectiveMoveMarkers}
           setMarkers={SetMapMarkers}
           SelectItems={SelectMarkers}
           CreateItems={CreateMarkers}
@@ -306,6 +309,8 @@ const PlanningPage = () => {
           viewMode={viewMode}
           onViewModeChange={setViewMode}
           showDragControls={false}
+          markerMoveEnabled={effectiveMoveMarkers}
+          onMarkerMoveChange={isInPlanningTab ? undefined : setMoveMarkers}
         />
 
         {viewMode === '2d' && mapViewport}
@@ -363,9 +368,9 @@ const PlanningPage = () => {
               },
             }}
           >
-            <Tab label="Bases & targets" value={TABS.ELEMENTS} />
+            <Tab label="Targets" value={TABS.ELEMENTS} />
             <Tab label="Planning" value={TABS.PLANNING} />
-            <Tab label="Assignments" value={TABS.SETTINGS} />
+            <Tab label="Bases & Assignments" value={TABS.SETTINGS} />
           </Tabs>
 
           <Box
@@ -380,7 +385,6 @@ const PlanningPage = () => {
             {tabValue === TABS.ELEMENTS && (
               <ElementsTab
                 markers={markers}
-                setMarkersBase={setMarkersBase}
                 setMarkersElements={setMarkersElements}
                 onSaveGlobalMarkers={handleSaveGlobalMarkers}
               />
@@ -388,11 +392,13 @@ const PlanningPage = () => {
             {tabValue === TABS.PLANNING && (
               <PlanningTab
                 missionRequest={missionRequest}
+                markers={markers}
                 onUpdateId={handleUpdatePlanningId}
                 onUpdateName={handleUpdatePlanningName}
                 onUpdateObjective={handleUpdateObjective}
                 onGetItems={handleGetItems}
                 setLocations={setLocations}
+                onAddLocation={addLocations}
                 plannerId={plannerId}
                 onSelectPlanner={setPlannerId}
               />
@@ -403,6 +409,7 @@ const PlanningPage = () => {
                 markers={markers}
                 notification={notification}
                 onSetBaseSettings={setBaseSettings}
+                setMarkersBase={setMarkersBase}
                 onGoToBase={goToBase}
                 busy={busy}
                 onPreview={previewPlan}

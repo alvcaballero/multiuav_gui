@@ -1,56 +1,33 @@
 import { useState } from 'react';
-import { makeStyles } from 'tss-react/mui';
+import { useSelector } from 'react-redux';
 
 import {
-  Box,
-  IconButton,
-  TextField,
   Accordion,
-  AccordionSummary,
   AccordionDetails,
+  AccordionSummary,
+  Box,
+  Button,
+  Chip,
+  IconButton,
+  Stack,
+  TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 
 import ExpandMore from '@mui/icons-material/ExpandMore';
+import DeleteIcon from '@mui/icons-material/Delete';
 import MyLocationIcon from '@mui/icons-material/MyLocation';
+import AddIcon from '@mui/icons-material/Add';
 import SelectField from '../../common/components/SelectField';
+import { map } from '../../map/core/mapInstance';
+import { useMarkerTypes } from '../../common/util/useMarkerTypes';
+import { describeGeometry } from '../../common/components/GeometryFields';
+import ItemParametersFields from '../../common/components/ItemParametersFields';
+import OrientationFields from '../../common/components/OrientationFields';
 import { baseLabel } from './baseLabel';
 
-// https://dev.to/shareef/how-to-work-with-arrays-in-reactjs-usestate-4cmi
-
 const EMPTY_SETTINGS = {};
-
-const useStyles = makeStyles()((theme) => ({
-  list: {
-    maxHeight: '100%',
-    overflow: 'auto',
-  },
-  icon: {
-    width: '25px',
-    height: '25px',
-    filter: 'brightness(0) invert(1)',
-  },
-  details: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: theme.spacing(2),
-    paddingBottom: theme.spacing(3),
-  },
-  attributeName: {
-    display: 'inline-block',
-    width: '40%',
-    textAlign: 'left',
-    verticalAlign: 'middle',
-  },
-  attribute: {
-    display: 'inline-block',
-    width: '58%',
-  },
-  actionValue: {
-    display: 'inline-block',
-    width: '40%',
-  },
-}));
 
 const BaseSettings = ({
   data,
@@ -58,15 +35,17 @@ const BaseSettings = ({
   param,
   defaultSettings = EMPTY_SETTINGS,
   setData,
+  setMarkersBase,
   type = 'Base',
   goToBase = () => null,
 }) => {
-  const { classes } = useStyles();
-
+  const { types: markerTypes } = useMarkerTypes();
+  const origin = useSelector((state) => state.session.scene3d.origin);
   const [expanded, setExpanded] = useState(false);
-  const dataExist = !(markers && markers.bases && markers.bases.length > 0);
 
-  const handleChange = (panel) => (event, isExpanded) => {
+  const bases = markers?.bases ?? [];
+
+  const handleChange = (panel) => (_, isExpanded) => {
     setExpanded(isExpanded ? panel : false);
   };
 
@@ -74,157 +53,307 @@ const BaseSettings = ({
     const auxData = structuredClone(data);
 
     if (field === 'device') {
-      // Actualizar el device
       auxData[assignmentIndex].device = { ...auxData[assignmentIndex].device, ...objvalue };
     } else if (field === 'settings') {
-      // Actualizar settings
       auxData[assignmentIndex].settings = { ...auxData[assignmentIndex].settings, ...objvalue };
     }
 
     setData(auxData);
   };
 
-  return (
-    <div>
-      {dataExist ? (
-        <Box sx={{ textAlign: 'center' }}>
-          <Typography>No existen bases</Typography>
-        </Box>
-      ) : (
-        <div className={classes.details}>
-          {markers.bases.map((base, baseIndex) => {
-            // Buscar si existe una asignación para esta base
-            const assignmentIndex = data.findIndex((a) => a.baseId === base.id);
-            const assignment = assignmentIndex >= 0 ? data[assignmentIndex] : null;
+  const updateBaseField = (index, patch) => {
+    if (!setMarkersBase) return;
+    const auxBases = structuredClone(bases);
+    auxBases[index] = { ...auxBases[index], ...patch };
+    setMarkersBase(auxBases, { meth: 'mod', index });
+  };
 
-            return (
-              <Accordion
-                key={base.id}
-                expanded={expanded === `wp ${base.id}`}
-                onChange={handleChange(`wp ${base.id}`)}
-              >
-                <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                  <AccordionSummary expandIcon={<ExpandMore />} sx={{ flexGrow: 1, minWidth: 0 }}>
-                    <Typography sx={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }} noWrap>
-                      {`${baseLabel(base, baseIndex, type)} · ${assignment?.device?.name || 'No device'}`}
-                    </Typography>
-                  </AccordionSummary>
+  const addNewBase = () => {
+    if (!setMarkersBase) return;
+    const center = map?.getContainer()?.isConnected ? map.getCenter() : origin;
+    const auxBases = structuredClone(bases);
+    auxBases.push({ latitude: center.lat, longitude: center.lng });
+    setMarkersBase(auxBases, { meth: 'add' });
+  };
+
+  const deleteBase = (index) => {
+    if (!setMarkersBase) return;
+    const deletedId = bases[index]?.id ?? bases[index]?.itemId;
+    const auxBases = structuredClone(bases);
+    auxBases.splice(index, 1);
+    setMarkersBase(auxBases, { meth: 'del', id: deletedId });
+  };
+
+  return (
+    <Stack spacing={1}>
+      {bases.length === 0 && (
+        <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 2 }}>
+          No bases defined yet.
+        </Typography>
+      )}
+
+      {bases.map((base, baseIndex) => {
+        const rowKey = base.id ?? base.tempId ?? baseIndex;
+        const assignmentIndex = base.id != null ? data.findIndex((a) => a.baseId === base.id) : -1;
+        const assignment = assignmentIndex >= 0 ? data[assignmentIndex] : null;
+        const isOpen = expanded === `base-${rowKey}`;
+
+        const resolvedType = markerTypes.find((t) => t.id === base.typeId);
+        const typeDefaultGeometry = resolvedType?.attributes?.geometry;
+        const parameterDefs = resolvedType?.attributes?.parameterDefs;
+
+        return (
+          <Accordion key={rowKey} expanded={isOpen} onChange={handleChange(`base-${rowKey}`)}>
+            <AccordionSummary expandIcon={<ExpandMore fontSize="small" />} component="div">
+              <Typography variant="body2" noWrap sx={{ fontWeight: 600, minWidth: 0, flex: 1 }}>
+                {baseLabel(base, baseIndex, type)}
+              </Typography>
+              {assignment?.device?.name ? (
+                <Chip
+                  size="small"
+                  color="primary"
+                  variant="outlined"
+                  label={assignment.device.name}
+                  sx={{ height: 20, fontSize: '0.7rem', flexShrink: 0 }}
+                />
+              ) : (
+                <Typography variant="caption" color="text.disabled" sx={{ flexShrink: 0 }}>
+                  No UAV
+                </Typography>
+              )}
+              <Tooltip title="Center map on base">
+                <IconButton
+                  size="small"
+                  sx={{ p: 0.25, flexShrink: 0 }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (base.id != null) {
+                      goToBase(base.id);
+                    } else if (map?.getContainer()?.isConnected) {
+                      map.flyTo({
+                        center: [base.longitude, base.latitude],
+                        zoom: Math.max(map.getZoom(), 16),
+                      });
+                    }
+                  }}
+                >
+                  <MyLocationIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+              {setMarkersBase && (
+                <Tooltip title="Delete base">
                   <IconButton
-                    sx={{ mr: 1, flexShrink: 0 }}
+                    size="small"
+                    sx={{ p: 0.25, flexShrink: 0 }}
                     onClick={(e) => {
                       e.stopPropagation();
-                      goToBase(base.id);
+                      deleteBase(baseIndex);
                     }}
                   >
-                    <MyLocationIcon />
+                    <DeleteIcon fontSize="small" />
                   </IconButton>
-                </Box>
-                <AccordionDetails className={classes.details}>
-                  {expanded === `wp ${base.id}` && (
-                    <Box
-                      component="form"
-                      sx={{
-                        '& .MuiTextField-root': { m: 1 },
-                      }}
-                    >
-                      <div>
-                        <Typography variant="subtitle1" style={{ display: 'inline' }}>
-                          Device params
-                        </Typography>
-                      </div>
-                      <div>
-                        {param.devices &&
-                          Object.keys(param.devices).map((actionKey) => (
-                            <div key={actionKey}>
-                              {actionKey === 'id' && (
-                                <SelectField
-                                  emptyValue={''}
-                                  fullWidth
-                                  label="device"
-                                  value={assignment?.device?.id || ''}
-                                  endpoint="/api/devices"
-                                  keyGetter={(it) => String(it.id)}
-                                  titleGetter={(it) => `${it.name} - ${it.category}`}
-                                  onChange={(e, items) => {
-                                    // Crear o actualizar asignación
-                                    const auxData = structuredClone(data);
-                                    const deviceId = e.target.value;
-                                    const selectedDevice = items.find(
-                                      (item) => +item.id === +deviceId,
-                                    );
+                </Tooltip>
+              )}
+            </AccordionSummary>
 
+            <AccordionDetails sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+              {isOpen && (
+                <>
+                  {/* 1. Assignment: Device + Objective Settings */}
+                  {base.id == null ? (
+                    <Typography variant="caption" color="warning.main">
+                      Save global bases first to assign a device to this new base.
+                    </Typography>
+                  ) : (
+                    <Stack spacing={1.25}>
+                      {param?.devices?.id && (
+                        <SelectField
+                          emptyValue={''}
+                          fullWidth
+                          size="small"
+                          label="Assigned UAV"
+                          value={assignment?.device?.id || ''}
+                          endpoint="/api/devices"
+                          keyGetter={(it) => String(it.id)}
+                          titleGetter={(it) => `${it.name} - ${it.category}`}
+                          onChange={(e, items) => {
+                            const auxData = structuredClone(data);
+                            const deviceId = e.target.value;
+                            const selectedDevice = items.find((item) => +item.id === +deviceId);
+
+                            if (assignmentIndex >= 0) {
+                              auxData[assignmentIndex].device = {
+                                id: deviceId,
+                                name: deviceId === '' ? '' : selectedDevice?.name || '',
+                              };
+                            } else {
+                              auxData.push({
+                                baseId: base.id,
+                                device: {
+                                  id: deviceId,
+                                  name: deviceId === '' ? '' : selectedDevice?.name || '',
+                                },
+                                settings: defaultSettings,
+                              });
+                            }
+
+                            setData(auxData);
+                          }}
+                        />
+                      )}
+
+                      {param?.settings && Object.keys(param.settings).length > 0 && (
+                        <Box>
+                          <Typography
+                            variant="caption"
+                            color="text.secondary"
+                            sx={{ display: 'block', mb: 0.75, fontWeight: 600 }}
+                          >
+                            Mission settings
+                          </Typography>
+                          <Box
+                            sx={{
+                              display: 'grid',
+                              gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                              gap: 1,
+                            }}
+                          >
+                            {Object.keys(param.settings).map((actionKey) =>
+                              param.settings[actionKey].name ? (
+                                <TextField
+                                  key={actionKey}
+                                  required
+                                  fullWidth
+                                  size="small"
+                                  variant="outlined"
+                                  label={param.settings[actionKey].name}
+                                  type="number"
+                                  defaultValue={
+                                    assignment?.settings?.[actionKey] !== undefined
+                                      ? assignment.settings[actionKey]
+                                      : param.settings[actionKey].default
+                                  }
+                                  onBlur={(e) => {
                                     if (assignmentIndex >= 0) {
-                                      // Actualizar asignación existente
-                                      auxData[assignmentIndex].device = {
-                                        id: deviceId,
-                                        name: deviceId === '' ? '' : selectedDevice?.name || '',
-                                      };
-                                    } else {
-                                      // Crear nueva asignación
-                                      auxData.push({
-                                        baseId: base.id,
-                                        device: {
-                                          id: deviceId,
-                                          name: deviceId === '' ? '' : selectedDevice?.name || '',
-                                        },
-                                        settings: defaultSettings,
+                                      modifyData(assignmentIndex, 'settings', {
+                                        [actionKey]: +e.target.value,
                                       });
                                     }
-
-                                    setData(auxData);
                                   }}
                                 />
-                              )}
-                            </div>
-                          ))}
-                      </div>
-                      <div>
-                        <Typography variant="subtitle1" style={{ display: 'inline' }}>
-                          Settings
-                        </Typography>
-                      </div>
-                      <div>
-                        {param.settings &&
-                          Object.keys(param.settings).map((actionKey) => (
-                            <div key={actionKey}>
-                              {param.settings[actionKey].name && (
-                                <>
-                                  <Typography variant="subtitle1" className={classes.attributeName}>
-                                    {param.settings[actionKey].name}
-                                  </Typography>
-                                  <div className={classes.actionValue}>
-                                    <TextField
-                                      required
-                                      fullWidth
-                                      type="number"
-                                      defaultValue={
-                                        assignment?.settings?.[actionKey] !== undefined
-                                          ? assignment.settings[actionKey]
-                                          : param.settings[actionKey].default
-                                      }
-                                      onBlur={(e) => {
-                                        if (assignmentIndex >= 0) {
-                                          modifyData(assignmentIndex, 'settings', {
-                                            [actionKey]: +e.target.value,
-                                          });
-                                        }
-                                      }}
-                                    />
-                                  </div>
-                                </>
-                              )}
-                            </div>
-                          ))}
-                      </div>
-                    </Box>
+                              ) : null,
+                            )}
+                          </Box>
+                        </Box>
+                      )}
+                    </Stack>
                   )}
-                </AccordionDetails>
-              </Accordion>
-            );
-          })}
-        </div>
+
+                  {/* 2. Collapsible Base geometry / position details */}
+                  {setMarkersBase && (
+                    <Accordion sx={{ bgcolor: 'action.hover' }}>
+                      <AccordionSummary
+                        expandIcon={<ExpandMore fontSize="small" />}
+                        sx={{ minHeight: 34, '&.Mui-expanded': { minHeight: 34 } }}
+                      >
+                        <Typography variant="caption" sx={{ fontWeight: 600 }}>
+                          Base details & position
+                        </Typography>
+                      </AccordionSummary>
+                      <AccordionDetails
+                        sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}
+                      >
+                        <TextField
+                          fullWidth
+                          size="small"
+                          label="Name"
+                          variant="outlined"
+                          value={base.name ? base.name : ''}
+                          onChange={(e) => updateBaseField(baseIndex, { name: e.target.value })}
+                        />
+                        <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1 }}>
+                          <TextField
+                            required
+                            fullWidth
+                            size="small"
+                            label="Latitude"
+                            type="number"
+                            variant="outlined"
+                            slotProps={{ htmlInput: { step: 0.0001 } }}
+                            defaultValue={base.latitude}
+                            onBlur={(e) =>
+                              updateBaseField(baseIndex, { latitude: +e.target.value })
+                            }
+                          />
+                          <TextField
+                            required
+                            fullWidth
+                            size="small"
+                            label="Longitude"
+                            type="number"
+                            variant="outlined"
+                            slotProps={{ htmlInput: { step: 0.0001 } }}
+                            defaultValue={base.longitude}
+                            onBlur={(e) =>
+                              updateBaseField(baseIndex, { longitude: +e.target.value })
+                            }
+                          />
+                        </Box>
+
+                        <Box>
+                          <Typography
+                            variant="caption"
+                            color="text.secondary"
+                            sx={{ display: 'block' }}
+                          >
+                            Geometry (from type)
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            {typeDefaultGeometry
+                              ? describeGeometry(typeDefaultGeometry)
+                              : 'No geometry defined for this type.'}
+                          </Typography>
+                        </Box>
+
+                        <OrientationFields
+                          azimFront={base.azimFront}
+                          onChangeAzimFront={(value) =>
+                            updateBaseField(baseIndex, {
+                              azimFront: Math.min(360, Math.max(0, +value)),
+                            })
+                          }
+                        />
+
+                        {parameterDefs && parameterDefs.length > 0 && (
+                          <ItemParametersFields
+                            parameterDefs={parameterDefs}
+                            attributes={base.attributes}
+                            onChange={(attributes) => updateBaseField(baseIndex, { attributes })}
+                          />
+                        )}
+                      </AccordionDetails>
+                    </Accordion>
+                  )}
+                </>
+              )}
+            </AccordionDetails>
+          </Accordion>
+        );
+      })}
+
+      {setMarkersBase && (
+        <Button
+          variant="outlined"
+          size="small"
+          fullWidth
+          startIcon={<AddIcon fontSize="small" />}
+          onClick={addNewBase}
+          sx={{ mt: 0.5 }}
+        >
+          Add Base
+        </Button>
       )}
-    </div>
+    </Stack>
   );
 };
 

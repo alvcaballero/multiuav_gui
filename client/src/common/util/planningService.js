@@ -14,6 +14,15 @@ const OBJETIVO_TYPES = {
   POINT: 'point',
 };
 
+const COORD_EPS = 1e-6;
+
+const isSamePoint = (a, b) =>
+  Math.abs(Number(a.latitude) - Number(b.latitude)) < COORD_EPS &&
+  Math.abs(Number(a.longitude) - Number(b.longitude)) < COORD_EPS;
+
+const hasPoint = (locations, point) =>
+  locations.some((group) => (group.items ?? []).some((item) => isSamePoint(item, point)));
+
 /**
  * Gestiona la adición de puntos a la lista de localizaciones según el tipo de objetivo.
  *
@@ -24,6 +33,11 @@ const OBJETIVO_TYPES = {
  * @returns {Array} Nuevo array de localizaciones con el punto agregado
  */
 export const manageLocationPoints = (locations, point, objetivoType, powerTowerTypeId) => {
+  // Evitar duplicar el mismo target/punto si se vuelve a hacer clic o seleccionar
+  if (hasPoint(locations, point)) {
+    return locations;
+  }
+
   // Crear copia para no mutar el original
   const newLocations = [...locations];
 
@@ -104,11 +118,101 @@ const managePointPoints = (locations, point, powerTowerTypeId) => {
  */
 const createNewElement = (point, powerTowerTypeId) => {
   return {
-    type: powerTowerTypeId,
-    name: 'Elements',
+    type: point.typeId ?? powerTowerTypeId,
+    name: point.groupName || 'Elements',
     linea: true,
     items: [point],
   };
+};
+
+/**
+ * Sincroniza `missionRequest.loc` cuando se editan o mueven targets en `markers.elements`.
+ * Si un target seleccionado cambió de coordenadas o nombre, actualiza la copia en `loc`.
+ * Si fue eliminado, lo quita de `loc` (y elimina grupos que queden vacíos).
+ */
+export const syncLocationsWithElements = (locations, prevElements = [], nextElements = []) => {
+  if (!Array.isArray(locations) || locations.length === 0) return locations;
+
+  const findInElements = (elements, locItem) => {
+    for (let gIdx = 0; gIdx < elements.length; gIdx++) {
+      const items = elements[gIdx]?.items ?? [];
+      for (let iIdx = 0; iIdx < items.length; iIdx++) {
+        if (isSamePoint(items[iIdx], locItem)) {
+          return { gIdx, iIdx, group: elements[gIdx], item: items[iIdx] };
+        }
+      }
+    }
+    return null;
+  };
+
+  const findCounterpart = (prevMatch) => {
+    const { gIdx, iIdx, group: prevGroup, item: prevItem } = prevMatch;
+    const prevStableId = prevItem.id ?? prevItem.itemId;
+
+    // 1. Prefer stable id match across nextElements
+    if (prevStableId != null) {
+      for (let ng = 0; ng < nextElements.length; ng++) {
+        const items = nextElements[ng]?.items ?? [];
+        for (let ni = 0; ni < items.length; ni++) {
+          const candidateId = items[ni].id ?? items[ni].itemId;
+          if (candidateId === prevStableId) {
+            return { group: nextElements[ng], item: items[ni] };
+          }
+        }
+      }
+      // Had a stable id and it's gone → target was deleted
+      return null;
+    }
+
+    // 2. Fallback to same (gIdx, iIdx) when group & item count didn't shrink
+    const nextGroup = nextElements[gIdx];
+    if (
+      nextGroup &&
+      (nextGroup.items?.length ?? 0) === (prevGroup.items?.length ?? 0) &&
+      nextGroup.items[iIdx]
+    ) {
+      return { group: nextGroup, item: nextGroup.items[iIdx] };
+    }
+    return null;
+  };
+
+  let changed = false;
+  const nextLocations = locations
+    .map((locGroup) => {
+      const nextItems = [];
+      (locGroup.items ?? []).forEach((locItem) => {
+        if (locItem.type === 'point') {
+          nextItems.push(locItem);
+          return;
+        }
+        const prevMatch = findInElements(prevElements, locItem);
+        if (!prevMatch) {
+          nextItems.push(locItem);
+          return;
+        }
+        const counterpart = findCounterpart(prevMatch);
+        if (!counterpart) {
+          changed = true;
+          return;
+        }
+        const { item: nextItem } = counterpart;
+        if (!isSamePoint(locItem, nextItem) || (nextItem.name && nextItem.name !== locItem.name)) {
+          changed = true;
+          nextItems.push({
+            ...locItem,
+            latitude: nextItem.latitude,
+            longitude: nextItem.longitude,
+            ...(nextItem.name ? { name: nextItem.name } : {}),
+          });
+        } else {
+          nextItems.push(locItem);
+        }
+      });
+      return { ...locGroup, items: nextItems };
+    })
+    .filter((locGroup) => locGroup.items.length > 0);
+
+  return changed ? nextLocations : locations;
 };
 
 /**

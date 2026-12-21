@@ -1,184 +1,267 @@
-import { useState } from 'react';
-import { makeStyles } from 'tss-react/mui';
-
-import {
-  Box,
-  IconButton,
-  TextField,
-  Accordion,
-  AccordionSummary,
-  AccordionDetails,
-  Typography,
-} from '@mui/material';
+import { useMemo } from 'react';
+import { Box, Chip, IconButton, List, ListItem, Stack, Tooltip, Typography } from '@mui/material';
 import DeleteIcon from '@mui/icons-material/Delete';
+import MyLocationIcon from '@mui/icons-material/MyLocation';
+import { map } from '../../map/core/mapInstance';
+import { useMarkerTypes } from '../util/useMarkerTypes';
 
-import ExpandMore from '@mui/icons-material/ExpandMore';
+const COORD_EPS = 1e-6;
 
-// https://dev.to/shareef/how-to-work-with-arrays-in-reactjs-usestate-4cmi
+const formatCoords = (lat, lon) => `${Number(lat ?? 0).toFixed(5)}, ${Number(lon ?? 0).toFixed(5)}`;
 
-const useStyles = makeStyles()((theme) => ({
-  list: {
-    maxHeight: '100%',
-    overflow: 'auto',
-  },
-  icon: {
-    width: '25px',
-    height: '25px',
-    filter: 'brightness(0) invert(1)',
-  },
-  details: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: theme.spacing(2),
-    paddingBottom: theme.spacing(3),
-  },
-  attributeName: {
-    display: 'inline-block',
-    width: '40%',
-    textAlign: 'left',
-    verticalAlign: 'middle',
-  },
-  attributeValue: {
-    display: 'inline-block',
-    width: '58%',
-  },
-  actionValue: {
-    display: 'inline-block',
-    width: '40%',
-  },
-}));
+const flyToPoint = (lat, lon) => {
+  if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) return;
+  if (map?.getContainer()?.isConnected) {
+    map.flyTo({ center: [Number(lon), Number(lat)], zoom: Math.max(map.getZoom(), 16) });
+  }
+};
 
-const SelectList = ({ Data, setData = () => null }) => {
-  const { classes } = useStyles();
+const isSamePoint = (a, b) =>
+  Math.abs(Number(a.latitude) - Number(b.latitude)) < COORD_EPS &&
+  Math.abs(Number(a.longitude) - Number(b.longitude)) < COORD_EPS;
 
-  const [expandedGroup, setExpandedGroup] = useState(false);
-  const [expanded, setExpanded] = useState(false);
-  const elementsExist = !!Data && Data.length > 0;
+const SelectList = ({ Data, setData, markersElements = [] }) => {
+  const { types: markerTypes } = useMarkerTypes();
+  const editable = typeof setData === 'function';
+  const groups = Array.isArray(Data) ? Data : [];
 
-  const DeleteGroup = (index) => {
-    let auxData = structuredClone(Data);
-    auxData.splice(index, 1);
-    setData(auxData);
+  const typeNameById = useMemo(
+    () => new Map(markerTypes.map((t) => [t.id, t.name])),
+    [markerTypes],
+  );
+
+  // Resolve target's real name and type from markersElements when clicked on map (where only title/lat/lon may be stored)
+  const resolveTargetInfo = (element, group) => {
+    let matchedGroup = null;
+    let matchedItem = null;
+    if (element.type !== 'point' && markersElements.length > 0) {
+      for (const g of markersElements) {
+        const found = (g.items ?? []).find((it) => isSamePoint(it, element));
+        if (found) {
+          matchedGroup = g;
+          matchedItem = found;
+          break;
+        }
+      }
+    }
+    const label = matchedItem?.name || element.name || element.title || null;
+    const rawType = matchedGroup?.type ?? element.typeId ?? group?.type;
+    const typeName =
+      element.type === 'point'
+        ? null
+        : (typeNameById.get(rawType) ?? (typeof rawType === 'string' ? rawType : null));
+    return { label, typeName };
   };
-  const DeleteElement = (index, IndexElement) => {
-    let auxData = structuredClone(Data);
-    auxData[index].items.splice(IndexElement, 1);
-    setData(auxData);
+
+  if (groups.length === 0) {
+    return (
+      <Typography variant="caption" color="text.disabled" sx={{ display: 'block', py: 0.5 }}>
+        No targets selected yet.
+      </Typography>
+    );
+  }
+
+  const deleteGroup = (groupIndex) => {
+    if (!editable) return;
+    const next = structuredClone(groups);
+    next.splice(groupIndex, 1);
+    setData(next);
   };
-  const handleChange = (panel) => (event, isExpanded) => {
-    setExpanded(isExpanded ? panel : false);
+
+  const deleteElement = (groupIndex, itemIndex) => {
+    if (!editable) return;
+    const next = structuredClone(groups);
+    next[groupIndex].items.splice(itemIndex, 1);
+    if (next[groupIndex].items.length === 0) {
+      next.splice(groupIndex, 1);
+    }
+    setData(next);
   };
-  const handleChangeGroup = (panel) => (event, isExpanded) => {
-    setExpandedGroup(isExpanded ? panel : false);
+
+  const hasAnyMultiGroup = groups.some((g) => (g.items?.length ?? 0) > 1);
+
+  const renderRow = ({ key, index, element, group, divider, onDelete, showTypeInline }) => {
+    const { label, typeName } = resolveTargetInfo(element, group);
+    const coords = formatCoords(element.latitude, element.longitude);
+    const isFreePoint = !label;
+
+    return (
+      <ListItem
+        key={key}
+        divider={divider}
+        sx={{
+          py: 0.4,
+          px: 1,
+          pr: editable ? 7.5 : 4.5,
+          minHeight: 32,
+        }}
+        secondaryAction={
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
+            <Tooltip title={`Center map (${coords})`}>
+              <IconButton
+                size="small"
+                sx={{ p: 0.3 }}
+                onClick={() => flyToPoint(element.latitude, element.longitude)}
+              >
+                <MyLocationIcon sx={{ fontSize: 15 }} />
+              </IconButton>
+            </Tooltip>
+            {editable && (
+              <Tooltip title="Remove">
+                <IconButton size="small" sx={{ p: 0.3 }} onClick={onDelete}>
+                  <DeleteIcon sx={{ fontSize: 15 }} />
+                </IconButton>
+              </Tooltip>
+            )}
+          </Box>
+        }
+      >
+        <Tooltip title={isFreePoint ? 'Free point' : coords} placement="left">
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, flex: 1 }}>
+            <Typography
+              variant="caption"
+              color="text.disabled"
+              sx={{ fontVariantNumeric: 'tabular-nums', minWidth: 18, flexShrink: 0 }}
+            >
+              {`${index + 1}.`}
+            </Typography>
+            <Typography
+              variant="body2"
+              noWrap
+              sx={{
+                fontSize: '0.8rem',
+                fontFamily: isFreePoint ? 'monospace' : 'inherit',
+                minWidth: 0,
+              }}
+            >
+              {isFreePoint ? coords : label}
+            </Typography>
+            {showTypeInline && typeName && (
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                noWrap
+                sx={{ fontSize: '0.7rem', flexShrink: 0 }}
+              >
+                {`· ${typeName}`}
+              </Typography>
+            )}
+          </Box>
+        </Tooltip>
+      </ListItem>
+    );
   };
+
+  if (!hasAnyMultiGroup) {
+    return (
+      <List
+        dense
+        disablePadding
+        sx={{
+          border: 1,
+          borderColor: 'divider',
+          borderRadius: 1,
+          overflow: 'hidden',
+        }}
+      >
+        {groups.map((group, groupIndex) => {
+          const element = group.items?.[0];
+          if (!element) return null;
+          return renderRow({
+            key: `${element.id ?? element.title ?? 'pt'}-${element.latitude}-${element.longitude}-${groupIndex}`,
+            index: groupIndex,
+            element,
+            group,
+            divider: groupIndex < groups.length - 1,
+            onDelete: () => deleteGroup(groupIndex),
+            showTypeInline: true,
+          });
+        })}
+      </List>
+    );
+  }
 
   return (
-    <div>
-      {elementsExist && (
-        <div className={classes.details}>
-          {Object.values(Data).map((group, indexGroup) => (
-            <Accordion
-              key={indexGroup}
-              expanded={expandedGroup === `Elements ${indexGroup}`}
-              onChange={handleChangeGroup(`Elements ${indexGroup}`)}
+    <Stack spacing={1}>
+      {groups.map((group, groupIndex) => {
+        const items = group.items ?? [];
+        const groupTitle =
+          group.name && group.name !== 'Elements' ? group.name : `Group ${groupIndex + 1}`;
+        const firstInfo = items[0] ? resolveTargetInfo(items[0], group) : { typeName: null };
+        const groupTypeName = firstInfo.typeName ?? typeNameById.get(group.type) ?? null;
+
+        return (
+          <Box
+            key={`${groupTitle}-${groupIndex}`}
+            sx={{
+              border: 1,
+              borderColor: 'divider',
+              borderRadius: 1,
+              overflow: 'hidden',
+            }}
+          >
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 0.75,
+                px: 1,
+                py: 0.4,
+                bgcolor: 'action.hover',
+                borderBottom: items.length > 0 ? 1 : 0,
+                borderColor: 'divider',
+              }}
             >
-              <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                <AccordionSummary expandIcon={<ExpandMore />} sx={{ flexGrow: 1, minWidth: 0 }}>
-                  <Typography
-                    sx={{ width: '33%', flexShrink: 0 }}
-                  >{`Group ${indexGroup}`}</Typography>
-                </AccordionSummary>
-                <IconButton
-                  sx={{ mr: 1 }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    DeleteGroup(indexGroup);
-                  }}
+              <Typography variant="caption" noWrap sx={{ fontWeight: 600 }}>
+                {groupTitle}
+              </Typography>
+              {groupTypeName && (
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  noWrap
+                  sx={{ fontSize: '0.7rem', flex: 1, minWidth: 0 }}
                 >
-                  <DeleteIcon />
-                </IconButton>
-              </Box>
-              <AccordionDetails className={classes.details}>
-                {expandedGroup === `Elements ${indexGroup}` && (
-                  <>
-                    <TextField
-                      required
-                      label="Name"
-                      variant="standard"
-                      value={group.name ? group.name : ''}
-                    />
-                    <div className={classes.details}>
-                      {Object.values(group.items).map((element, index) => (
-                        <Accordion
-                          key={`${element.title ?? 'el'}-${element.latitude}-${element.longitude}-${index}`}
-                          expanded={expanded === `Elements ${index}`}
-                          onChange={handleChange(`Elements ${index}`)}
-                        >
-                          <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                            <AccordionSummary
-                              expandIcon={<ExpandMore />}
-                              sx={{ flexGrow: 1, minWidth: 0 }}
-                            >
-                              {element.title ? (
-                                <Typography sx={{ width: '33%', flexShrink: 0 }}>
-                                  {`Element ${element.title}`}
-                                </Typography>
-                              ) : (
-                                <Typography
-                                  sx={{ width: '33%', flexShrink: 0 }}
-                                >{`Element ${index}`}</Typography>
-                              )}
-                            </AccordionSummary>
-                            <IconButton
-                              sx={{ mr: 1 }}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                DeleteElement(indexGroup, index);
-                              }}
-                            >
-                              <DeleteIcon />
-                            </IconButton>
-                          </Box>
-                          <AccordionDetails className={classes.details}>
-                            {expanded === `Elements ${index}` && (
-                              <Box
-                                component="form"
-                                sx={{
-                                  '& .MuiTextField-root': { m: 1 },
-                                }}
-                              >
-                                <TextField
-                                  disabled
-                                  label="Latitude "
-                                  type="number"
-                                  sx={{ width: '15ch' }}
-                                  variant="standard"
-                                  slotProps={{ htmlInput: { maxLength: 8, step: 0.0001 } }}
-                                  value={element.latitude}
-                                />
-                                <TextField
-                                  disabled
-                                  label="Longitud "
-                                  type="number"
-                                  variant="standard"
-                                  sx={{ width: '15ch' }}
-                                  slotProps={{ htmlInput: { maxLength: 8, step: 0.0001 } }}
-                                  value={element.longitude}
-                                />
-                              </Box>
-                            )}
-                          </AccordionDetails>
-                        </Accordion>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </AccordionDetails>
-            </Accordion>
-          ))}
-        </div>
-      )}
-    </div>
+                  {`· ${groupTypeName}`}
+                </Typography>
+              )}
+              {!groupTypeName && <Box sx={{ flex: 1 }} />}
+              <Chip
+                size="small"
+                variant="outlined"
+                label={`${items.length}`}
+                sx={{ height: 18, fontSize: '0.68rem', flexShrink: 0 }}
+              />
+              {editable && (
+                <Tooltip title="Remove group">
+                  <IconButton
+                    size="small"
+                    sx={{ p: 0.25, flexShrink: 0 }}
+                    onClick={() => deleteGroup(groupIndex)}
+                  >
+                    <DeleteIcon sx={{ fontSize: 15 }} />
+                  </IconButton>
+                </Tooltip>
+              )}
+            </Box>
+
+            <List dense disablePadding>
+              {items.map((element, itemIndex) =>
+                renderRow({
+                  key: `${element.id ?? element.title ?? 'el'}-${element.latitude}-${element.longitude}-${itemIndex}`,
+                  index: itemIndex,
+                  element,
+                  group,
+                  divider: itemIndex < items.length - 1,
+                  onDelete: () => deleteElement(groupIndex, itemIndex),
+                  showTypeInline: false,
+                }),
+              )}
+            </List>
+          </Box>
+        );
+      })}
+    </Stack>
   );
 };
 

@@ -9,6 +9,7 @@ const SettingsTab = ({
   notification,
   busy,
   onSetBaseSettings,
+  setMarkersBase,
   onGoToBase,
   onPreview,
   onPlanAndFly,
@@ -26,6 +27,7 @@ const SettingsTab = ({
           param={missionRequest.settingsSchema}
           defaultSettings={missionRequest.defaultSettings}
           setData={onSetBaseSettings}
+          setMarkersBase={setMarkersBase}
           goToBase={onGoToBase}
         />
       </Box>

@@ -1,28 +1,124 @@
+import { useMemo } from 'react';
 import {
   Accordion,
   AccordionSummary,
   AccordionDetails,
+  Autocomplete,
   Box,
+  Button,
   Chip,
   Stack,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import SelectField from '../../common/components/SelectField';
 import SelectList from '../../common/components/SelectList';
+import { useMarkerTypes } from '../../common/util/useMarkerTypes';
+
+const normalizeSearch = (text) =>
+  String(text ?? '')
+    .toLowerCase()
+    .replace(/[\s_-]+/g, '');
 
 const PlanningTab = ({
   missionRequest,
+  markers,
   onUpdateId,
   onUpdateName,
   onUpdateObjective,
   onGetItems,
   setLocations,
+  onAddLocation,
   plannerId,
   onSelectPlanner,
 }) => {
-  const locCount = missionRequest.loc?.length ?? 0;
+  const { types: markerTypes } = useMarkerTypes();
+
+  const totalTargets = useMemo(
+    () => (missionRequest.loc ?? []).reduce((sum, group) => sum + (group.items?.length ?? 0), 0),
+    [missionRequest.loc],
+  );
+
+  // Build flat options for selecting either a full target group or an individual target without clicking the map
+  const targetOptions = useMemo(() => {
+    const groups = markers?.elements ?? [];
+    const typeNameById = new Map(markerTypes.map((t) => [t.id, t.name]));
+    const options = [];
+    groups.forEach((group, gIdx) => {
+      const items = group.items ?? [];
+      if (items.length === 0) return;
+      const groupName = group.name || `Group ${gIdx + 1}`;
+      const typeName = typeNameById.get(group.type) ?? (group.type ? String(group.type) : '');
+      const groupHeader = typeName ? `${groupName} · ${typeName}` : groupName;
+      const groupId = group.groupId ?? gIdx;
+
+      if (items.length > 1) {
+        options.push({
+          key: `group-${groupId}`,
+          kind: 'group',
+          groupName,
+          groupHeader,
+          typeName,
+          typeId: group.type,
+          groupId,
+          label: `All in "${groupName}" (${items.length} targets)`,
+          items,
+        });
+      }
+
+      items.forEach((item, iIdx) => {
+        options.push({
+          key: `item-${groupId}-${item.id ?? item.itemId ?? iIdx}`,
+          kind: 'item',
+          groupName,
+          groupHeader,
+          typeName,
+          typeId: group.type,
+          groupId,
+          label: item.name || `Target ${iIdx + 1}`,
+          item,
+          itemIndex: iIdx,
+        });
+      });
+    });
+    return options;
+  }, [markers?.elements, markerTypes]);
+
+  const handlePickTarget = (_, option) => {
+    if (!option || !onAddLocation) return;
+
+    if (option.kind === 'group') {
+      onAddLocation(
+        option.items.map((item, idx) => ({
+          latitude: item.latitude,
+          longitude: item.longitude,
+          name: item.name || `Target ${idx + 1}`,
+          title: item.name || `${idx}`,
+          groupId: option.groupId,
+          groupName: option.groupName,
+          typeId: option.typeId,
+          id: item.id ?? idx,
+          type: 'object',
+        })),
+      );
+      return;
+    }
+
+    const { item, itemIndex, groupId, groupName, typeId } = option;
+    onAddLocation({
+      latitude: item.latitude,
+      longitude: item.longitude,
+      name: item.name || `Target ${itemIndex + 1}`,
+      title: item.name || `${itemIndex}`,
+      groupId,
+      groupName,
+      typeId,
+      id: item.id ?? itemIndex,
+      type: 'object',
+    });
+  };
 
   return (
     <Box sx={{ height: '100%', overflowY: 'auto', p: 1.5 }}>
@@ -81,37 +177,110 @@ const PlanningTab = ({
           onChange={(e) => onSelectPlanner(e.target.value)}
         />
 
-        <Accordion
-          variant="outlined"
-          disableGutters
-          defaultExpanded
-          sx={{ '&::before': { display: 'none' } }}
-        >
-          <AccordionSummary
-            expandIcon={<ExpandMore fontSize="small" />}
-            sx={{
-              minHeight: 42,
-              px: 1.25,
-              '& .MuiAccordionSummary-content': { my: 0.75, alignItems: 'center', gap: 1 },
-            }}
-          >
-            <Typography variant="body2" sx={{ fontWeight: 600, flex: 1 }}>
-              Points to inspect
+        <Accordion defaultExpanded>
+          <AccordionSummary expandIcon={<ExpandMore fontSize="small" />} component="div">
+            <Typography variant="body2" sx={{ fontWeight: 600, flexShrink: 0 }}>
+              Inspect
             </Typography>
+            <Tooltip
+              title={
+                missionRequest.objetivo.hasOwnProperty('description')
+                  ? missionRequest.objetivo.description
+                  : 'Select targets below or click on the 2D map'
+              }
+            >
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                noWrap
+                sx={{ flex: 1, minWidth: 0 }}
+              >
+                {`· ${
+                  missionRequest.objetivo.hasOwnProperty('description')
+                    ? missionRequest.objetivo.description
+                    : 'Select targets below or on map'
+                }`}
+              </Typography>
+            </Tooltip>
             <Chip
               size="small"
               variant="outlined"
-              label={locCount}
-              sx={{ height: 20, fontSize: '0.7rem' }}
+              label={totalTargets}
+              sx={{ height: 20, fontSize: '0.7rem', flexShrink: 0 }}
             />
+            {totalTargets > 0 && (
+              <Button
+                size="small"
+                color="inherit"
+                sx={{
+                  minWidth: 0,
+                  px: 0.75,
+                  py: 0,
+                  fontSize: '0.72rem',
+                  textTransform: 'none',
+                  flexShrink: 0,
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLocations([]);
+                }}
+              >
+                Clear
+              </Button>
+            )}
           </AccordionSummary>
           <AccordionDetails sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-            <Typography variant="caption" color="text.secondary">
-              {missionRequest.objetivo.hasOwnProperty('description')
-                ? missionRequest.objetivo.description
-                : 'Select points by clicking on the 2D map'}
-            </Typography>
-            <SelectList Data={missionRequest.loc} setData={setLocations} />
+            {targetOptions.length > 0 && (
+              <Autocomplete
+                size="small"
+                options={targetOptions}
+                value={null}
+                blurOnSelect
+                groupBy={(option) => option.groupHeader}
+                getOptionLabel={(option) => option.label}
+                isOptionEqualToValue={(a, b) => a.key === b.key}
+                filterOptions={(options, { inputValue }) => {
+                  const query = normalizeSearch(inputValue);
+                  if (!query) return options;
+                  return options.filter((opt) =>
+                    normalizeSearch(`${opt.label} ${opt.groupName} ${opt.typeName}`).includes(
+                      query,
+                    ),
+                  );
+                }}
+                onChange={handlePickTarget}
+                renderOption={(props, option) => {
+                  const { key, ...rest } = props;
+                  return (
+                    <Box
+                      component="li"
+                      key={key}
+                      {...rest}
+                      sx={{
+                        fontSize: '0.82rem',
+                        fontWeight: option.kind === 'group' ? 600 : 400,
+                      }}
+                    >
+                      {option.label}
+                    </Box>
+                  );
+                }}
+                renderInput={(params) => (
+                  <TextField
+                    {...params}
+                    label="Add target or group"
+                    placeholder="Search by target, group or type…"
+                    variant="outlined"
+                  />
+                )}
+              />
+            )}
+
+            <SelectList
+              Data={missionRequest.loc}
+              setData={setLocations}
+              markersElements={markers?.elements}
+            />
           </AccordionDetails>
         </Accordion>
       </Stack>

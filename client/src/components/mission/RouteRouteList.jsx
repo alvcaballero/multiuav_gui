@@ -367,27 +367,8 @@ const RouteRoutesList = ({
   const color = routeColor(routeColorKey(route, index));
 
   return (
-    <Accordion
-      variant="outlined"
-      disableGutters
-      expanded={!!isRouteOpen}
-      onChange={handleChange_route}
-      sx={{ '&::before': { display: 'none' } }}
-    >
-      <AccordionSummary
-        expandIcon={<ExpandMore fontSize="small" />}
-        component="div"
-        sx={{
-          minHeight: 42,
-          px: 1.25,
-          '& .MuiAccordionSummary-content': {
-            my: 0.75,
-            alignItems: 'center',
-            gap: 1,
-            minWidth: 0,
-          },
-        }}
-      >
+    <Accordion expanded={!!isRouteOpen} onChange={handleChange_route}>
+      <AccordionSummary expandIcon={<ExpandMore fontSize="small" />} component="div">
         <Box
           sx={{
             width: 8,

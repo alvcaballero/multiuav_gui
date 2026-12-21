@@ -335,21 +335,11 @@ const WaypointRouteList = ({
   };
 
   return (
-    <Accordion
-      variant="outlined"
-      disableGutters
-      expanded={isOpen}
-      onChange={handleChange_wp}
-      sx={{ '&::before': { display: 'none' } }}
-    >
+    <Accordion expanded={isOpen} onChange={handleChange_wp}>
       <AccordionSummary
         expandIcon={<ExpandMore fontSize="small" />}
         component="div"
-        sx={{
-          minHeight: 38,
-          px: 1.25,
-          '& .MuiAccordionSummary-content': { my: 0.5, alignItems: 'center' },
-        }}
+        sx={{ minHeight: 38, '&.Mui-expanded': { minHeight: 38 } }}
       >
         <Typography variant="body2" sx={{ fontWeight: 500, flexShrink: 0 }}>
           {`WP ${indexWp}`}

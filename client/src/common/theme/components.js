@@ -37,4 +37,45 @@ export default {
       enterNextDelay: 500,
     },
   },
+  MuiAccordion: {
+    defaultProps: {
+      variant: 'outlined',
+      disableGutters: true,
+    },
+    styleOverrides: {
+      root: ({ theme }) => ({
+        borderRadius: theme.shape.borderRadius,
+        '&::before': {
+          display: 'none',
+        },
+      }),
+    },
+  },
+  MuiAccordionSummary: {
+    styleOverrides: {
+      root: ({ theme }) => ({
+        minHeight: 42,
+        paddingInline: theme.spacing(1.5),
+        '&.Mui-expanded': {
+          minHeight: 42,
+        },
+      }),
+      content: ({ theme }) => ({
+        marginBlock: theme.spacing(0.75),
+        alignItems: 'center',
+        gap: theme.spacing(1),
+        minWidth: 0,
+        '&.Mui-expanded': {
+          marginBlock: theme.spacing(0.75),
+        },
+      }),
+    },
+  },
+  MuiAccordionDetails: {
+    styleOverrides: {
+      root: ({ theme }) => ({
+        padding: theme.spacing(1.25, 1.5, 1.5),
+      }),
+    },
+  },
 };

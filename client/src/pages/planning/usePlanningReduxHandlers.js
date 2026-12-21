@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react';
 
 import { sessionActions } from '../../store';
-import { manageLocationPoints } from '../../common/util/planningService';
+import { manageLocationPoints, syncLocationsWithElements } from '../../common/util/planningService';
 import { POWER_TOWER_TYPE_NAME, useMarkerTypes } from '../../common/util/useMarkerTypes';
 
 export const usePlanningReduxHandlers = ({
@@ -34,13 +34,33 @@ export const usePlanningReduxHandlers = ({
   );
 
   const setMarkersElements = useCallback(
-    (value) => dispatch(sessionActions.updateMarker({ ...markers, elements: value })),
-    [dispatch, markers],
+    (value) => {
+      const syncedLoc = syncLocationsWithElements(
+        missionRequestRef.current.loc,
+        markers.elements,
+        value,
+      );
+      dispatch(sessionActions.updateMarker({ ...markers, elements: value }));
+      if (syncedLoc !== missionRequestRef.current.loc) {
+        dispatch(sessionActions.updatePlanning({ ...missionRequestRef.current, loc: syncedLoc }));
+      }
+    },
+    [dispatch, markers, missionRequestRef],
   );
 
   const SetMapMarkers = useCallback(
-    (value) => dispatch(sessionActions.updateMarker(value)),
-    [dispatch],
+    (value) => {
+      const syncedLoc = syncLocationsWithElements(
+        missionRequestRef.current.loc,
+        markers.elements,
+        value.elements,
+      );
+      dispatch(sessionActions.updateMarker(value));
+      if (syncedLoc !== missionRequestRef.current.loc) {
+        dispatch(sessionActions.updatePlanning({ ...missionRequestRef.current, loc: syncedLoc }));
+      }
+    },
+    [dispatch, markers.elements, missionRequestRef],
   );
 
   const setLocations = useCallback(
@@ -50,15 +70,15 @@ export const usePlanningReduxHandlers = ({
 
   const addLocations = useCallback(
     (value) => {
-      const newLoc = manageLocationPoints(
-        structuredClone(missionRequest.loc),
-        value,
-        missionRequest.objetivo.type,
-        powerTowerTypeId,
-      );
-      dispatch(sessionActions.updatePlanning({ ...missionRequest, loc: newLoc }));
+      const points = Array.isArray(value) ? value : [value];
+      let nextLoc = structuredClone(missionRequestRef.current.loc);
+      const objetivoType = missionRequestRef.current.objetivo.type;
+      points.forEach((point) => {
+        nextLoc = manageLocationPoints(nextLoc, point, objetivoType, powerTowerTypeId);
+      });
+      dispatch(sessionActions.updatePlanning({ ...missionRequestRef.current, loc: nextLoc }));
     },
-    [dispatch, missionRequest, powerTowerTypeId],
+    [dispatch, missionRequestRef, powerTowerTypeId],
   );
 
   const setBaseSettings = useCallback(

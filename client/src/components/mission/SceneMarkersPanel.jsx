@@ -240,26 +240,10 @@ const SceneMarkersPanel = memo(() => {
             return (
               <Accordion
                 key={base.id ?? base.tempId ?? idx}
-                variant="outlined"
-                disableGutters
                 expanded={expandedBase === idx}
                 onChange={(_, open) => setExpandedBase(open ? idx : false)}
-                sx={{ '&::before': { display: 'none' } }}
               >
-                <AccordionSummary
-                  expandIcon={<ExpandMoreIcon fontSize="small" />}
-                  component="div"
-                  sx={{
-                    minHeight: 40,
-                    px: 1.25,
-                    '& .MuiAccordionSummary-content': {
-                      my: 0.5,
-                      alignItems: 'center',
-                      gap: 1,
-                      minWidth: 0,
-                    },
-                  }}
-                >
+                <AccordionSummary expandIcon={<ExpandMoreIcon fontSize="small" />} component="div">
                   <Typography variant="body2" noWrap sx={{ flex: 1, fontWeight: 500 }}>
                     {base.name || `Base ${idx}`}
                   </Typography>
@@ -318,20 +302,10 @@ const SceneMarkersPanel = memo(() => {
             return (
               <Accordion
                 key={realGIdx}
-                variant="outlined"
-                disableGutters
                 expanded={expandedElem === realGIdx}
                 onChange={(_, open) => setExpandedElem(open ? realGIdx : false)}
-                sx={{ '&::before': { display: 'none' } }}
               >
-                <AccordionSummary
-                  expandIcon={<ExpandMoreIcon fontSize="small" />}
-                  sx={{
-                    minHeight: 40,
-                    px: 1.25,
-                    '& .MuiAccordionSummary-content': { my: 0.5, alignItems: 'center', gap: 1 },
-                  }}
-                >
+                <AccordionSummary expandIcon={<ExpandMoreIcon fontSize="small" />}>
                   <Typography variant="body2" noWrap sx={{ flex: 1, fontWeight: 500 }}>
                     {group.name || `Group ${realGIdx}`}
                   </Typography>
