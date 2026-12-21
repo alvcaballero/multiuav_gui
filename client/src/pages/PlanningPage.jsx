@@ -1,11 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-
 import { useDispatch, useSelector } from 'react-redux';
 import YAML from 'yaml';
 
-import { Paper, Box, Tab } from '@mui/material';
-import { TabPanel, TabList, TabContext } from '@mui/lab';
-
+import { Box, IconButton, Paper, Tab, Tabs, Tooltip } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { makeStyles } from 'tss-react/mui';
 
 import { useNavigate } from 'react-router-dom';
@@ -16,13 +16,17 @@ import { map } from '../map/core/mapInstance';
 import Navbar from '../components/layout/Navbar';
 import { Menu } from '../components/layout/Menu';
 import { MapMissions } from '../map/mission/MapMissions';
-import MissionElevation from '../components/mission/MissionElevation';
+import MapPositions from '../map/devices/MapPositions';
 import MapMarkersCreate from '../map/draw/MapMarkersCreate';
 import MapScale from '../map/controls/MapScale';
 import MapDefaultCamera from '../map/controls/MapDefaultCamera';
 import MapMissionHome from '../map/mission/MapMissionHome';
+import Scene3DCanvas from '../scene3d/Scene3DCanvas';
 import { useAsyncTask } from '../reactHelper';
 
+import MissionViewportToolbar from '../components/mission/MissionViewportToolbar';
+import MissionBottomDock from '../components/mission/MissionBottomDock';
+import { DEFAULT_DOCK_HEIGHT, DOCK_BAR_HEIGHT } from '../components/mission/missionDefaults';
 import PlanningToolbar from '../components/planning/PlanningToolbar';
 import ElementsTab from '../components/planning/ElementsTab';
 import PlanningTab from '../components/planning/PlanningTab';
@@ -30,7 +34,8 @@ import SettingsTab from '../components/planning/SettingsTab';
 import { usePlanningActions } from './planning/usePlanningActions';
 import { usePlanningReduxHandlers } from './planning/usePlanningReduxHandlers';
 
-// Enums para las tabs
+const SIDEBAR_WIDTH = 460;
+
 const TABS = {
   ELEMENTS: '1',
   PLANNING: '2',
@@ -41,6 +46,7 @@ const useStyles = makeStyles()((theme) => ({
   root: {
     height: '100vh',
     margin: '0',
+    overflow: 'hidden',
   },
   sidebarStyle: {
     display: 'flex',
@@ -48,46 +54,24 @@ const useStyles = makeStyles()((theme) => ({
     position: 'fixed',
     left: 0,
     top: theme.dimensions.navbarHeight,
-    height: 'calc(100% - 95px)',
-    width: '560px',
+    height: `calc(100vh - ${theme.dimensions.navbarHeight})`,
+    width: `${SIDEBAR_WIDTH}px`,
     margin: '0px',
     zIndex: 3,
-  },
-  middleStyle: {
-    flex: 1,
-    display: 'grid',
-  },
-  panelElevation: {
-    display: 'flex',
-    flexDirection: 'column',
-    position: 'fixed',
-    right: 0,
-    bottom: 0,
-    height: '30vh',
-    width: 'calc(100% - 560px)',
-    margin: '0px',
-    zIndex: 3,
-  },
-  content: {
-    display: 'flex',
-    gap: '10px',
-    flexDirection: 'column',
-    margin: '20px',
-    overflow: 'hidden',
-  },
-  mapContainer: {
-    float: 'right',
-    width: 'calc(100% - 560px)',
-    height: 'calc(70vh - 95px)',
-    right: '0px',
-    margin: 'auto',
+    transition: 'transform 0.2s ease',
   },
 }));
 
 const PlanningPage = () => {
   const { classes } = useStyles();
+  const theme = useTheme();
   const navigate = useNavigate();
   const dispatch = useDispatch();
+
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [viewMode, setViewMode] = useState('2d');
+  const [dockOpen, setDockOpen] = useState(false);
+  const [dockHeight, setDockHeight] = useState(DEFAULT_DOCK_HEIGHT);
 
   const [showTitles, setShowTitles] = useState(true);
   const [showLines, setShowLines] = useState(false);
@@ -96,8 +80,11 @@ const PlanningPage = () => {
   const [plannerId, setPlannerId] = useState('');
 
   const markers = useSelector((state) => state.session.markers);
+  const positions = useSelector((state) => state.session.positions);
   const missionRequest = useSelector((state) => state.session.planning);
   const routeMission = useSelector((state) => state.mission.route);
+
+  const filteredPositions = Object.values(positions);
 
   const missionRequestRef = useRef(missionRequest);
   useEffect(() => {
@@ -107,7 +94,6 @@ const PlanningPage = () => {
   const [auxobjetive, setAuxobjetive] = useState(-1);
   const [tabValue, setTabValue] = useState(TABS.PLANNING);
   const [notification, setNotification] = useState('');
-  const [checked, setChecked] = useState(true);
 
   const { previewPlan, planAndFly, busy, SavePlanning, setDefaultPlanning } = usePlanningActions({
     missionRequest,
@@ -155,8 +141,9 @@ const PlanningPage = () => {
   const goToBase = useCallback(
     (baseId) => {
       const base = markers.bases.find((b) => b.id === baseId);
-      if (base)
+      if (base && map?.getContainer()?.isConnected) {
         map.flyTo({ center: [base.longitude, base.latitude], zoom: Math.max(map.getZoom(), 16) });
+      }
     },
     [markers.bases],
   );
@@ -228,13 +215,6 @@ const PlanningPage = () => {
   useAsyncTask(async () => {
     const objetivoId = missionRequest?.objetivo?.id;
     if (objetivoId === undefined || objetivoId === null) return;
-    // Re-fetch when the objetivo id actually changes, OR when it's still the
-    // same id but settingsSchema hasn't been populated yet — this covers the
-    // case where the initial render mounts with Redux's default objetivo
-    // (id:1, same shape as a real one) before the WelcomeMessage snapshot
-    // arrives: auxobjetive gets "used up" on the default, and a same-id real
-    // snapshot would otherwise never trigger the fetch that fills in
-    // settingsSchema/defaultSettings.
     const schemaAlreadyLoaded = Object.keys(missionRequest?.settingsSchema || {}).length > 0;
     if (auxobjetive === objetivoId && schemaAlreadyLoaded) return;
 
@@ -267,95 +247,213 @@ const PlanningPage = () => {
   const SelectMarkers = isInPlanningTab && missionRequest.objetivo.id !== 3;
   const CreateMarkers = isInPlanningTab && missionRequest.objetivo.id === 3;
 
+  const currentSidebarWidth = sidebarOpen ? SIDEBAR_WIDTH : 0;
+  const currentDockHeight = dockOpen ? dockHeight : DOCK_BAR_HEIGHT;
+
+  const mapViewport = (
+    <Box sx={{ position: 'relative', flex: 1, minWidth: 0, height: '100%' }}>
+      <MapView>
+        <MapMissions routes={routeMission} layerTitle="Mission" />
+        <MapMarkersCreate
+          markers={markers}
+          selectMarkers={missionRequest.loc}
+          showTitles={showTitles}
+          showLines={showLines}
+          moveMarkers={moveMarkers}
+          setMarkers={SetMapMarkers}
+          SelectItems={SelectMarkers}
+          CreateItems={CreateMarkers}
+          setLocations={addLocations}
+        />
+        <MapPositions
+          positions={filteredPositions}
+          onClick={null}
+          selectedPosition={null}
+          showStatus
+          layerTitle="Devices"
+        />
+        <MapDefaultCamera />
+        <MapMissionHome />
+      </MapView>
+      <MapScale />
+    </Box>
+  );
+
+  const scene3dViewport = (
+    <Box sx={{ position: 'relative', flex: 1, minWidth: 0, height: '100%' }}>
+      <Scene3DCanvas style={{ width: '100%', height: '100%' }} />
+    </Box>
+  );
+
   return (
     <div className={classes.root}>
       <Navbar />
       <Menu />
-      <div className={classes.mapContainer}>
-        <MapView>
-          {checked && <MapMissions routes={routeMission} />}
-          <MapMarkersCreate
-            markers={markers}
-            selectMarkers={missionRequest.loc}
-            showTitles={showTitles}
-            showLines={showLines}
-            moveMarkers={moveMarkers}
-            setMarkers={SetMapMarkers}
-            SelectItems={SelectMarkers}
-            CreateItems={CreateMarkers}
-            setLocations={addLocations}
+
+      {/* Main viewport (2D / 3D / Split) */}
+      <Box
+        sx={{
+          position: 'relative',
+          marginLeft: `${currentSidebarWidth}px`,
+          width: `calc(100% - ${currentSidebarWidth}px)`,
+          height: `calc(100vh - ${theme.dimensions.navbarHeight} - ${currentDockHeight}px)`,
+          display: 'flex',
+          transition: 'width 0.2s ease, margin-left 0.2s ease',
+          overflow: 'hidden',
+        }}
+      >
+        <MissionViewportToolbar
+          viewMode={viewMode}
+          onViewModeChange={setViewMode}
+          showDragControls={false}
+        />
+
+        {viewMode === '2d' && mapViewport}
+        {viewMode === '3d' && scene3dViewport}
+        {viewMode === 'split' && (
+          <>
+            {mapViewport}
+            <Box sx={{ width: '1px', bgcolor: 'divider', flexShrink: 0 }} />
+            {scene3dViewport}
+          </>
+        )}
+      </Box>
+
+      {/* Collapsible left sidebar */}
+      <div
+        className={classes.sidebarStyle}
+        style={{
+          transform: sidebarOpen ? 'translateX(0)' : `translateX(-${SIDEBAR_WIDTH}px)`,
+        }}
+      >
+        <Paper
+          square
+          elevation={2}
+          sx={{
+            height: '100%',
+            display: 'flex',
+            flexDirection: 'column',
+            borderRight: 1,
+            borderColor: 'divider',
+            overflow: 'hidden',
+          }}
+        >
+          <PlanningToolbar
+            onBack={handleNavigateBack}
+            onSave={handleSavePlanning}
+            onDelete={handleDeleteMission}
+            onReadFile={readFile}
           />
-          <MapDefaultCamera />
-          <MapMissionHome />
-        </MapView>
-        <MapScale />
+          <Tabs
+            value={tabValue}
+            onChange={TabHandleChange}
+            variant="fullWidth"
+            aria-label="Planning tabs"
+            sx={{
+              minHeight: 38,
+              borderBottom: 1,
+              borderColor: 'divider',
+              flexShrink: 0,
+              '& .MuiTab-root': {
+                minHeight: 38,
+                py: 0,
+                textTransform: 'none',
+                fontSize: '0.8rem',
+                fontWeight: 600,
+              },
+            }}
+          >
+            <Tab label="Bases & targets" value={TABS.ELEMENTS} />
+            <Tab label="Planning" value={TABS.PLANNING} />
+            <Tab label="Assignments" value={TABS.SETTINGS} />
+          </Tabs>
+
+          <Box
+            sx={{
+              flex: 1,
+              minHeight: 0,
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column',
+            }}
+          >
+            {tabValue === TABS.ELEMENTS && (
+              <ElementsTab
+                markers={markers}
+                setMarkersBase={setMarkersBase}
+                setMarkersElements={setMarkersElements}
+                onSaveGlobalMarkers={handleSaveGlobalMarkers}
+              />
+            )}
+            {tabValue === TABS.PLANNING && (
+              <PlanningTab
+                missionRequest={missionRequest}
+                onUpdateId={handleUpdatePlanningId}
+                onUpdateName={handleUpdatePlanningName}
+                onUpdateObjective={handleUpdateObjective}
+                onGetItems={handleGetItems}
+                setLocations={setLocations}
+                plannerId={plannerId}
+                onSelectPlanner={setPlannerId}
+              />
+            )}
+            {tabValue === TABS.SETTINGS && (
+              <SettingsTab
+                missionRequest={missionRequest}
+                markers={markers}
+                notification={notification}
+                onSetBaseSettings={setBaseSettings}
+                onGoToBase={goToBase}
+                busy={busy}
+                onPreview={previewPlan}
+                onPlanAndFly={planAndFly}
+                onSaveGlobalMarkers={handleSaveGlobalMarkers}
+              />
+            )}
+          </Box>
+        </Paper>
       </div>
 
-      <div className={classes.sidebarStyle}>
-        <div className={classes.middleStyle}>
-          <Paper square>
-            <PlanningToolbar
-              onBack={handleNavigateBack}
-              onSave={handleSavePlanning}
-              onDelete={handleDeleteMission}
-              onReadFile={readFile}
-              showMission={checked}
-              onToggleShowMission={() => setChecked((prev) => !prev)}
-            />
-            <div className={classes.content}>
-              <TabContext value={tabValue}>
-                <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
-                  <TabList onChange={TabHandleChange} aria-label="Planning tabs">
-                    <Tab label="Bases & targets" value={TABS.ELEMENTS} />
-                    <Tab label="Planning" value={TABS.PLANNING} />
-                    <Tab label="Assignments" value={TABS.SETTINGS} />
-                  </TabList>
-                </Box>
-                <TabPanel value={TABS.ELEMENTS} sx={{ padding: 0 }}>
-                  <ElementsTab
-                    markers={markers}
-                    setMarkersBase={setMarkersBase}
-                    setMarkersElements={setMarkersElements}
-                    onSaveGlobalMarkers={handleSaveGlobalMarkers}
-                  />
-                </TabPanel>
-                <TabPanel value={TABS.PLANNING} sx={{ padding: 0 }}>
-                  <PlanningTab
-                    missionRequest={missionRequest}
-                    onUpdateId={handleUpdatePlanningId}
-                    onUpdateName={handleUpdatePlanningName}
-                    onUpdateObjective={handleUpdateObjective}
-                    onGetItems={handleGetItems}
-                    setLocations={setLocations}
-                    plannerId={plannerId}
-                    onSelectPlanner={setPlannerId}
-                  />
-                </TabPanel>
-                <TabPanel value={TABS.SETTINGS} sx={{ padding: 0 }}>
-                  <SettingsTab
-                    missionRequest={missionRequest}
-                    markers={markers}
-                    notification={notification}
-                    onSetBaseSettings={setBaseSettings}
-                    onGoToBase={goToBase}
-                    busy={busy}
-                    onPreview={previewPlan}
-                    onPlanAndFly={planAndFly}
-                    onSaveGlobalMarkers={handleSaveGlobalMarkers}
-                  />
-                </TabPanel>
-              </TabContext>
-            </div>
-          </Paper>
-        </div>
-      </div>
-      <div className={classes.panelElevation}>
-        <div className={classes.middleStyle}>
-          <Paper square sx={{ height: '100%' }}>
-            <MissionElevation />
-          </Paper>
-        </div>
-      </div>
+      <Tooltip
+        title={sidebarOpen ? 'Hide planning panel' : 'Show planning panel'}
+        placement="right"
+      >
+        <Paper
+          elevation={3}
+          sx={{
+            position: 'fixed',
+            left: `${currentSidebarWidth}px`,
+            top: `calc(${theme.dimensions.navbarHeight} + 12px)`,
+            zIndex: 4,
+            borderRadius: '0 6px 6px 0',
+            border: 1,
+            borderLeft: 0,
+            borderColor: 'divider',
+            transition: 'left 0.2s ease',
+          }}
+        >
+          <IconButton
+            size="small"
+            onClick={() => setSidebarOpen((open) => !open)}
+            aria-label={sidebarOpen ? 'Hide planning panel' : 'Show planning panel'}
+            sx={{ px: 0.5, py: 1, borderRadius: '0 6px 6px 0' }}
+          >
+            {sidebarOpen ? (
+              <ChevronLeftIcon fontSize="small" />
+            ) : (
+              <ChevronRightIcon fontSize="small" />
+            )}
+          </IconButton>
+        </Paper>
+      </Tooltip>
+
+      <MissionBottomDock
+        open={dockOpen}
+        height={dockHeight}
+        leftOffset={currentSidebarWidth}
+        onOpenChange={setDockOpen}
+        onHeightChange={setDockHeight}
+      />
     </div>
   );
 };

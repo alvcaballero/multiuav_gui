@@ -42,7 +42,7 @@ const asObject = (value) => {
   }
 };
 
-export const MapMissions = ({ filteredDeviceId = -1, routes = EMPTY_ROUTES }) => {
+export const MapMissions = ({ filteredDeviceId = -1, routes = EMPTY_ROUTES, layerTitle }) => {
   const id = useId();
   const routePoints = `${id}-points`;
   const clusters = `${id}-points-clusters`;
@@ -82,6 +82,7 @@ export const MapMissions = ({ filteredDeviceId = -1, routes = EMPTY_ROUTES }) =>
         features: [],
       },
     });
+    const metadata = layerTitle ? { 'traccar:title': layerTitle } : undefined;
     // Segments are styled by the type of the waypoint they fly to: transit dashed, the rest solid.
     map.addLayer({
       source: id,
@@ -92,6 +93,7 @@ export const MapMissions = ({ filteredDeviceId = -1, routes = EMPTY_ROUTES }) =>
         'line-color': ['get', 'color'],
         'line-width': 2,
       },
+      metadata,
     });
     map.addLayer({
       source: id,
@@ -103,6 +105,7 @@ export const MapMissions = ({ filteredDeviceId = -1, routes = EMPTY_ROUTES }) =>
         'line-width': 2,
         'line-dasharray': [2, 2],
       },
+      metadata,
     });
     map.addLayer({
       source: id,
@@ -118,6 +121,7 @@ export const MapMissions = ({ filteredDeviceId = -1, routes = EMPTY_ROUTES }) =>
         'text-halo-color': 'white',
         'text-halo-width': 1,
       },
+      metadata,
     });
     map.addLayer({
       id: 'mission-points',
@@ -138,6 +142,7 @@ export const MapMissions = ({ filteredDeviceId = -1, routes = EMPTY_ROUTES }) =>
       paint: {
         'text-color': 'white',
       },
+      metadata,
     });
 
     map.addLayer({
@@ -152,6 +157,7 @@ export const MapMissions = ({ filteredDeviceId = -1, routes = EMPTY_ROUTES }) =>
         'text-font': findFonts(map),
         'text-size': 14,
       },
+      metadata,
     });
     map.on('click', 'mission-points', WaypointDetail);
     map.on('mouseenter', 'mission-points', onMouseEnter);
@@ -186,7 +192,7 @@ export const MapMissions = ({ filteredDeviceId = -1, routes = EMPTY_ROUTES }) =>
         map.removeSource(routePoints);
       }
     };
-  }, [id, routePoints, clusters, mapCluster]);
+  }, [id, routePoints, clusters, mapCluster, layerTitle]);
 
   useEffect(() => {
     if (!routes) {

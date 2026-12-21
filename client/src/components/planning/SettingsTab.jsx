@@ -1,41 +1,7 @@
 import { useState } from 'react';
 import { Box, Button, Typography } from '@mui/material';
-import { makeStyles } from 'tss-react/mui';
 import BaseSettings from './BaseSettings';
 import SwipeConfirm from '../../common/components/SwipeConfirm';
-
-const useStyles = makeStyles()((theme) => ({
-  root: {
-    display: 'flex',
-    flexDirection: 'column',
-    maxHeight: 'calc(100vh - 240px)',
-  },
-  // Only the bases scroll: with many of them the buttons stay where they are.
-  list: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    paddingRight: '8px',
-    paddingBottom: theme.spacing(2),
-  },
-  footer: {
-    flexShrink: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: theme.spacing(1),
-    paddingTop: theme.spacing(1.5),
-    borderTop: `1px solid ${theme.palette.divider}`,
-  },
-  buttons: {
-    display: 'flex',
-    gap: theme.spacing(1),
-  },
-  notification: {
-    whiteSpace: 'pre-line',
-    maxHeight: '96px',
-    overflowY: 'auto',
-  },
-}));
 
 const SettingsTab = ({
   missionRequest,
@@ -48,13 +14,12 @@ const SettingsTab = ({
   onPlanAndFly,
   onSaveGlobalMarkers,
 }) => {
-  const { classes } = useStyles();
   // "Plan and fly" sends the devices: it asks first, like every other action that does
   const [confirmFly, setConfirmFly] = useState(false);
 
   return (
-    <div className={classes.root}>
-      <div className={classes.list}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+      <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', p: 1.5 }}>
         <BaseSettings
           data={missionRequest.assignments || []}
           markers={markers}
@@ -63,28 +28,43 @@ const SettingsTab = ({
           setData={onSetBaseSettings}
           goToBase={onGoToBase}
         />
-      </div>
+      </Box>
 
-      <Box className={classes.footer}>
+      <Box
+        sx={{
+          flexShrink: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 1,
+          p: 1.5,
+          borderTop: 1,
+          borderColor: 'divider',
+        }}
+      >
         {notification && (
-          <Typography variant="body2" className={classes.notification}>
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            sx={{ whiteSpace: 'pre-line', maxHeight: 96, overflowY: 'auto' }}
+          >
             {notification}
           </Typography>
         )}
-        <div className={classes.buttons}>
-          <Button variant="contained" fullWidth disabled={busy} onClick={onPreview}>
+        <Box sx={{ display: 'flex', gap: 1 }}>
+          <Button variant="contained" size="small" fullWidth disabled={busy} onClick={onPreview}>
             {busy ? 'Planning…' : 'Plan (preview)'}
           </Button>
           <Button
             variant="outlined"
             color="warning"
+            size="small"
             fullWidth
             disabled={busy}
             onClick={() => setConfirmFly(true)}
           >
             Plan and fly
           </Button>
-        </div>
+        </Box>
         <Button variant="text" size="small" onClick={onSaveGlobalMarkers}>
           Save global bases and targets
         </Button>
@@ -102,7 +82,7 @@ const SettingsTab = ({
           onPlanAndFly();
         }}
       />
-    </div>
+    </Box>
   );
 };
 

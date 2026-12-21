@@ -28,7 +28,7 @@ import PolylineIcon from '@mui/icons-material/Polyline';
 import { missionActions, sessionActions } from '../../store';
 import { getMissionCentroid } from '../../common/util/missionGeo';
 
-const MissionViewportToolbar = memo(({ viewMode, onViewModeChange }) => {
+const MissionViewportToolbar = memo(({ viewMode, onViewModeChange, showDragControls = true }) => {
   const dispatch = useDispatch();
   const origin = useSelector((state) => state.session.scene3d.origin);
   const range = useSelector((state) => state.session.scene3d.range);
@@ -171,7 +171,7 @@ const MissionViewportToolbar = memo(({ viewMode, onViewModeChange }) => {
         </ToggleButtonGroup>
       </Paper>
 
-      {(viewMode === '2d' || viewMode === 'split') && (
+      {showDragControls && (viewMode === '2d' || viewMode === 'split') && (
         <Paper
           elevation={3}
           sx={{
