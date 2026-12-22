@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
+import { useSelector } from 'react-redux';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import CloseIcon from '@mui/icons-material/Close';
 import Scene3DControl from './registry/Scene3DControl';
 import { controlSurfaceStyle } from './controlStyles';
 import { activeGeoPlayRef } from '../core/geoPlayRef';
+import { activeTerrainGroupRef, getTerrainElevationAmsl } from '../core/terrainHeight';
+import { XYZ2LatLon } from '../core/convertion';
 
 const LAYER_LABELS = {
   building: 'Building',
@@ -25,6 +28,9 @@ const formatCoord = (value, pos, neg) =>
  */
 export const Scene3DMapPicker = () => {
   const { camera, gl, invalidate } = useThree();
+  const origin3d = useSelector((state) => state.session.scene3d.origin);
+  const originRef = useRef(origin3d);
+  originRef.current = origin3d;
   const [pinPos, setPinPos] = useState(null);
   const lastElementPickRef = useRef(0);
 
@@ -68,7 +74,8 @@ export const Scene3DMapPicker = () => {
         if (performance.now() - lastElementPickRef.current < 80) return;
 
         const geo = activeGeoPlayRef.current;
-        if (!geo) return;
+        const terrainGroup = activeTerrainGroupRef.current;
+        if (!geo && !terrainGroup) return;
 
         const rect = canvas.getBoundingClientRect();
         pointer.set(
@@ -76,29 +83,57 @@ export const Scene3DMapPicker = () => {
           -((clickY - rect.top) / rect.height) * 2 + 1,
         );
         raycaster.setFromCamera(pointer, camera);
-        const hit = geo.pickFeature(raycaster);
-        if (!hit) {
-          window.dispatchEvent(new CustomEvent('scene3d-inspect', { detail: null }));
+
+        if (geo) {
+          const hit = geo.pickFeature(raycaster);
+          if (!hit) {
+            window.dispatchEvent(new CustomEvent('scene3d-inspect', { detail: null }));
+            return;
+          }
+
+          const pt = hit.intersection.point;
+          const { lat, lon } = geo.worldToLatLon(pt.x, pt.z);
+          const rawHeight = Number(hit.properties?.render_height ?? hit.properties?.height);
+          window.dispatchEvent(
+            new CustomEvent('scene3d-inspect', {
+              detail: {
+                kind: 'map',
+                layer: LAYER_LABELS[hit.layer] ?? hit.layer,
+                type: hit.type ? String(hit.type).replace(/_/g, ' ') : null,
+                name: hit.properties?.name || null,
+                height: Number.isFinite(rawHeight) && rawHeight > 0 ? rawHeight : null,
+                lat,
+                lng: lon,
+                point: { x: pt.x, y: pt.y, z: pt.z },
+              },
+            }),
+          );
           return;
         }
 
-        const pt = hit.intersection.point;
-        const { lat, lon } = geo.worldToLatLon(pt.x, pt.z);
-        const rawHeight = Number(hit.properties?.render_height ?? hit.properties?.height);
-        window.dispatchEvent(
-          new CustomEvent('scene3d-inspect', {
-            detail: {
-              kind: 'map',
-              layer: LAYER_LABELS[hit.layer] ?? hit.layer,
-              type: hit.type ? String(hit.type).replace(/_/g, ' ') : null,
-              name: hit.properties?.name || null,
-              height: Number.isFinite(rawHeight) && rawHeight > 0 ? rawHeight : null,
-              lat,
-              lng: lon,
-              point: { x: pt.x, y: pt.y, z: pt.z },
-            },
-          }),
-        );
+        if (terrainGroup && originRef.current) {
+          const hits = raycaster.intersectObject(terrainGroup, true);
+          if (hits.length === 0) {
+            window.dispatchEvent(new CustomEvent('scene3d-inspect', { detail: null }));
+            return;
+          }
+          const pt = hits[0].point;
+          const { lat, lng } = XYZ2LatLon(originRef.current, pt.x, pt.z);
+          const amsl = getTerrainElevationAmsl(lat, lng);
+          window.dispatchEvent(
+            new CustomEvent('scene3d-inspect', {
+              detail: {
+                kind: 'terrain',
+                layer: 'Terrain',
+                amsl: Number.isFinite(amsl) ? amsl : null,
+                height: pt.y,
+                lat,
+                lng,
+                point: { x: pt.x, y: pt.y, z: pt.z },
+              },
+            }),
+          );
+        }
       }, 0);
     };
 
@@ -142,13 +177,23 @@ export const Scene3DInspectReadout = () => {
   if (!info) return null;
 
   const isElement = info.kind === 'element';
+  const isTerrain = info.kind === 'terrain';
   const headline = isElement
     ? `${info.typeName}${info.title ? ` · #${info.title}` : ''}`
-    : `${info.layer}${info.name ? ` · ${info.name}` : info.type && info.type !== 'building' ? ` · ${info.type}` : ''}`;
+    : isTerrain
+      ? 'Terrain'
+      : `${info.layer}${info.name ? ` · ${info.name}` : info.type && info.type !== 'building' ? ` · ${info.type}` : ''}`;
 
   const metrics = [];
-  if (isElement && Number.isFinite(info.height)) {
+  if (isElement && Number.isFinite(info.agl)) {
+    metrics.push(`agl ${info.agl.toFixed(1)} m`);
+  } else if (isElement && Number.isFinite(info.height)) {
     metrics.push(`z ${info.height.toFixed(1)} m`);
+  } else if (isTerrain) {
+    if (Number.isFinite(info.amsl)) metrics.push(`${Math.round(info.amsl)} m AMSL`);
+    if (Number.isFinite(info.height)) {
+      metrics.push(`rel ${info.height >= 0 ? '+' : ''}${info.height.toFixed(1)} m`);
+    }
   } else if (!isElement && Number.isFinite(info.height)) {
     metrics.push(`${Math.round(info.height)} m`);
   }

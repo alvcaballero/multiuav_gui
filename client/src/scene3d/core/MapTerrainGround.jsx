@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { useThree } from '@react-three/fiber';
 import * as maplibregl from 'maplibre-gl';
 import { calculateDistanceMercatorToMeters } from './convertion';
-import { setActiveTerrainSampler } from './terrainHeight';
+import { activeTerrainGroupRef, setActiveTerrainSampler } from './terrainHeight';
 
 const DEFAULT_ZOOM = 16;
 const DEM_ZOOM = 14;
@@ -282,9 +282,20 @@ const MapTerrainGround = ({ tileUrl = defaultTextureUrl, zoom = DEFAULT_ZOOM }) 
   const origin = useSelector((state) => state.session.scene3d.origin);
   const { invalidate } = useThree();
   const [demState, setDemState] = useState({ tiles: null, originElev: null });
+  const groupRef = useRef(null);
   // Vertical reference anchor: stays fixed across floating-origin horizontal shifts (<10 km)
   // so missions, markers and camera never jump in Y; resets only when jumping to a new region.
   const refAnchorRef = useRef(null); // { lat, lng, elev }
+
+  useEffect(() => {
+    const group = groupRef.current;
+    activeTerrainGroupRef.current = group;
+    return () => {
+      if (activeTerrainGroupRef.current === group) {
+        activeTerrainGroupRef.current = null;
+      }
+    };
+  }, []);
 
   const { tiles, demCoords } = useMemo(() => {
     if (!origin) return { tiles: [], demCoords: [] };
@@ -371,21 +382,24 @@ const MapTerrainGround = ({ tileUrl = defaultTextureUrl, zoom = DEFAULT_ZOOM }) 
   // Publish terrain height sampler for markers, drop lines and other scene elements.
   useEffect(() => {
     if (!demState.tiles || demState.originElev == null) {
-      setActiveTerrainSampler(null);
+      setActiveTerrainSampler(null, null);
       return undefined;
     }
     const { tiles: demMap, originElev } = demState;
-    setActiveTerrainSampler((lat, lng) => {
-      if (lat == null || lng == null) return 0;
+    const sampleAmsl = (lat, lng) => {
+      if (lat == null || lng == null) return null;
       const f = lngLatToTileFloat(lng, lat, DEM_ZOOM);
-      const elev = sampleDemGlobal(f.x, f.y, demMap);
+      return sampleDemGlobal(f.x, f.y, demMap);
+    };
+    setActiveTerrainSampler((lat, lng) => {
+      const elev = sampleAmsl(lat, lng);
       return elev != null ? elev - originElev : 0;
-    });
-    return () => setActiveTerrainSampler(null);
+    }, sampleAmsl);
+    return () => setActiveTerrainSampler(null, null);
   }, [demState]);
 
   return (
-    <>
+    <group ref={groupRef} name="terrain-ground">
       {tiles.map(({ url, tx, ty, offset, size, key }) => (
         <TerrainTileMesh
           key={key}
@@ -401,7 +415,7 @@ const MapTerrainGround = ({ tileUrl = defaultTextureUrl, zoom = DEFAULT_ZOOM }) 
           originElev={demState.originElev}
         />
       ))}
-    </>
+    </group>
   );
 };
 

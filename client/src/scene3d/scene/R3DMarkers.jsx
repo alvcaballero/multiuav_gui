@@ -194,6 +194,7 @@ const R3DMarkers = ({ elements, showBoundingBoxes = true }) => {
             lat: item.latitude,
             lng: item.longitude,
             height: point.y,
+            agl: item.pos?.[1] ? point.y - item.pos[1] : null,
             heading: item.azimFront,
             point: { x: point.x, y: point.y, z: point.z },
           },
