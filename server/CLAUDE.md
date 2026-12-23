@@ -153,7 +153,7 @@ event-driven slot (`vehicle_command_ack`, `threat`) showed nothing until the nex
 ARRIVAL time; `ageMs` is computed on the server so the client clock does not matter. A lazy `raw`
 (robofleet, MAVLink) stays UNRESOLVED in the cache, holding its buffer, until a client receives it
 (one buffer per device and slot); it is then resolved once and the thunk dropped.
-`test/test-raw-inspector-ws.js` runs the whole path with real `ws` clients. The `camera`
+`test/infra/test-raw-inspector-ws.js` runs the whole path with real `ws` clients. The `camera`
 slot is not inspectable. FlatBuffer is tapped too (`FlatbufferServer._onMessage`): there the
 `slot` is looked up in the device's category (`slotOfTopic`: the `subscribers` key whose `name` is
 the topic, same `'/<device>' + name` rule as ROS; the `simulationFB` category declares what
@@ -227,7 +227,7 @@ Reducer updates state → useSelector triggers re-render
 A mission is a DAG of **tasks**. Each task runs on ONE device, as waypoints, once the
 tasks it depends on have completed (e.g. USV navigates → UAV takes off and surveys →
 USV navigates back). `models/mission/taskGraph.js` is the SSOT for the format and its
-validation (pure functions, tested in `test/test-task-graph.js`).
+validation (pure functions, tested in `test/mission/test-task-graph.js`).
 
 > Naming: "task" means a node of this graph. What the external system (ExtApp) or the
 > planning UI sends to ask for a mission is a **mission request** (`Mission.request`,
@@ -332,7 +332,7 @@ its dependents are skipped instead of waiting forever.
   closing their tasks can't re-close them), then `init` tasks → `skipped`, active → `error`.
   No resume.
 
-**Scheduler** (`models/mission/taskScheduler.js`, tested in `test/test-task-scheduler.js`):
+**Scheduler** (`models/mission/taskScheduler.js`, tested in `test/mission/test-task-scheduler.js`):
 - Event-driven: `TASK_UPDATED` (any task reaching a terminal status) and the internal
   `TASK_DEVICE_RELEASED` (a task's state machine reached `END`).
 - A task is dispatched when its mission is `running` (the gate that keeps manual missions
@@ -395,7 +395,7 @@ the UAV-to-UAV separation check (4D: space + time, `findInterRouteCollisions` in
 `initMission`, `POST /missions/check` and preview: see "Mission safety" below). `/validate` returns the conflicts structured in `interRouteCollisions`
 (`[{ routeA, routeB: { id (task_id), name, uav, segmentIndex, hold? }, point, distance, timeA, timeB, timeDiff }]`,
 `[]` when none; with `collision_objects: []` only the UAV separation can fail; test
-`test/test-validate-collisions-api.js`). It reads `tasks[]` (through `normalizeMission`, via `missionLegs`) and the legacy `route[]`:
+`test/mission/test-validate-collisions-api.js`). It reads `tasks[]` (through `normalizeMission`, via `missionLegs`) and the legacy `route[]`:
 a task starts when the latest of its `depends_on` ends (a legacy route has none: t=0), and each waypoint adds
 its dwell time (`action.stay` always, plus `INSPECTION_DWELL` 3 s, a guess, at EVERY waypoint when the task's
 `params.mode_trace` is 1 or 2, the "+stop" modes; with 0, 3 or none a photo/gimbal adds nothing). A UAV stopped at a waypoint counts as a still piece over its whole
@@ -405,7 +405,7 @@ tareas). `MissionTask.initTime` is created with the graph but `editTask` restamp
 time the task is `commanded` (its real start), so the report windows of two tasks on one device do not overlap; a
 task that never got commanded keeps the creation time.
 
-**Mission planners** (`models/planners/`; test `test/test-planners.js`; decisions: `docs/decisions/planner-api.md`).
+**Mission planners** (`models/planners/`; test `test/planners/test-planners.js`; decisions: `docs/decisions/planner-api.md`).
 The planners the GCS can ask for a mission are in `config/planning/planners.yaml` (zod `schemas/zod/planner.js`,
 strict; an invalid file enables NO planner and says why). `plannersRegistry` checks each one at boot
 (`adapter.check()`, 3 s) and enables the ones that answer; one that is down never stops the server and is looked at
@@ -441,7 +441,7 @@ the type). The id is kept in `Mission.request.planner`, not sent to the planner.
 `{ status: 'ERROR', error: { code, message } }` for a refusal the caller can fix and the controller maps it
 (`requestErrorStatus`: 400 `UNKNOWN_MISSION_TYPE` / `UNKNOWN`, 422 `UNSUPPORTED`, 503 `DISABLED` / `NO_PLANNER`);
 the mission is also stored `cancelled` with the reason. `requestErrorStatus` is a function because
-`controllers/mission.js` and `models/mission/mission.js` import each other. Test: `test/test-planners-api.js`.
+`controllers/mission.js` and `models/mission/mission.js` import each other. Test: `test/planners/test-planners-api.js`.
 `GET /api/planners?missionType=<id>` adds `supports` and `unsupportedReason` to each one (the picker greys it out;
 the client never reimplements the manifest rules). Both `POST /missions/requests` and `/missions/preview` take an
 optional `assignments` (`[{ device: { id }, base: { id, latitude, longitude }, settings }]`): the pairs the operator has
@@ -455,7 +455,7 @@ comes back so it can be seen): no Mission, no MissionPlan, nothing sent to a dev
 The browser never calls a planner: the GCS is the bridge.
 
 **The built-in planner** (`protocol: builtin`, `models/planners/builtin/nearestNeighbor.js` + `adapters/builtin.js`;
-test `test/test-builtin-planner.js`). Inside the GCS, so it never needs a process: no `url`, and its manifest is
+test `test/planners/test-builtin-planner.js`). Inside the GCS, so it never needs a process: no `url`, and its manifest is
 `BUILTIN_MANIFEST` in code (the file cannot declare it). It plans vegetation (`case 1`, `point`, camera) and overfly
 (`case 4`, the mission type id 4 of `config.yaml`) with `planNearestNeighbor(request) → { tasks, warnings }`, pure and
 greedy: the drone that has flown the least takes the nearest block; every group of `locations` is a block (the
@@ -475,8 +475,8 @@ Not there yet (plan, later phases): callback + cancel (phase 5), the `v1` protoc
 - 5-second timeout with automatic error callbacks
 - A send that reached a firmware command endpoint (`px4_msgs/msg/VehicleCommand`, `mavlink/*_COMMAND`) answers with `commandIds`: the firmware command ids it will acknowledge, in the order sent (a PX4 Gimbal sends CONFIGURE then PITCHYAW: `[1001, 1000]`), `[]` for any other endpoint. The client matches them against the ACKs of the device to attribute one to the command it sent (`useDeviceCommands`). An ACK is an event, so the position queues them: `attributes.commandAcks`, newest first, the last `COMMAND_ACKS_KEPT` (8), each `{ seq, command, commandRaw, result, resultRaw, at }` with a `seq` that only grows (also across a restart) so the client handles each one once, even two identical ones or two inside one broadcast tick. `commandAck*` / `resultCmdAck*` keep holding the last one. A later id still closes the earlier ones of a sequence
 - Gimbal axes the telemetry does not give stay unknown: `attributes.gimbal = [pitch, roll, yaw]` is null until the first sample and its yaw is null while no source reports one (never 0); `gimbalRequest` asks for any axis it cannot complete
-- Command contract: `config/devices/command_schema.yaml` (same pattern as `mission_schema.yaml`) says what each command means — params with unit/min/max/default/required, label, group, `severity`, `confirm`, `hidden`. WHICH endpoint of a device implements a command, and how its message is built, is a registry like `msgDecode`'s: `models/commands/commandEncoders.js` (`register(CommandType, { key?, msgType? }, encoder)`; specific msgTypes such as `px4_msgs/msg/VehicleCommand` match by msgType, generic ones such as `std_srvs/SetBool` by the endpoint key) filled in `models/commands/commandRegistry.js`. Availability is DERIVED from the endpoints the category already declares — no per-category list. A command matching two endpoints of one category is a boot problem until `commands.<Type>.via` (e.g. `publishers.vehicle_command`) picks one; `test/api/json/category_commands.json` is the golden list per category. A category may narrow a command's params in its `commands:` block of `devices_msg.yaml` (min/max/step/default/options only, never widen). `models/commands/commandSchema.js` validates both at boot and resolves them; `GET /api/commands/types` returns each command resolved for the device, and `sendCommand` validates `attributes` against that SAME resolved command (out of range / wrong type / unknown / missing required → `{ state: 'error', msg }`, never clamped; defaults filled), so handlers and builders get clean values. `freeform: true` skips it (LoadMission and UploadMission: their payload is a mission, validated by taskGraph)
-- Command types: `CommandType` in `config/commandTypes.js` (PascalCase: `LoadMission`, `CommandMission`, `CameraFileDownload`, …). Not the same thing as the endpoint key that implements it on a device (`configure_mission`, `command_mission`: keys of `devices_msg.yaml`, snake_case, enumerated by `SubscriberKey`/`ServiceKey`/`PublisherKey` in `config/deviceMsgCatalog.js`). A key names a slot, not the ROS name (that is `name:`), but it IS the MQTT topic segment (`muav/<device>/pub/<slot>`, `muav/<device>/srv/<key>`), so renaming one means updating the drone's `mqtt_client` config. The client mirrors it in `client/src/common/util/commandTypes.js`; `test/test-command-types-mirror.js` fails if they drift
+- Command contract: `config/devices/command_schema.yaml` (same pattern as `mission_schema.yaml`) says what each command means — params with unit/min/max/default/required, label, group, `severity`, `confirm`, `hidden`. WHICH endpoint of a device implements a command, and how its message is built, is a registry like `msgDecode`'s: `models/commands/commandEncoders.js` (`register(CommandType, { key?, msgType? }, encoder)`; specific msgTypes such as `px4_msgs/msg/VehicleCommand` match by msgType, generic ones such as `std_srvs/SetBool` by the endpoint key) filled in `models/commands/commandRegistry.js`. Availability is DERIVED from the endpoints the category already declares — no per-category list. A command matching two endpoints of one category is a boot problem until `commands.<Type>.via` (e.g. `publishers.vehicle_command`) picks one; `test/fixtures/golden/category_commands.json` is the golden list per category. A category may narrow a command's params in its `commands:` block of `devices_msg.yaml` (min/max/step/default/options only, never widen). `models/commands/commandSchema.js` validates both at boot and resolves them; `GET /api/commands/types` returns each command resolved for the device, and `sendCommand` validates `attributes` against that SAME resolved command (out of range / wrong type / unknown / missing required → `{ state: 'error', msg }`, never clamped; defaults filled), so handlers and builders get clean values. `freeform: true` skips it (LoadMission and UploadMission: their payload is a mission, validated by taskGraph)
+- Command types: `CommandType` in `config/commandTypes.js` (PascalCase: `LoadMission`, `CommandMission`, `CameraFileDownload`, …). Not the same thing as the endpoint key that implements it on a device (`configure_mission`, `command_mission`: keys of `devices_msg.yaml`, snake_case, enumerated by `SubscriberKey`/`ServiceKey`/`PublisherKey` in `config/deviceMsgCatalog.js`). A key names a slot, not the ROS name (that is `name:`), but it IS the MQTT topic segment (`muav/<device>/pub/<slot>`, `muav/<device>/srv/<key>`), so renaming one means updating the drone's `mqtt_client` config. The client mirrors it in `client/src/common/util/commandTypes.js`; `test/commands/test-command-types-mirror.js` fails if they drift
 
 ### ROS Integration
 
@@ -503,7 +503,7 @@ services:
 Every `*.yaml` of the folder is an interface (no index to register it in; other extensions are
 ignored, a file name that is not a key `^[A-Za-z0-9_]+$` is reported). Each one is validated by ONE
 validator (`models/interfaces/interfaceCatalog.js` + the strict zod schema `schemas/zod/interface.js`)
-that the boot, the API and `test/test-interfaces.js` share: an unknown key (`nmae:`), a param of the
+that the boot, the API and `test/devices/test-interfaces.js` share: an unknown key (`nmae:`), a param of the
 wrong type, a ROS `name` without `/` or with spaces, a missing `messageType`, a MAVLink entry with a
 `name` or an interface mixing formats are errors. An invalid file is NOT loaded (`logger.error` with
 all its problems; the others keep working; `LOG_LEVEL=debug` throws) and its devices hit the boot
@@ -577,7 +577,7 @@ what an unknown vehicle is drawn as. Convert a simulator model (Z up, X forward)
 model made of several (assembled with the SDF poses, with its colours and a double-sided matte material; it does NOT decimate unless `keep` < 1, because decimating eats thin sheets). The x500's own `model.glb` is a SIMPLIFIED rebuild with primitives (~2.4k triangles, 96 KB; PX4's full `x500_base` is 250k and 5 MB), made in Blender with the same dimensions as the full one; the full one is what `sdfModelToGlb.py` gives. `a36_aerosub` (private, in `data/`) is the example of a vessel
 driven by hand that only reports `/<id>/gps/fix`: the public interface `usv_ros2_gps` (`usv_ros2` without heading, camera or mission
 services, so the watchdog does not call them missing; `usv_aerosub` lists it, so the interface never depends on a private model) and `capabilities: {}`. Its device id must be `a36_ocean_infinity`
-(the ROS namespace). A new interface also goes in `test/api/json/interfaces_golden.json` and `category_commands.json`. **What a planner is told** is `planningProfileOf(device)` (plan › F6):
+(the ROS namespace). A new interface also goes in `test/fixtures/golden/interfaces_golden.json` and `category_commands.json`. **What a planner is told** is `planningProfileOf(device)` (plan › F6):
 `{ deviceModel, vehicleType, capabilities (effective), label, firmware, speeds, limits, vtol, physics, battery,
 obstacle_sensor }`, a block only when the model declares it (never a default: the planner then uses its own,
 as when it runs without the GCS). It goes out as `vehicle` on each device of the Smart-Flies request
@@ -640,7 +640,7 @@ transition to the wing (airspeed × duration), each turn on the wing (R·tan(θ/
 loiter), braking back to the rotors (v²/2a) and the height on the wing (relative heights only). A check whose
 numbers the model lacks is skipped, never guessed.
 
-**Mission safety** (`models/mission/missionSafety.js`, called by `missionProblems`; test `test/test-mission-safety.js`).
+**Mission safety** (`models/mission/missionSafety.js`, called by `missionProblems`; test `test/mission/test-mission-safety.js`).
 Two checks that need the WHOLE mission, so they run where it is validated (`/missions/load`, `initMission`,
 `POST /missions/check`, preview), not on the one-task `LoadMission` command. Positions are geodetic `[lat, lng, h]`.
 - **Separation between UAVs**: `findInterRouteCollisions` (see Known gaps) over the tasks, projected to a local plane.
@@ -710,7 +710,7 @@ which `positionsModel.updatePosition` merges through ordered reducers.
 - `sensor_msgs/BatteryState` (and its `*/BatteryState*` look-alikes) → Battery percentage
 
 **Several slots with lat/lon: source arbitration** (`gatePosition`, `models/positions/positionReducers.js`;
-test `test/test-position-sources.js`). DJI categories subscribe `position` (GNSS) AND `position_rtk`
+test `test/telemetry/test-position-sources.js`). DJI categories subscribe `position` (GNSS) AND `position_rtk`
 (`/dji_osdk_ros/rtk_position`); there is no `*_rtk` category. It is a param of each subscriber entry, never a
 branch on a slot or category name: `priority` (higher wins, default 0) and `fresh_ms` (how long a patch of that
 slot keeps blocking lower priorities, default `POSITION_FRESH_MS` = 3000). `decodeMsg` stamps
@@ -736,7 +736,7 @@ message's own codes through `models/vehicleStates.js` (NOT under `ros/`: rosbrid
 all call it) and keeps the raw code in `flightModeRaw` / `flightPhaseRaw`. `UNKNOWN` = the source says
 nothing, `OTHER` = a mode the GCS does not tell apart. Consumers compare against the constants, never
 against a string: `missionSignals` does, and the client mirrors them (with the text to show) in
-`client/src/common/util/vehicleState.js`, guarded by `test/test-vehicle-state-mirror.js`. A new
+`client/src/common/util/vehicleState.js`, guarded by `test/devices/test-vehicle-state-mirror.js`. A new
 firmware = a new adapter in `vehicleStates.js` plus a test; no consumer changes. A reducer writes only
 the keys a message carries (DJI `flight_status` brings arm + phase, DJI `display_mode` the mode, PX4
 `vehicle_status` arm + mode). Two slots can share a messageType (`flight_status` and `display_mode`
@@ -766,7 +766,7 @@ rounded to 0 or 1 by the position cache and also reaches the external planner as
 subscriber's `(slot, messageType)` against the registry (`hasDecoder`); `LOG_LEVEL=debug` makes
 a gap throw. A slot declared in the YAML that nothing consumes gets an explicit `ignore(...)`.
 
-**Per-slot telemetry watchdog** (`models/inspect/telemetryWatchdog.js`, test `test/test-telemetry-watchdog.js`).
+**Per-slot telemetry watchdog** (`models/inspect/telemetryWatchdog.js`, test `test/infra/test-telemetry-watchdog.js`).
 `DeviceHealthMonitor` only sees the device as a whole, so one live slot keeps it ONLINE while
 `battery` never arrives. The three ingestors call `telemetryWatchdog.record(deviceId, slot)` next to
 `rawTap.publish` (before the decode); a timer (`TELEMETRY_CHECK_INTERVAL_MS`) compares every subscribed
@@ -783,7 +783,7 @@ smoothed per-slot rate: `GET /api/devices/:id/telemetry` → `{ slot: { health, 
 by the device messages page. Timestamps and counts only, never content — the content is `rawTap`'s. Dependencies are injected in
 `start()` from `server.js`: `models/devices.js` imports the watchdog, so it cannot import back.
 
-**Radio link quality** (`models/radio/`; test `test/test-radio-link.js`). The GCS's Ubiquiti is an access point
+**Radio link quality** (`models/radio/`; test `test/infra/test-radio-link.js`). The GCS's Ubiquiti is an access point
 (AirOS 8, PtMP): ONE SNMP walk of its station table (`ubntStaTable`, `1.3.6.1.4.1.41112.1.4.7.1`, indexed
 `<wlan>.<MAC>`) gives signal, noise floor, rates and capacity of EVERY drone associated to it, so nothing is asked of
 the drones. `ubiquitiSnmp.js` (`fetchStations`/`parseStations`, `net-snmp`), `linkQuality.js` (pure: SNR = signal -
@@ -798,7 +798,7 @@ for good↔fair, and none for a drone that is simply off when the server boots. 
 `device.link` (`DevicesModel.getAll`) and a level change is re-broadcast at once as `DEVICE_UPDATED`. Read: CCQ and
 distance are not (see `TODO.md`); the byte counters are Counter64, which v1 does not have.
 
-**Ping to the onboard computer** (`models/radio/hostPingMonitor.js` + pure `pingStats.js`; test `test/test-host-ping.js`).
+**Ping to the onboard computer** (`models/radio/hostPingMonitor.js` + pure `pingStats.js`; test `test/infra/test-host-ping.js`).
 The radio's SNR is only the radio hop; this measures the real path to the companion computer and works with any radio.
 A device with `attributes.companionIp` (attribute group `companion`, an IPv4; NOT a connection address, a device has
 none) is pinged every `PING_INTERVAL_MS` (2 s) with Linux iputils `ping -c 1 -W 1` through `execFile` (no shell), over a
@@ -824,7 +824,7 @@ them in order and stops at the first one that fails. NaN goes to rosbridge as th
 (`stringifyKeepingNaN`, the `transportFactory` of `rosConnection.js`); MQTT's JSON would turn it into null, so its envelope
 names the NaN fields instead (`nan`, see MQTT Protocol).
 Every msgType a command endpoint uses must be registered (an encoder or an explicit `passthrough`);
-`commands.js` checks it at boot. `test/api/json/msg_encode_golden.json` froze the old `rosEncode` output.
+`commands.js` checks it at boot. `test/fixtures/golden/msg_encode_golden.json` froze the old `rosEncode` output.
 
 ### ROS Module Layout (`models/ros/`)
 
@@ -1111,7 +1111,7 @@ they break things:
 stream cannot duplicate a row. `responderPrincipalId` stays null (the GCS has no users).
 
 Two lists decide which tools need a person: `TOOL_APPROVAL_REQUIRED` here and `FLIGHT_CRITICAL_TOOLS` in the
-eve repo (`connections/multiuav-gcs.ts`). `test/test-eve-flight-tools-contract.js` fails if this server gates a
+eve repo (`connections/multiuav-gcs.ts`). `test/chat/test-eve-flight-tools-contract.js` fails if this server gates a
 tool eve does not.
 
 **Retention (read before production).** For `private`/`unknown` audiences outside development eve asks its World
@@ -1159,7 +1159,7 @@ child's reader when the parent sends it a second message (`child.sent`: the read
 turn ends). A subagent shows as `call.requested` (capability `kind:"agent"`) + `task.started` (+
 `child.opened` when it opens a session).
 
-Fixtures (`test/fixtures/eve/`, loaded through `test/helpers/eveFixtures.js`, which feeds them to the same
+Fixtures (`test/fixtures/eve/`, loaded through `test/helpers/eveStream.js`, which feeds them to the same
 `createLineReader`): `turn-tools` and `turn-followup` are real eve 1.21 captures; the `*.synthetic` ones
 (approvals, subagent, child) are written from eve 1.21's types and its approval code.
 
@@ -1214,8 +1214,8 @@ When modifying mission flow, check all of:
 When adding new device types:
 
 1. Add a file `config/devices/interfaces/<category>.yaml` (`subscribers`, `services`, and/or `actions`); put any per-category scale/unit/offset on the subscriber entry itself (a NEW param also goes in `schemas/zod/interface.js`)
-2. Register a decoder for the `(slot, messageType)` pair in `models/msgDecode.js` (or `ignore(...)` it) — boot validation and `test/test-devices-msg.js` fail on a pair with none
-3. If it takes commands: register the command encoder in `models/commands/commandRegistry.js` (by msgType, or by key for a generic msgType) and the message encoder for that msgType in `models/msgEncode.js` (or `passthrough` it) — the boot check and `test/test-command-registry.js` fail otherwise
+2. Register a decoder for the `(slot, messageType)` pair in `models/msgDecode.js` (or `ignore(...)` it) — boot validation and `test/devices/test-devices-msg.js` fail on a pair with none
+3. If it takes commands: register the command encoder in `models/commands/commandRegistry.js` (by msgType, or by key for a generic msgType) and the message encoder for that msgType in `models/msgEncode.js` (or `passthrough` it) — the boot check and `test/commands/test-command-registry.js` fail otherwise
 4. Subscriptions are created automatically — the facade (`ros.js`) resolves the config via `categoryModel` and hands built topics to `models/ros/rosSubscriptions.js`; no per-device code needed
 
 ### WebSocket Message Format
@@ -1235,7 +1235,7 @@ dispatch(sessionActions.updatePositions(data.positions));
 message })` — `endpoint` (`{ block, key, msgType }`) is already resolved by `commandRegistry`, so the
 ROS gateway reads the transport off `endpoint.block` instead of guessing. One gateway per protocol (`rosGateway`, `flatbufferGateway`, `mqttGateway`, `mavlinkGateway`),
 registered in `gateways/index.js`; the caller never branches on the protocol. A new protocol is a
-new gateway plus an entry in `DEVICE_PROTOCOL` (`schemas/zod/devices.js`) — `test/test-gateways.js`
+new gateway plus an entry in `DEVICE_PROTOCOL` (`schemas/zod/devices.js`) — `test/protocols/test-gateways.js`
 fails if the two drift apart. Gateways resolve their controller/server when a command is SENT, not
 at registration: `controllers/ros.js` reaches `commands.js` through its imports, so a default
 evaluated at registration hits a circular-import TDZ.
@@ -1271,7 +1271,7 @@ the camera is `Websocket`; `camera.js` builds the RTSP URL from it, the client's
 (`models/vehicleStates.js`: `armState` ARMED, or `flightPhase` TAKEOFF / IN_AIR / LANDING) says so. Only while the device is
 ONLINE: an OFFLINE one sends nothing, so its cached state is stale and must not trap its removal. UNKNOWN or no telemetry
 makes no claim. The client mirrors the rule (`flightHoldReason` in `common/util/vehicleState.js`) only to disable the
-button; the server is the one that refuses (`test/test-device-delete-guard.js`).
+button; the server is the one that refuses (`test/devices/test-device-delete-guard.js`).
 `getBySystemId` filters in JS because JSON paths in a WHERE differ per dialect. Migration from the old
 `systemId` column: `common/migrations/deviceAttributes.js` (native `DROP COLUMN`, idempotent).
 
@@ -1303,7 +1303,7 @@ button; the server is the one that refuses (`test/test-device-delete-guard.js`).
 - Service calls are enveloped (`{id, ts, ttlMs, request, nan?}` → `{id, success, response, error}`) and correlated by `id`; the drone answers `error: "expired"` to one older than `ttlMs`. Unlike robofleet, `sendCommand` resolves only when the drone answers or the GCS timeout fires. `envelope.success=false` means the CALL failed; the service's own verdict (`response.success || response.result`) stays inside `response`.
 - **Publishers are bridged too** (`sendCommand` takes `block`, which the gateway reads off the endpoint): PX4's `vehicle_command` is a `publishers` entry, so without this a Gimbal/Arm/Takeoff over MQTT never left the GCS. A publish goes out as `{id, ts, ttlMs, message}` on `cmd/<key>`, QoS 1, not retained, and is fire-and-forget: `success` means the broker took it (a drone does not answer a publish; what it did is in its telemetry, `vehicle_command_ack`), an error if the broker does not ack within the timeout. **`ttlMs`** (`commandTtlMs`, 5 s) is how long it stays valid: the broker can hold a command for a drone that is away, and an Arm or a Takeoff must never run when it comes back, so the drone drops one with `now - ts > ttlMs` (needs synchronized clocks). Actions on an `mqtt` device still answer a warning.
 - **NaN in a message** (PX4 reads NaN as "unset": the gimbal rates go as NaN, a finite 0 does not move it) cannot be JSON, and the bare token breaks a strict parser (nlohmann rejects it, Python accepts it). The envelope stays standard JSON: the field goes as `null` and `nan` lists its path as a JSON Pointer (`["/param3", "/param4"]`, `models/mqtt/mqttEnvelope.js`); the drone's bridge sets them to NaN after parsing. Services get the same `nan` on their `request`. Drone side: the service bridge (`bridge.srv`) exists in the `mqtt_client` fork but does not check `ts`/`ttlMs` nor read `nan` yet, and the publisher bridge (`cmd/<key>`) is not written (`TODO.md` › `mqtt_client`).
-- Tests: `test/test-mqtt-server.js` runs against a fake client (no broker).
+- Tests: `test/protocols/test-mqtt-server.js` runs against a fake client (no broker).
 
 **MAVLink Protocol** (`protocol: 'mavlink'`, opt-in with `MAVLINK_CONNECTION=true`, links in `MAVLINK_LINKS`, default `udp:0.0.0.0:14550`). PX4 and ArduCopter on `node-mavlink` (pinned: its traps below were measured on 2.3.0). Decisions and SITL results: `docs/decisions/mavlink.md` — read its "Resultados F0" and "Estado Fn" before changing anything here; open items in `TODO.md`.
 
@@ -1313,7 +1313,7 @@ button; the server is the one that refuses (`test/test-device-delete-guard.js`).
 - **Telemetry**: categories `px4_mavlink` / `ardupilot_mavlink` declare `subscribers` with `messageType: 'mavlink/<MSG>'` (no `name:`); the plain view (`toPlain`: spec field names, wire integers, BigInt made JSON-safe) goes to rawTap, the watchdog and `decodeMsg`. `rate_hz` on a subscriber is a stream asked with SET_MESSAGE_INTERVAL when the vehicle comes online and again while missing: ArduPilot sends NO telemetry until asked, PX4 sends position at ~50 Hz. The firmware is a fact of the HEARTBEAT (`mavlinkFlightMode({autopilot, type, customMode})`, never the category name). `home_position` follows HOME_POSITION: both firmwares move home on every arming.
 - **Commands**: the endpoint msgType is the dialect (`mavlink/PX4_COMMAND`, `mavlink/ARDUPILOT_COMMAND`, `models/commands/mavlinkCommand.js`, registered by `(key, msgType)`); the server refuses to send when the heartbeat reports another autopilot. Same number, different meaning: NAV_TAKEOFF altitude is AMSL on PX4 (it ignores the COMMAND_INT frame) and relative on ArduCopter (only GLOBAL_RELATIVE_ALT, else DENIED); PX4 reads the DO_REPOSITION yaw in RADIANS, ArduCopter ignores it (a CONDITION_YAW follows). Anything with lat/lon goes as COMMAND_INT. **Hold/Pause/Stop on ArduCopter is BRAKE, never LOITER**: LOITER follows the throttle stick and with no RC it descends to the ground. ACCEPTED = taken, not finished; a refusal carries the STATUSTEXT reason (chunks glued by `id`).
 - **Missions**: `configure_mission` with `mavlink/PX4_MISSION` / `mavlink/ARDUPILOT_MISSION` (family `MAVLINK_SYMBOLS`, profile `mavlink`); `missionEncodeMavlink.js` builds the items (the frame follows the task's `altitude_ref`: relative, the default and what every mission is today (editor and planner) → `MAV_FRAME_GLOBAL_RELATIVE_ALT`, over the home the autopilot holds; `amsl` → `MAV_FRAME_GLOBAL`. A relative height sent as AMSL put the takeoff at 5 m above sea level, which PX4 refused and ArduPilot would have flown below the ground; the client's `RuteConvert` must keep the field (`test-mission-convert-client.js`). ArduPilot home placeholder at seq 0, no NaN where `AP_Mission::sanity_check_params` refuses it) and `wpSeqs`, the seq of each waypoint — the extra items (speed, gimbal, camera) must not count, MISSION_ITEM_REACHED becomes `wp_reached` = index + 1 through it, and it is reset to 0 on every load. The GCS detects the end itself (last waypoint; plus disarmed for RTL/land) and calls `deviceFinishMission`. Two PX4 traps: an upload with no item flagged `current` resumes at the cursor of the PREVIOUS mission (`mission_base.cpp` clamps the old seq), so a mission after one that ended is "finished" on start and never takes off — item 0 is always flagged `current` on PX4; and PX4's MISSION_ITEM_REACHED carries the cursor after the no-position items that follow the waypoint (`set_mission_item_reached`), so a seq maps to the waypoint whose group `[wpSeq, next wpSeq)` contains it (ArduPilot reports the exact seq). Flown end to end on both: PX4 → ArduCopter task graph. **VTOL (PX4)**: the takeoff stays `NAV_TAKEOFF` (PX4 stays multicopter); the waypoint action `vtol_transition` (to FW / to MC) → `DO_VTOL_TRANSITION` after that waypoint; auto landing → `NAV_VTOL_LAND`. The device model's `vehicleType` reaches the encoder as `task.vehicle_type` (`sendToDevice` → encoder context → `missionTaskForDevice`), and a transition on anything that is not a VTOL is refused. PX4's VTOL airframes (SITL too) set `MIS_TKO_LAND_REQ=2`: a mission not ending in a landing is rejected, an RTL does not count. Flown in SITL (`gz_standard_vtol`) by `pnpm test:e2e:vtol` (`test/e2e/test-vtol-mission-sitl.js`: needs the SITL on the ground, the server on :4000 and a `standard_vtol` device; sends ReturnHome/Land on failure and keeps the ULog). A fixed wing needs legs of hundreds of meters: a transition before a 10 m leg never completes. **PX4 judges the mission AFTER it ACKs the upload**, and its only public verdict is `MISSION_CURRENT.mission_state` (`!mission_result.valid` → `NO_MISSION`, even with items loaded): an invalid mission that is armed on makes PX4 refuse the mode and disarm by itself. So `_uploadMission` does not resolve `success` on the ACK: `_awaitMissionVerdict` asks for MISSION_CURRENT (`REQUEST_MESSAGE`) and polls up to `MISSION_VERDICT_POLLS` × 100 ms (5 s); `NOT_STARTED`/`ACTIVE`/… = valid, `NO_MISSION` at the end of the window = error (with the STATUSTEXT) and nothing is loaded, so the scheduler fails the task and never arms. A `NO_MISSION` before that is NOT conclusive (the navigator may not have re-checked yet), and `UNKNOWN` or silence (an old PX4, ArduPilot: skipped) is "no verdict" → loads with a warning, never a refusal. Only a MISSION_CURRENT received after the ACK counts.
-- Tests: `test/test-mavlink.js` with real packets (`test/helpers/mavlinkFixtures.js`, no SITL), `test/test-device-protocol.js`.
+- Tests: `test/protocols/test-mavlink.js` with real packets (`test/helpers/mavlinkPackets.js`, no SITL), `test/devices/test-device-protocol.js`.
 
 ## Element Type Catalog (`/api/markers/types`)
 
@@ -1362,7 +1362,7 @@ forma lineal `{state, scale?, offset?, azim_front?}` = `offset + scale·estado (
 estructura (un mapa con `state`). `definitionResolver.js` la entiende en los dos caminos por instancia (vista previa
 y joints de la escena 3D) y `evaluateDefinition` evalúa el documento por tipo, dejándola con `scale`/`offset`
 numéricos. Los definitions de fábrica ya están escritos así (joints de estado de los aerogeneradores, carros y ganchos
-de la grúa) y `test/test-definition-evaluate.js` falla si alguno deja de evaluar por tipo. Un definition del usuario
+de la grúa) y `test/markers/test-definition-evaluate.js` falla si alguno deja de evaluar por tipo. Un definition del usuario
 que todavía use el estado dentro de una expresión sigue funcionando en la vista previa y la escena, pero el endpoint
 `evaluated` le responde 422 nombrando la clave.
 
@@ -1391,7 +1391,7 @@ que todavía use el estado dentro de una expresión sigue funcionando en la vist
 - `ROS_LAZY_SUBSCRIBE`: subscribe a ROS device only once its topics exist in the ROS graph (default **true**, opt-out `'false'`) / `ROS_DISCOVERY_INTERVAL_MS`: how often pending devices are looked at (default 10000)
 - `DB` / `DB_TYPE` / `DB_HOST` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` / `DB_PORT`: enable + connect to an external DB (unset `DB` → local SQLite)
 - `DB_STORAGE`: local SQLite file (default `server/data/sequelize.sqlite`). `pnpm test` runs with `DB=false DB_STORAGE=:memory: TERRAIN_PROVIDER=none` so tests never open — or run startup migrations on — the real database. Tests that need catalog data read the git-tracked files under `data/`, not DB rows.
-- `LOG_FILES`: `'false'` keeps the logger on the console only (no `logs/*.log`). Opt-out, read straight from `process.env` by `common/logger.js` (like `LOG_LEVEL`); `pnpm test` sets it so tests never write into the server's real logs. `LOG_DIR`: where the files go (default `server/logs`); `test/test-logger.js` points it at a temp dir. Files rotate under fixed names (`tailable`: `<name>.log` is always the live one, then `<name>1..N-1`)
+- `LOG_FILES`: `'false'` keeps the logger on the console only (no `logs/*.log`). Opt-out, read straight from `process.env` by `common/logger.js` (like `LOG_LEVEL`); `pnpm test` sets it so tests never write into the server's real logs. `LOG_DIR`: where the files go (default `server/logs`); `test/infra/test-logger.js` points it at a temp dir. Files rotate under fixed names (`tailable`: `<name>.log` is always the live one, then `<name>1..N-1`)
 - `STREAM_SERVER`: Enable/disable video streaming (MediaMTX)
 - `LLM`: Enable/disable chat features
 - `LLM_PROVIDER`: `openai` | `gemini` | `anthropic`/`claude` | `ollama` | `llamacpp` | `openai-compatible` (default `openai`)
@@ -1467,7 +1467,7 @@ How to run the server with its dependencies (Docker, ROS bridge, planner, MCP): 
 9. **MCP Server**: When developing MCP tools, the server auto-restarts may cause temporary disconnections (auto-reconnection handles this)
 10. **Controller statics share one namespace**: controllers mix HTTP handlers (`(req, res)`) and facade methods for other models as `static` fields of the same class. A second `static` with the same name silently replaces the first — a facade `getMission(missionId)` once overrode the `GET /api/missions` handler and broke the mission list with no error. Give facades distinct names (`getMissionById`), and grep for the name before adding one.
 11. **Tests and the real database**: always run tests through `pnpm test` (it sets `DB=false DB_STORAGE=:memory: LOG_FILES=false TERRAIN_PROVIDER=none`). A plain `node --test` of any file that imports `common/sequelize.js` opens — and runs startup migrations on — `data/sequelize.sqlite`, and anything that logs writes into `logs/`. Background intervals that start at import time (e.g. `DeviceHealthMonitor`, `RosConnection`) must call `.unref()` so tests exit cleanly without `--test-force-exit` (which in Node 20 can silently drop trailing subtests before stdout drains).
-12. **`positionsModel.getByDeviceId` is synchronous on purpose**: it only reads the in-memory cache, and `missionSignals` / `events.js` call it without `await`. While it was `async` they read a Promise, so the mission anomalies, `wp_reached` and the event position silently never worked. Keep it synchronous (`test/test-mission-signals.js`).
+12. **`positionsModel.getByDeviceId` is synchronous on purpose**: it only reads the in-memory cache, and `missionSignals` / `events.js` call it without `await`. While it was `async` they read a Promise, so the mission anomalies, `wp_reached` and the event position silently never worked. Keep it synchronous (`test/mission/test-mission-signals.js`).
 13. **Node 20 APIs only**: the server runs on Node 20 (`.nvmrc` v20.19, `pnpm test` uses it), so no
     `Map.groupBy` / `Object.groupBy`, `Set.prototype.union`/`intersection`, `Promise.withResolvers` or
     other Node 21+ builtins. `eslint-plugin-es-x` (`flat/restrict-to-es2023` in `eslint.config.js`) now

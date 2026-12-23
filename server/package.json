@@ -11,7 +11,7 @@
   "scripts": {
     "server": "node ./server.js",
     "inspect": "node --inspect ./server.js",
-    "test": "DB=false DB_STORAGE=:memory: LOG_FILES=false TERRAIN_PROVIDER=none node --test test/*.js",
+    "test": "DB=false DB_STORAGE=:memory: LOG_FILES=false TERRAIN_PROVIDER=none node --test test/chat/test-*.js test/client/test-*.js test/commands/test-*.js test/devices/test-*.js test/infra/test-*.js test/markers/test-*.js test/mission/test-*.js test/planners/test-*.js test/protocols/test-*.js test/telemetry/test-*.js",
     "test:e2e:mcp": "node test/e2e/test-mcp-client.js",
     "test:e2e:collision": "node test/e2e/test-llm-collision-avoidance.js",
     "test:e2e:vtol": "node test/e2e/test-vtol-mission-sitl.js",
