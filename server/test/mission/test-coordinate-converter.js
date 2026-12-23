@@ -1,6 +1,13 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { devicesController } from '../../controllers/devices.js';
+import { positionsController } from '../../controllers/positions.js';
+import { elementItemsModel } from '../../models/markers/elementItems.js';
+import { categoryModel } from '../../models/category.js';
+import { deviceModelsModel } from '../../models/deviceModels/deviceModels.js';
+import { leanMissionProfile } from '../../models/planners/plannerSupport.js';
 import {
+  convertMissionBriefingToXYZ,
   convertMissionXYZToLatLong,
   devicesOutOfRange,
   outOfRangeMessage,
@@ -45,6 +52,24 @@ describe('convertMissionXYZToLatLong', () => {
     const out = convertMissionXYZToLatLong({ global_origin: origin, route: [{ uav: 'uav_1', wp: [{ pos: [0, 0, 10] }] }] });
     assert.equal(out.route[0].wp[0].pos[2], 10);
     assert.ok(!('altitude_ref' in out.route[0]));
+  });
+});
+
+describe('convertMissionBriefingToXYZ (convert/geodetic-to-xyz)', () => {
+  test('each device carries the missionProfile the planners are sent', async (t) => {
+    const device = { id: 7, name: 'm300_1', category: 'dji_M300_PSDK', deviceModel: 'dji_M300', attributes: {} };
+    const item = { id: 1, groupId: 1, name: 'A1', latitude: origin.lat, longitude: origin.lng, altitude: 0 };
+    t.mock.method(devicesController, 'getByName', async () => device);
+    t.mock.method(positionsController, 'getByDeviceId', () => ({ latitude: origin.lat, longitude: origin.lng }));
+    t.mock.method(elementItemsModel, 'getByIds', async () => [{ ...item, groupId: null }]);
+    t.mock.method(elementItemsModel, 'getAllInBounds', async () => []);
+
+    const { devices } = await convertMissionBriefingToXYZ({ selected_devices: [{ id: 7, name: 'm300_1' }], targets: [1] });
+    const expected = leanMissionProfile(
+      categoryModel.missionProfile(device.category, deviceModelsModel.missionRestrictionOf(device))
+    );
+    assert.deepEqual(devices[0].missionProfile, expected);
+    assert.equal(devices[0].missionProfile.waypointParams.speed.max, 15);
   });
 });
 

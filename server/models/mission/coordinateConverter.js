@@ -3,6 +3,8 @@ import { devicesController } from '../../controllers/devices.js';
 import { positionsController } from '../../controllers/positions.js';
 import { resolveInspectionTargets, resolveObstaclesInBounds } from '../markers/inspectionTargets.js';
 import { deviceModelsModel } from '../deviceModels/deviceModels.js';
+import { categoryModel } from '../category.js';
+import { leanMissionProfile } from '../planners/plannerSupport.js';
 import { reach, RESERVE } from './flightBudget.js';
 
 // Constants for geodetic calculations
@@ -244,6 +246,10 @@ async function convertMissionBriefingToXYZ(missionBriefing) {
         category: dbDevice.category,
         // What it is, what it can do and its model's numbers (deviceModelsModel.planningProfileOf)
         vehicle: deviceModelsModel.planningProfileOf(dbDevice),
+        // What its mission may carry, the same Smart-Flies is sent; left out when the interface has no profile
+        missionProfile: leanMissionProfile(
+          categoryModel.missionProfile(dbDevice.category, deviceModelsModel.missionRestrictionOf(dbDevice))
+        ),
         // null (no reading yet) is left out: the planners declare it `number | undefined`, never null
         batteryLevel: position.attributes?.batteryLevel ?? undefined,
         location: {
