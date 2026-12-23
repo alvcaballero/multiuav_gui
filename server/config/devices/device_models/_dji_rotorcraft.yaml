@@ -21,8 +21,11 @@ battery:
   number_of_cells: 4
   voltage_per_cell: 3.9 # V
 speeds:
-  mission: 7 # m/s
-  navigation: 15 # m/s
+  # Operating values chosen by the team (2026-12-21), not DJI's spec (the M300 RTK's is 23 m/s in S mode, 17 in P).
+  # They replaced mission 7 / navigation 15, copied unverified from the old devices.yaml.
+  max: 15 # m/s, the most a mission flies at
+  navigation: 12 # m/s, transit between targets and to/from the base
+  mission: 5 # m/s, default inspection speed (a request's cruise speed wins)
 obstacle_sensor: # [min, max] m
   down: [ 0, 15 ]
   front: [ 0, 30 ]

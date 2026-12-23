@@ -145,6 +145,12 @@ describe('buildDeviceModelCatalog', () => {
     assert.deepEqual(problemsOf({ m: { vehicleType: 'multirotor', interfaces: [] } }), [
       { path: ['m', 'capabilities'], message: "missing capabilities ({} for none, '*' for a generic)" },
     ]);
+    // speeds: max is the ceiling of the transit and the inspection speeds
+    assert.deepEqual(problemsOf({ m: { ...ok, speeds: { max: 15, navigation: 12, mission: 5 } } }), []);
+    assert.deepEqual(
+      problemsOf({ m: { ...ok, speeds: { max: 15, navigation: 18 } } }).map((p) => p.message),
+      ['navigation (18 m/s) is above max (15 m/s)']
+    );
     // how close to a waypoint counts as reaching it: a positive number of meters
     assert.deepEqual(problemsOf({ m: { ...ok, wp_acceptance_radius: 15 } }), []);
     assert.equal(problemsOf({ m: { ...ok, wp_acceptance_radius: 0 } }).length, 1);

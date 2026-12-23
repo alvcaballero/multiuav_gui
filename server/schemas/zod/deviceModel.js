@@ -31,14 +31,33 @@ const battery = z
     capacity: positive.optional(), // mAh
     number_of_cells: z.number().int().positive().optional(),
     voltage_per_cell: positive.optional(), // V
+    // min: nominal flight time on a full battery, what a planner budgets each flight with (its own reserve and the
+    // battery of the moment come on top). Absent = the planner's default.
+    flight_time_min: positive.optional(),
   })
   .strict();
 
 // m/s. `mission`: cruise as it flies its missions (a multicopter's, or a VTOL on its rotors);
 // `fixed_wing`: cruise on the wing (a fixed wing, or a VTOL after its transition).
+// m/s. `max`: the most it is flown at (an operating limit, not necessarily the manufacturer's). `navigation`: between
+// targets and to/from the base (transit; the GCS's reach check, flightBudget.js). `mission`: a DEFAULT inspection
+// speed only: how fast an inspection goes depends more on the inspection than on the vehicle, so a request's own
+// cruise speed wins. Neither may exceed `max`.
 const speeds = z
-  .object({ mission: positive.optional(), navigation: positive.optional(), fixed_wing: positive.optional() })
-  .strict();
+  .object({
+    max: positive.optional(),
+    mission: positive.optional(),
+    navigation: positive.optional(),
+    fixed_wing: positive.optional(),
+  })
+  .strict()
+  .superRefine((s, ctx) => {
+    if (s.max === undefined) return;
+    for (const key of ['mission', 'navigation']) {
+      if (s[key] !== undefined && s[key] > s.max)
+        ctx.addIssue({ code: 'custom', path: [key], message: `${key} (${s[key]} m/s) is above max (${s.max} m/s)` });
+    }
+  });
 
 // What a planner must respect, and what the mission validator warns about (missionValidator.js
 // geometry: estimates, never a refusal).

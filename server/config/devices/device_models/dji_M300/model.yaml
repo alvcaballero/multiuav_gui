@@ -10,6 +10,10 @@ capabilities:
   rtk: optional
 label: 'DJI Matrice 300'
 icon: dji_M300
+battery:
+  # minutes on full batteries: DJI's spec for the M300 RTK is 55 max, with no payload. With a camera and wind it is
+  # less; the planner keeps 20 % in reserve on top. The rest of the block comes from _dji_rotorcraft
+  flight_time_min: 55
 obstacle_sensor:
   # [min, max] m; the M300 also senses to the sides and back
   left: [ 0, 12 ]

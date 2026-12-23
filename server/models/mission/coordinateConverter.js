@@ -3,6 +3,7 @@ import { devicesController } from '../../controllers/devices.js';
 import { positionsController } from '../../controllers/positions.js';
 import { resolveInspectionTargets, resolveObstaclesInBounds } from '../markers/inspectionTargets.js';
 import { deviceModelsModel } from '../deviceModels/deviceModels.js';
+import { reach, RESERVE } from './flightBudget.js';
 
 // Constants for geodetic calculations
 const EARTH_RADIUS_M = 6378137.0; // WGS84 equatorial radius in meters
@@ -326,26 +327,23 @@ async function convertMissionBriefingToXYZ(missionBriefing) {
   // Per-device distance to its nearest target — a device far from every target
   // is the actual failure mode (LLM picked a device outside the inspection
   // area), which a single whole-mission bounding-box span can't identify.
-  const deviceDistances = devicesXYZ.map((device) => ({
-    device,
-    nearestTargetDistanceM: Math.min(
-      ...targetsXYZ.map((target) =>
-        Math.hypot(target.position.x - device.location.x, target.position.y - device.location.y)
-      )
-    ),
-  }));
-  const devicesOutOfRange = deviceDistances.filter(
-    ({ nearestTargetDistanceM }) => nearestTargetDistanceM > MAX_MISSION_SPAN_M
+  // Two refusals, reported together so one retry fixes both: farther than 10 km from every target, and (T19) unable to
+  // fly to its nearest target and back on the battery it has now.
+  const outOfRange = devicesOutOfRange(devicesXYZ, targetsXYZ);
+  const outOfReach = devicesOutOfReach(
+    devicesXYZ.filter((device) => !outOfRange.some((far) => far.device === device)),
+    targetsXYZ
   );
-
-  if (devicesOutOfRange.length > 0) {
-    const missionSpanM = Math.max(...devicesOutOfRange.map((d) => d.nearestTargetDistanceM));
-    throw Object.assign(
-      new Error(
-        `${devicesOutOfRange.length} of ${devicesXYZ.length} devices are too far from the targets to perform the inspection. The maximum separation found between a device and its nearest target is ${(missionSpanM / 1000).toFixed(2)} km, and the maximum allowed is ${MAX_MISSION_SPAN_M / 1000} km.`
-      ),
-      { status: 400 }
-    );
+  if (outOfRange.length > 0 || outOfReach.length > 0) {
+    const parts = [
+      outOfRange.length > 0 && outOfRangeMessage(outOfRange, devicesXYZ.length),
+      outOfReach.length > 0 && outOfReachMessage(outOfReach, devicesXYZ.length),
+    ].filter(Boolean);
+    throw Object.assign(new Error(parts.join('\n\n')), {
+      status: 400,
+      devicesOutOfRange: outOfRange.map(({ device }) => device.name),
+      devicesOutOfReach: outOfReach.map(({ device }) => device.name),
+    });
   }
 
   const trajectoryBoundariesXYZ = expandENUBox(rawBoundariesXYZ, TRAJECTORY_MARGIN_M);
@@ -395,4 +393,73 @@ async function convertMissionBriefingToXYZ(missionBriefing) {
   return converted;
 }
 
-export { convertMissionBriefingToXYZ, convertMissionXYZToLatLong, geodeticToENU, ENUToGeodetic, calculateLocalOrigin };
+/**
+ * The devices farther than `maxM` (horizontal, ENU) from EVERY target, each with its nearest target, in the order
+ * given. Pure: devices `{ name, id, location: {x, y} }`, targets `{ name, position: {x, y} }`.
+ */
+function devicesOutOfRange(devicesXYZ, targetsXYZ, maxM = MAX_MISSION_SPAN_M) {
+  return nearestTargets(devicesXYZ, targetsXYZ).filter(({ nearestTargetDistanceM }) => nearestTargetDistanceM > maxM);
+}
+
+/** Each device with its nearest target (horizontal ENU distance). */
+function nearestTargets(devicesXYZ, targetsXYZ) {
+  return devicesXYZ.map((device) => {
+    let nearest = null;
+    for (const target of targetsXYZ) {
+      const distanceM = Math.hypot(target.position.x - device.location.x, target.position.y - device.location.y);
+      if (!nearest || distanceM < nearest.distanceM) nearest = { target, distanceM };
+    }
+    return { device, nearestTarget: nearest.target, nearestTargetDistanceM: nearest.distanceM };
+  });
+}
+
+/**
+ * The devices that cannot fly to their nearest target and back on the battery they have NOW (`flightBudget.reach`,
+ * T19), each with its numbers. Pure: devices also carry `vehicle` (planningProfileOf) and `batteryLevel`.
+ */
+function devicesOutOfReach(devicesXYZ, targetsXYZ) {
+  return nearestTargets(devicesXYZ, targetsXYZ)
+    .map((entry) => ({ ...entry, reach: reach(entry.device, entry.nearestTargetDistanceM) }))
+    .filter(({ reach: r }) => !r.reachable);
+}
+
+function outOfReachMessage(outOfReach, total) {
+  const min = (value) => `~${Math.round(value)} min`;
+  const lines = outOfReach.map(({ device, nearestTarget, nearestTargetDistanceM, reach: r }) => {
+    const full = r.battery < 100 && r.roundTripMin <= r.fullMin ? ` (with a full battery it would have ${min(r.fullMin)}: change it)` : '';
+    return (
+      `- "${device.name}" (id=${device.id}): ${(nearestTargetDistanceM / 1000).toFixed(2)} km from "${nearestTarget.name}", ` +
+      `the round trip alone takes ${min(r.roundTripMin)} at ${r.speed} m/s and its battery (${Math.round(r.battery)}%) ` +
+      `gives ${min(r.availableMin)}${full}`
+    );
+  });
+  return (
+    `${outOfReach.length} of ${total} devices cannot reach the targets and come back on their current battery ` +
+    `(${Math.round(RESERVE * 100)}% kept in reserve). Remove them from selected_devices, or tell the operator what ` +
+    `would make them reach, and retry:\n${lines.join('\n')}`
+  );
+}
+
+/**
+ * One line per device, by name: whoever chose them (an LLM, usually) has to know WHICH ones to drop, not just how
+ * many. It used to give only the count and the worst distance, so the assistant guessed which device to remove.
+ */
+function outOfRangeMessage(outOfRange, total, maxM = MAX_MISSION_SPAN_M) {
+  const lines = outOfRange.map(
+    ({ device, nearestTarget, nearestTargetDistanceM }) =>
+      `- "${device.name}" (id=${device.id}): ${(nearestTargetDistanceM / 1000).toFixed(2)} km from its nearest ` +
+      `target "${nearestTarget.name}"`
+  );
+  return (
+    `${outOfRange.length} of ${total} devices are too far from the targets to perform the inspection (the maximum ` +
+    `allowed is ${maxM / 1000} km to the nearest target). Remove them from selected_devices and retry:\n` +
+    lines.join('\n')
+  );
+}
+
+export {
+  devicesOutOfRange,
+  outOfRangeMessage,
+  devicesOutOfReach,
+  outOfReachMessage,
+  convertMissionBriefingToXYZ, convertMissionXYZToLatLong, geodeticToENU, ENUToGeodetic, calculateLocalOrigin };
