@@ -2,21 +2,20 @@ import React, { useState, useCallback } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import {
+  Box,
   Card,
   CardContent,
   Typography,
   CardActions,
   IconButton,
-  Table,
-  TableBody,
-  TableRow,
-  TableCell,
+  Link,
   Menu,
   MenuItem,
   Button,
   Chip,
   Tooltip,
 } from '@mui/material';
+import { alpha } from '@mui/material/styles';
 import { makeStyles } from 'tss-react/mui';
 import CloseIcon from '@mui/icons-material/Close';
 import ReplayIcon from '@mui/icons-material/Replay';
@@ -37,52 +36,187 @@ import RemoveDialog from '../../common/components/RemoveDialog';
 import { devicesActions } from '../../store';
 import CommandCard from '../commands/CommandCard';
 import { CommandType } from '../../common/util/commandTypes';
-import { flightHoldReason } from '../../common/util/vehicleState';
+import { getStatusColor } from '../../common/util/formatter';
+import { armLabel, flightHoldReason, phaseLabel, vtolLabel } from '../../common/util/vehicleState';
+
+const ATTRIBUTE_LABELS = {
+  speed: 'Speed',
+  course: 'Course',
+  batteryLevel: 'Battery',
+  gimbal: 'Gimbal',
+  localposition: 'Local pos.',
+};
+
+const QUICK_STAT_KEYS = ['speed', 'course', 'batteryLevel'];
 
 const useStyles = makeStyles()((theme, { desktopPadding }) => ({
   card: {
     pointerEvents: 'auto',
-    width: theme.dimensions.popupMaxWidth,
-  },
-  media: {
-    height: theme.dimensions.popupImageHeight,
-    display: 'flex',
-    justifyContent: 'flex-end',
-    alignItems: 'flex-start',
-  },
-  mediaButton: {
-    color: theme.palette.colors.white,
-    mixBlendMode: 'difference',
+    width: 332,
+    maxWidth: 'calc(100vw - 24px)',
+    borderRadius: 12,
+    border: `1px solid ${theme.palette.divider}`,
+    boxShadow: '0 8px 24px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.08)',
+    overflow: 'hidden',
   },
   header: {
     display: 'flex',
     justifyContent: 'space-between',
     alignItems: 'center',
-    padding: theme.spacing(1, 1, 0, 2),
+    gap: theme.spacing(1),
+    padding: theme.spacing(1, 1, 1, 1.75),
+    backgroundColor: theme.palette.background.default,
+    borderBottom: `1px solid ${theme.palette.divider}`,
   },
-  content: {
-    paddingTop: theme.spacing(1),
-    paddingBottom: theme.spacing(1),
+  headerTitleGroup: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: theme.spacing(1),
+    minWidth: 0,
   },
-  negative: {
-    color: theme.palette.colors.negative,
+  statusDot: {
+    width: 8,
+    height: 8,
+    borderRadius: '50%',
+    flexShrink: 0,
   },
-  icon: {
-    width: '25px',
-    height: '25px',
-    filter: 'brightness(0) invert(1)',
+  headerText: {
+    minWidth: 0,
   },
-  table: {
-    '& .MuiTableCell-sizeSmall': {
-      paddingLeft: 0,
-      paddingRight: 0,
+  deviceName: {
+    fontWeight: 600,
+    lineHeight: 1.25,
+  },
+  vehicleSubtitle: {
+    display: 'block',
+    fontSize: '0.7rem',
+    lineHeight: 1.2,
+    color: theme.palette.text.secondary,
+  },
+  headerActions: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: theme.spacing(0.25),
+    flexShrink: 0,
+  },
+  followActive: {
+    color: theme.palette.primary.main,
+    backgroundColor: alpha(theme.palette.primary.main, 0.1),
+    '&:hover': {
+      backgroundColor: alpha(theme.palette.primary.main, 0.18),
     },
   },
-  cell: {
-    borderBottom: 'none',
+  chipsRow: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: theme.spacing(0.75),
+    padding: theme.spacing(1.25, 1.75, 0),
+  },
+  chip: {
+    height: 24,
+    fontSize: '0.72rem',
+    maxWidth: '100%',
+    '& .MuiChip-icon': {
+      fontSize: 15,
+    },
+  },
+  content: {
+    padding: theme.spacing(1.25, 1.75),
+    '&:last-child': {
+      paddingBottom: theme.spacing(1.25),
+    },
+  },
+  statsGrid: {
+    display: 'grid',
+    gap: theme.spacing(1),
+    marginBottom: theme.spacing(1.25),
+  },
+  statTile: {
+    backgroundColor: theme.palette.background.default,
+    border: `1px solid ${theme.palette.divider}`,
+    borderRadius: 8,
+    padding: theme.spacing(0.75, 1),
+    minWidth: 0,
+  },
+  statLabel: {
+    display: 'block',
+    fontSize: '0.65rem',
+    fontWeight: 600,
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    color: theme.palette.text.secondary,
+    lineHeight: 1.2,
+    marginBottom: 2,
+  },
+  statValue: {
+    fontSize: '0.85rem',
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
+    lineHeight: 1.3,
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+  rowsList: {
+    display: 'flex',
+    flexDirection: 'column',
+  },
+  row: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
+    gap: theme.spacing(1.5),
+    padding: theme.spacing(0.6, 0),
+    borderBottom: `1px solid ${alpha(theme.palette.divider, 0.6)}`,
+    '&:last-child': {
+      borderBottom: 'none',
+      paddingBottom: 0,
+    },
+    '&:first-of-type': {
+      paddingTop: 0,
+    },
+  },
+  rowLabel: {
+    fontSize: '0.78rem',
+    color: theme.palette.text.secondary,
+    whiteSpace: 'nowrap',
+    flexShrink: 0,
+  },
+  rowValue: {
+    fontSize: '0.78rem',
+    fontWeight: 500,
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+    fontVariantNumeric: 'tabular-nums',
+    color: theme.palette.text.primary,
+    textAlign: 'right',
+    wordBreak: 'break-word',
+  },
+  positionLink: {
+    fontSize: '0.76rem',
+    fontWeight: 500,
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+    fontVariantNumeric: 'tabular-nums',
+    whiteSpace: 'nowrap',
+  },
+  alarmRow: {
+    marginTop: theme.spacing(1),
+    padding: theme.spacing(1),
+    borderRadius: 8,
+    backgroundColor: alpha(theme.palette.error.main, 0.08),
+    border: `1px solid ${alpha(theme.palette.error.main, 0.25)}`,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: theme.spacing(0.75),
+  },
+  alarmActions: {
+    display: 'flex',
+    gap: theme.spacing(1),
   },
   actions: {
     justifyContent: 'space-between',
+    padding: theme.spacing(0.5, 1),
+    borderTop: `1px solid ${theme.palette.divider}`,
+    backgroundColor: theme.palette.background.default,
   },
   root: {
     pointerEvents: 'none',
@@ -101,20 +235,22 @@ const useStyles = makeStyles()((theme, { desktopPadding }) => ({
   },
 }));
 
-const StatusRow = ({ name, content }) => {
-  const { classes } = useStyles({ desktopPadding: 0 });
-  return (
-    <TableRow>
-      <TableCell className={classes.cell}>
-        <Typography variant="body2">{name}</Typography>
-      </TableCell>
-      <TableCell className={classes.cell}>
-        <Typography variant="body2" color="textSecondary">
-          {content}
-        </Typography>
-      </TableCell>
-    </TableRow>
-  );
+const StatusRow = ({ name, content, classes }) => (
+  <div className={classes.row}>
+    <Typography component="span" className={classes.rowLabel}>
+      {name}
+    </Typography>
+    <Typography component="span" className={classes.rowValue}>
+      {content}
+    </Typography>
+  </div>
+);
+
+const batteryColor = (level) => {
+  if (typeof level !== 'number') return 'text.primary';
+  if (level > 50) return 'success.main';
+  if (level > 20) return 'warning.main';
+  return 'error.main';
 };
 
 // Every action says what it is. The span lets a disabled button keep its tooltip.
@@ -126,6 +262,7 @@ const LabeledAction = ({ title, children }) => (
 
 const MemoCardActions = React.memo(
   ({
+    classes,
     onOpenMenu,
     onSyncFiles,
     onOpenCommand,
@@ -134,48 +271,69 @@ const MemoCardActions = React.memo(
     disableActions,
     nullposition,
   }) => (
-    <CardActions disableSpacing sx={{ justifyContent: 'space-between' }}>
+    <CardActions disableSpacing className={classes.actions}>
       <LabeledAction title="Open in maps">
-        <IconButton color="secondary" onClick={onOpenMenu} disabled={nullposition}>
-          <PendingIcon />
+        <IconButton size="small" color="secondary" onClick={onOpenMenu} disabled={nullposition}>
+          <PendingIcon fontSize="small" />
         </IconButton>
       </LabeledAction>
       <LabeledAction title="Sync files">
-        <IconButton onClick={onSyncFiles}>
-          <ReplayIcon />
+        <IconButton size="small" onClick={onSyncFiles}>
+          <ReplayIcon fontSize="small" />
         </IconButton>
       </LabeledAction>
       <LabeledAction title="Send command">
-        <IconButton onClick={onOpenCommand} disabled={disableActions}>
-          <PublishIcon />
+        <IconButton size="small" onClick={onOpenCommand} disabled={disableActions}>
+          <PublishIcon fontSize="small" />
         </IconButton>
       </LabeledAction>
       <LabeledAction title="Device page">
-        <IconButton onClick={onEdit}>
-          <OpenInNewIcon />
+        <IconButton size="small" onClick={onEdit}>
+          <OpenInNewIcon fontSize="small" />
         </IconButton>
       </LabeledAction>
       <LabeledAction title="More">
-        <IconButton onClick={onOpenMore}>
-          <MoreVertIcon />
+        <IconButton size="small" onClick={onOpenMore}>
+          <MoreVertIcon fontSize="small" />
         </IconButton>
       </LabeledAction>
     </CardActions>
   ),
 );
+
 const MemoCardHeader = React.memo(
-  ({ classes, deviceName, onClose, changeMapFollow, mapFollow }) => {
+  ({ classes, deviceName, statusColor, vehicleSubtitle, onClose, changeMapFollow, mapFollow }) => {
     return (
       <div className={classes.header}>
-        <Typography variant="body2" color="textSecondary">
-          {deviceName}
-        </Typography>
-        <IconButton size="small" onClick={changeMapFollow}>
-          {mapFollow ? <GpsFixedIcon fontSize="small" /> : <GpsNotFixedIcon fontSize="small" />}
-        </IconButton>
-        <IconButton size="small" onClick={onClose} onTouchStart={onClose}>
-          <CloseIcon fontSize="small" />
-        </IconButton>
+        <div className={classes.headerTitleGroup}>
+          <Box className={classes.statusDot} sx={{ bgcolor: `${statusColor}.main` }} />
+          <div className={classes.headerText}>
+            <Typography variant="subtitle2" noWrap className={classes.deviceName}>
+              {deviceName}
+            </Typography>
+            {vehicleSubtitle && (
+              <Typography variant="caption" noWrap className={classes.vehicleSubtitle}>
+                {vehicleSubtitle}
+              </Typography>
+            )}
+          </div>
+        </div>
+        <div className={classes.headerActions}>
+          <Tooltip title={mapFollow ? 'Following on map' : 'Follow on map'}>
+            <IconButton
+              size="small"
+              onClick={changeMapFollow}
+              className={mapFollow ? classes.followActive : undefined}
+            >
+              {mapFollow ? <GpsFixedIcon fontSize="small" /> : <GpsNotFixedIcon fontSize="small" />}
+            </IconButton>
+          </Tooltip>
+          <Tooltip title="Close">
+            <IconButton size="small" onClick={onClose} onTouchStart={onClose}>
+              <CloseIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        </div>
       </div>
     );
   },
@@ -185,7 +343,7 @@ const MemoCardHeader = React.memo(
 // as the server's telemetry watchdog reports them in `device.telemetry`.
 const TELEMETRY_HEALTH_TEXT = { stale: 'stopped', missing: 'never arrived' };
 
-const TelemetryChip = ({ telemetry }) => {
+const TelemetryChip = ({ telemetry, className }) => {
   const slots = Object.keys(telemetry ?? {});
   if (slots.length === 0) return null;
   return (
@@ -200,7 +358,7 @@ const TelemetryChip = ({ telemetry }) => {
         size="small"
         variant="outlined"
         label={`No data: ${slots.join(', ')}`}
-        sx={{ mx: 2, mt: 1, maxWidth: 'calc(100% - 32px)' }}
+        className={className}
       />
     </Tooltip>
   );
@@ -219,7 +377,7 @@ const LINK_STYLE = {
 const dbm = (value) => (Number.isFinite(value) ? `${value} dBm` : '–');
 const mbps = (value) => (Number.isFinite(value) ? `${value} Mbps` : '–');
 
-const LinkChip = ({ link }) => {
+const LinkChip = ({ link, className }) => {
   if (!link) return null;
   const style = LINK_STYLE[link.level] ?? LINK_STYLE.unknown;
   const measured = Number.isFinite(link.snr);
@@ -246,7 +404,7 @@ const LinkChip = ({ link }) => {
         label={
           measured && !stale ? `Radio ${style.text} · SNR ${link.snr} dB` : `Radio ${style.text}`
         }
-        sx={{ mx: 2, mt: 1, maxWidth: 'calc(100% - 32px)' }}
+        className={className}
       />
     </Tooltip>
   );
@@ -254,7 +412,7 @@ const LinkChip = ({ link }) => {
 
 // Ping to the onboard computer, as the server's hostPingMonitor reports it in `device.latency` (null without a
 // `companionIp`: no chip). Same levels and colours as the radio chip.
-const LatencyChip = ({ latency }) => {
+const LatencyChip = ({ latency, className }) => {
   if (!latency) return null;
   const style = LINK_STYLE[latency.level] ?? LINK_STYLE.unknown;
   const answered = Number.isFinite(latency.avgMs) && latency.level !== 'lost';
@@ -274,7 +432,7 @@ const LatencyChip = ({ latency }) => {
             ? `Computer ${ms(latency.avgMs)} · ${latency.lossPct}% loss`
             : `Computer ${style.text}`
         }
-        sx={{ mx: 2, mt: 1, maxWidth: 'calc(100% - 32px)' }}
+        className={className}
       />
     </Tooltip>
   );
@@ -310,7 +468,8 @@ const StatusCard = ({ deviceId, position, onClose, desktopPadding = 0, is3d = fa
   const device = useSelector((state) => state.devices.items[deviceId]);
   const mapFollowstats = useSelector((state) => state.devices.follow);
 
-  const positionItems = 'speed,course,batteryLevel,gimbal,MIC_1,MIC_2,MIC_3,Metano,Alcohol,CO';
+  const positionItems =
+    'speed,course,batteryLevel,gimbal,localposition,MIC_1,MIC_2,MIC_3,Metano,Alcohol,CO';
 
   const [anchorEl, setAnchorEl] = useState(null);
   const [moreAnchor, setMoreAnchor] = useState(null);
@@ -362,107 +521,164 @@ const StatusCard = ({ deviceId, position, onClose, desktopPadding = 0, is3d = fa
     setRemoving(false);
   };
 
+  const hasField = (key) =>
+    Boolean(
+      position &&
+      (Object.prototype.hasOwnProperty.call(position, key) ||
+        Object.prototype.hasOwnProperty.call(position.attributes ?? {}, key)),
+    );
+
+  const allKeys = positionItems.split(',').filter(hasField);
+  const quickStatKeys = QUICK_STAT_KEYS.filter((key) => allKeys.includes(key));
+  const detailKeys = allKeys.filter((key) => !QUICK_STAT_KEYS.includes(key));
+
+  const hasChips =
+    Object.keys(device?.telemetry ?? {}).length > 0 ||
+    Boolean(device?.link) ||
+    Boolean(device?.latency);
+
+  const vehicleSubtitle = [
+    armLabel(position?.attributes?.armState),
+    phaseLabel(position?.attributes?.flightPhase),
+    vtolLabel(position?.attributes?.vtolState),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
   return (
     <>
       <div className={classes.root}>
         {device && (
-          <Card elevation={3} className={classes.card}>
+          <Card elevation={0} className={classes.card}>
             <MemoCardHeader
               classes={classes}
               deviceName={deviceName}
+              statusColor={getStatusColor(device.status)}
+              vehicleSubtitle={vehicleSubtitle}
               onClose={onClose}
               changeMapFollow={changeMapFollow}
               mapFollow={mapFollow}
             />
-            <TelemetryChip telemetry={device.telemetry} />
-            <LinkChip link={device.link} />
-            <LatencyChip latency={device.latency} />
+            {hasChips && (
+              <div className={classes.chipsRow}>
+                <TelemetryChip telemetry={device.telemetry} className={classes.chip} />
+                <LinkChip link={device.link} className={classes.chip} />
+                <LatencyChip latency={device.latency} className={classes.chip} />
+              </div>
+            )}
             {position && (
               <CardContent className={classes.content}>
-                <Table size="small" classes={{ root: classes.table }}>
-                  <TableBody>
-                    {position.hasOwnProperty('latitude') && (
-                      <StatusRow
-                        key="latitude"
-                        name={'Position'}
-                        content={
-                          <a
-                            href={
-                              'https://www.google.com/maps?q=' +
-                              position.latitude +
-                              ',' +
-                              position.longitude
+                {quickStatKeys.length > 0 && (
+                  <div
+                    className={classes.statsGrid}
+                    style={{
+                      gridTemplateColumns: `repeat(${quickStatKeys.length}, minmax(0, 1fr))`,
+                    }}
+                  >
+                    {quickStatKeys.map((key) => {
+                      const isProp = Object.prototype.hasOwnProperty.call(position, key);
+                      return (
+                        <div key={key} className={classes.statTile}>
+                          <Typography component="span" className={classes.statLabel}>
+                            {ATTRIBUTE_LABELS[key] ?? key}
+                          </Typography>
+                          <Typography
+                            component="div"
+                            className={classes.statValue}
+                            sx={
+                              key === 'batteryLevel'
+                                ? { color: batteryColor(position.attributes?.batteryLevel) }
+                                : undefined
                             }
-                            target="_blank"
                           >
-                            {'[' +
-                              position.latitude.toFixed(6) +
-                              ',' +
-                              position.longitude.toFixed(6) +
-                              ']'}
-                          </a>
-                        }
-                      />
-                    )}
-
-                    {positionItems
-                      .split(',')
-                      .filter(
-                        (key) =>
-                          position.hasOwnProperty(key) || position.attributes.hasOwnProperty(key),
-                      )
-                      .map((key) => (
-                        <StatusRow
-                          key={key}
-                          name={key}
-                          content={
                             <PositionValue
                               position={position}
-                              property={position.hasOwnProperty(key) ? key : null}
-                              attribute={position.hasOwnProperty(key) ? null : key}
+                              property={isProp ? key : null}
+                              attribute={isProp ? null : key}
                             />
-                          }
-                        />
-                      ))}
+                          </Typography>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
 
-                    {/* The threat buttons are the device's threat_detection capability (its model, see
-                        server config/devices/capabilities.yaml), never the name of its category. */}
-                    {position.attributes.hasOwnProperty('alarm') &&
-                      device.capabilities?.includes('threat_detection') && (
-                        <StatusRow
-                          key="alarm1"
-                          name={'Alarm ' + position.attributes.alarm}
-                          content={
-                            <div style={{ width: '100%' }}>
-                              <Button
-                                variant="contained"
-                                size="small"
-                                color="primary"
-                                style={{ margin: '1px', display: 'inline-block' }}
-                                onClick={() =>
-                                  serverCommand(device.id, CommandType.THREAT_CONFIRMATION)
-                                }
-                              >
-                                Validate
-                              </Button>
-                              <Button
-                                variant="contained"
-                                size="small"
-                                color="secondary"
-                                style={{ margin: '1px', display: 'inline-block' }}
-                                onClick={() => serverCommand(device.id, CommandType.THREAT_DEFUSE)}
-                              >
-                                Dismiss
-                              </Button>
-                            </div>
-                          }
-                        />
-                      )}
-                  </TableBody>
-                </Table>
+                <div className={classes.rowsList}>
+                  {Object.prototype.hasOwnProperty.call(position, 'latitude') && (
+                    <StatusRow
+                      key="latitude"
+                      name="Position"
+                      classes={classes}
+                      content={
+                        <Link
+                          href={`https://www.google.com/maps?q=${position.latitude},${position.longitude}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          underline="hover"
+                          className={classes.positionLink}
+                        >
+                          {position.latitude.toFixed(6)}, {position.longitude.toFixed(6)}
+                          {Number.isFinite(position.altitude)
+                            ? ` · ${position.altitude.toFixed(1)} m`
+                            : ''}
+                        </Link>
+                      }
+                    />
+                  )}
+
+                  {detailKeys.map((key) => {
+                    const isProp = Object.prototype.hasOwnProperty.call(position, key);
+                    return (
+                      <StatusRow
+                        key={key}
+                        name={ATTRIBUTE_LABELS[key] ?? key}
+                        classes={classes}
+                        content={
+                          <PositionValue
+                            position={position}
+                            property={isProp ? key : null}
+                            attribute={isProp ? null : key}
+                          />
+                        }
+                      />
+                    );
+                  })}
+                </div>
+
+                {/* The threat buttons are the device's threat_detection capability (its model, see
+                    server config/devices/capabilities.yaml), never the name of its category. */}
+                {Object.prototype.hasOwnProperty.call(position.attributes ?? {}, 'alarm') &&
+                  device.capabilities?.includes('threat_detection') && (
+                    <div className={classes.alarmRow}>
+                      <Typography variant="caption" color="error" fontWeight={600}>
+                        Alarm: {position.attributes.alarm}
+                      </Typography>
+                      <div className={classes.alarmActions}>
+                        <Button
+                          variant="contained"
+                          size="small"
+                          color="primary"
+                          fullWidth
+                          onClick={() => serverCommand(device.id, CommandType.THREAT_CONFIRMATION)}
+                        >
+                          Validate
+                        </Button>
+                        <Button
+                          variant="contained"
+                          size="small"
+                          color="secondary"
+                          fullWidth
+                          onClick={() => serverCommand(device.id, CommandType.THREAT_DEFUSE)}
+                        >
+                          Dismiss
+                        </Button>
+                      </div>
+                    </div>
+                  )}
               </CardContent>
             )}
             <MemoCardActions
+              classes={classes}
               onOpenMenu={handleOpenMenu}
               onSyncFiles={handleSyncFiles}
               onOpenCommand={openCommand}

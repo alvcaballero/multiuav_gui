@@ -49,6 +49,8 @@ const PositionValue = ({ position, property, attribute }) => {
         return formatAlarm(value);
       case 'gimbal':
         return value.toString();
+      case 'localposition':
+        return Array.isArray(value) ? `[${value.join(', ')}] m` : String(value ?? '');
       case 'obstacle_info':
         return value.toString();
       case 'odometer':
