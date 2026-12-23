@@ -96,6 +96,20 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 
 ## Server — Misiones
 
+- [ ] **Verificar en el M300 qué tramo controla la velocidad por waypoint**
+  - Regla del GCS: `wp[i].speed` es la velocidad del tramo `wp[i-1] → wp[i]` (sin ella, `idle_vel`; no se arrastra).
+    En los encoders DJI (PSDK, `ConfigMission` de ROS1) está ASUMIDA, sin probar en hardware
+  - Prueba: misión de 4 waypoints a 3 → 10 → 3 m/s y medir la velocidad de cada tramo. Si DJI la aplica al tramo que
+    SALE del waypoint, desplazar las velocidades en uno en `missionEncodePsdk.js` y `missionEncodeConfig.js`
+  - En la misma prueba, confirmar `use_local_cruise_vel` en vuelo. Ya se corrigió según el header del PSDK
+    (`dji_waypoint_v2_type.h`: 0 = usar la velocidad del waypoint, 1 = la de la misión): el encoder escribía 1 para
+    usarla. Si el M300 vuela a `idle_vel` en el tramo de 10, el header miente: volver a invertirlo
+
+- [ ] **Separación 4D con `mode_speed` 0/1** (`collisionDetector.js` › `computeRouteTimings`)
+  - Con `mode_speed` 0 o 1 un dron PSDK vuela todo a `idle_vel`, pero la separación 4D cronometra cada tramo con
+    `wp.speed` (el validator solo avisa que se ignora). Arreglo: que el cronometraje use `idle_vel` cuando el perfil
+    de la tarea desactiva `speed` por `enabled_when`
+
 - [ ] **Probar en el navegador el diálogo de warnings al cargar** (Client)
   - `POST /missions/load` ya responde `warnings` y `useLoadMission` los muestra en un diálogo tras cargar (sin los de
     batería baja de las raíces, que se preguntaron antes). Sin probar en el navegador: una misión con un dispositivo

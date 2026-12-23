@@ -264,7 +264,7 @@ validation (pure functions, tested in `test/mission/test-task-graph.js`).
       pos: [x, y, z],         // LOCAL ENU meters, NOT lat/lon — z is altitude AGL
       yaw: -180 to 180,       // 0=North, 90=East, -90=West (optional)
       gimbal: number,         // Pitch angle in degrees (optional)
-      speed: number,          // m/s (optional)
+      speed: number,          // m/s of the leg ARRIVING here (optional; see below)
       notes: string,          // human-readable waypoint label (optional)
       action: {}              // Custom per-waypoint actions (optional)
     }]
@@ -272,6 +272,18 @@ validation (pure functions, tested in `test/mission/test-task-graph.js`).
 }
 ```
 
+- **`wp[i].speed` is the speed of the leg `wp[i-1] → wp[i]`**, the one arriving there. A waypoint without it flies
+  that leg at `params.idle_vel`; it never carries over to later legs (`mission_schema.yaml`, the client's
+  `effectiveWpSpeed`, the 4D separation check and `signalTimeEstimate`, whose base is `idle_vel`, then `max_vel`).
+  `missionValidator` refuses `idle_vel` or a `wp.speed` above the route's `max_vel` or the device model's `speeds.max`
+  (the latter through `missionRestrictionOf`, which lowers the `max` of those params), and WARNS that `wp.speed` is
+  ignored when `mode_speed` is not 2 (`enabled_when`; an absent `mode_speed` is the catalog default 0). ⚠ The DJI encoders (PSDK, ROS1 ConfigMission) are
+  ASSUMED to follow this rule, not verified on hardware. DJI's `use_local_cruise_vel` is inverted: 0 = use the
+  waypoint's own `auto_flight_speed`, 1 = fly the mission's (PSDK `dji_waypoint_v2_type.h`, the OSDK header and our
+  ROS1 M300 node agree); the PSDK encoder writes 0 for a speed that differs from `idle_vel`, 1 otherwise (it used to
+  be the other way round). MAVLink's DO_CHANGE_SPEED is sticky on the vehicle, so
+  `missionEncodeMavlink.js` tracks the speed it holds and emits one back to `idle_vel` before a waypoint without
+  `speed` that follows one with it (no `idle_vel`: nothing to go back to, the speed carries over).
 - **Legacy `route[]` is still accepted everywhere** through `normalizeMission`: route *i*
   becomes task `T{i+1}` with no dependencies, `attributes` → `params`, `uav` → `device`,
   action `ROUTE`. The task_id comes from the array index, not `route.id` (planners emit
@@ -396,7 +408,8 @@ the UAV-to-UAV separation check (4D: space + time, `findInterRouteCollisions` in
 (`[{ routeA, routeB: { id (task_id), name, uav, segmentIndex, hold? }, point, distance, timeA, timeB, timeDiff }]`,
 `[]` when none; with `collision_objects: []` only the UAV separation can fail; test
 `test/mission/test-validate-collisions-api.js`). It reads `tasks[]` (through `normalizeMission`, via `missionLegs`) and the legacy `route[]`:
-a task starts when the latest of its `depends_on` ends (a legacy route has none: t=0), and each waypoint adds
+a task starts when the latest of its `depends_on` ends (a legacy route has none: t=0), each leg is flown at the
+`speed` of the waypoint it arrives at (else `idle_vel`, then `max_vel`, then 5 m/s), and each waypoint adds
 its dwell time (`action.stay` always, plus `INSPECTION_DWELL` 3 s, a guess, at EVERY waypoint when the task's
 `params.mode_trace` is 1 or 2, the "+stop" modes; with 0, 3 or none a photo/gimbal adds nothing). A UAV stopped at a waypoint counts as a still piece over its whole
 `[arrive, depart]` interval (conflict `hold: true`: against another UAV's leg or stop within `SPATIAL_THRESHOLD` and
@@ -582,6 +595,8 @@ services, so the watchdog does not call them missing; `usv_aerosub` lists it, so
 obstacle_sensor }`, a block only when the model declares it (never a default: the planner then uses its own,
 as when it runs without the GCS). It goes out as `vehicle` on each device of the Smart-Flies request
 (`decodeMissionRequest`) and of `POST /missions/convert/geodetic-to-xyz` (LLM planner, mip via the evaluator);
+both also carry `missionProfile` per device (`leanMissionProfile`, see Mission planners: e.g. whether `speed` is an
+allowed waypoint param; absent when the interface has no profile);
 `category` still goes too, for planners that do not read `vehicle` yet, but it is no longer part of a
 device's identity there (name + id). Which devices may fly a mission type of `config/planning/config.yaml`
 is `vehicleTypes` + `capabilities` under its `data.devices` (`models/planningRequirements.js`, checked at
@@ -645,7 +660,7 @@ Two checks that need the WHOLE mission, so they run where it is validated (`/mis
 `POST /missions/check`, preview), not on the one-task `LoadMission` command. Positions are geodetic `[lat, lng, h]`.
 - **Separation between UAVs**: `findInterRouteCollisions` (see Known gaps) over the tasks, projected to a local plane.
   A conflict is an **ERROR** (the mission is not loaded): one per pair of tasks, the tightest leg pair plus how many there
-  were. It follows `depends_on` and the dwell time, so tasks in sequence never conflict.
+  were. It follows `depends_on`, the dwell time and each leg's `wp.speed`, so tasks in sequence never conflict.
 - **Clearance over the terrain**: every waypoint plus a point every 25 m along each leg (at most ~300 per mission, one
   request) of every AERIAL task (vehicle type multirotor / fixed wing / VTOL / flapping wing) against the ground. A
   relative height (`altitude_ref`, the default) is over the takeoff point, so the ground there (the device's first
