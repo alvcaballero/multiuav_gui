@@ -1,10 +1,15 @@
-import { useRef, useEffect } from 'react';
+import { memo, useRef, useEffect } from 'react';
 import { Billboard, Text, Circle, Box, Line } from '@react-three/drei';
 import { NO_ROUTE_COLOR } from '../../common/util/styles/routeColors';
 
 // The gimbal direction. The 2D map does not draw it (it is only text in the waypoint popup), so
 // there is no map colour to match.
 const GIMBAL_COLOR = '#04ff00';
+
+const UNIT_FORWARD_LINE = [
+  [0, 0, 0],
+  [0, 0, -1],
+];
 
 const WORD_FONT_PROPS = {
   font: '/Inter-Bold.woff',
@@ -16,7 +21,7 @@ const WORD_FONT_PROPS = {
 
 // A waypoint, as the 2D map draws it (MapMissions): its route's colour (routeColors.js), set by
 // R3FMission, and NO_ROUTE_COLOR when it has none — never a colour of its own.
-const NumberedSphere = ({ position, properties, hideLabel = false }) => {
+const NumberedSphere = memo(({ position, properties, hideLabel = false }) => {
   const color = properties.color ?? NO_ROUTE_COLOR;
   return (
     <group position={position} scale={1}>
@@ -27,25 +32,13 @@ const NumberedSphere = ({ position, properties, hideLabel = false }) => {
       )}
       {properties.yaw != null && (
         <group rotation={[0, (-properties.yaw * Math.PI) / 180, 0]}>
-          <Line
-            points={[
-              [0, 0, 0],
-              [0, 0, -1],
-            ]}
-            color={color}
-          />
+          <Line points={UNIT_FORWARD_LINE} color={color} />
           <Box args={[0.2, 0.2, 0.2]} position={[0, 0, -1]}>
             <meshStandardMaterial color={color} />
           </Box>
           {properties.gimbal_pitch != null && (
             <group rotation={[(properties.gimbal_pitch * Math.PI) / 180, 0, 0]}>
-              <Line
-                points={[
-                  [0, 0, 0],
-                  [0, 0, -1],
-                ]}
-                color={GIMBAL_COLOR}
-              />
+              <Line points={UNIT_FORWARD_LINE} color={GIMBAL_COLOR} />
               <Box args={[0.1, 0.1, 0.1]} position={[0, 0, -1]} rotation={[0, 0, 0]}>
                 <meshStandardMaterial color={GIMBAL_COLOR} />
               </Box>
@@ -55,7 +48,7 @@ const NumberedSphere = ({ position, properties, hideLabel = false }) => {
       )}
     </group>
   );
-};
+});
 
 function Word({ children, position, color }) {
   const ref = useRef();

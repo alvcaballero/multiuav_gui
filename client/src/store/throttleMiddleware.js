@@ -1,36 +1,82 @@
 import { batch } from 'react-redux';
 
-const threshold = 3;
-const interval = 1500;
+const DEVICES_UPDATE = 'devices/update';
+const POSITIONS_UPDATE = 'session/updatePositions';
+
+// Normal telemetry arrives at ~2 Hz from the server; only engage throttling above this rate.
+const RATE_THRESHOLD = 8;
+const FLUSH_INTERVAL_MS = 500;
 
 export default () => (next) => {
-  const buffer = [];
+  const pendingDevices = new Map();
+  const pendingPositions = new Map();
   let throttle = false;
   let counter = 0;
 
+  const flush = () => {
+    if (pendingDevices.size === 0 && pendingPositions.size === 0) return;
+    const devices = pendingDevices.size > 0 ? Array.from(pendingDevices.values()) : null;
+    const positions = pendingPositions.size > 0 ? Array.from(pendingPositions.values()) : null;
+    pendingDevices.clear();
+    pendingPositions.clear();
+
+    batch(() => {
+      if (devices) next({ type: DEVICES_UPDATE, payload: devices });
+      if (positions) next({ type: POSITIONS_UPDATE, payload: positions });
+    });
+  };
+
   setInterval(() => {
+    if (typeof document !== 'undefined' && document.hidden) {
+      // Keep coalescing into the maps while the tab is hidden; visibilitychange will flush.
+      return;
+    }
     if (throttle) {
-      if (buffer.length < threshold) {
+      const bufferedCount = counter;
+      counter = 0;
+      flush();
+      if (bufferedCount < RATE_THRESHOLD) {
         throttle = false;
       }
-      batch(() => buffer.splice(0, buffer.length).forEach((action) => next(action)));
     } else {
-      if (counter > threshold) {
+      if (counter > RATE_THRESHOLD) {
         throttle = true;
       }
       counter = 0;
     }
-  }, interval);
+  }, FLUSH_INTERVAL_MS);
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) {
+        counter = 0;
+        flush();
+      }
+    });
+  }
 
   return (action) => {
-    if (action.type === 'devices/update' || action.type === 'positions/update') {
-      if (throttle) {
-        buffer.push(action);
-        return null;
+    const isDevices = action.type === DEVICES_UPDATE;
+    const isPositions = action.type === POSITIONS_UPDATE;
+    if (!isDevices && !isPositions) return next(action);
+    if (!Array.isArray(action.payload)) return next(action);
+
+    const hidden = typeof document !== 'undefined' && document.hidden;
+    counter += 1;
+
+    if (throttle || hidden) {
+      if (isDevices) {
+        for (const item of action.payload) {
+          if (item?.id != null) pendingDevices.set(item.id, item);
+        }
+      } else {
+        for (const item of action.payload) {
+          if (item?.deviceId != null) pendingPositions.set(item.deviceId, item);
+        }
       }
-      counter += 1;
-      return next(action);
+      return null;
     }
+
     return next(action);
   };
 };

@@ -16,7 +16,7 @@ preloadImages();
 const root = createRoot(document.getElementById('root'));
 root.render(
   <ErrorBoundary>
-    <Provider store={store} stabilityCheck="always">
+    <Provider store={store}>
       <StyledEngineProvider injectFirst>
         <AppThemeProvider>
           <CssBaseline />

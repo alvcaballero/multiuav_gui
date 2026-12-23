@@ -161,7 +161,7 @@ const R3FCanvas = ({
         toneMapping: THREE.ACESFilmicToneMapping,
         toneMappingExposure: 0.9,
       }}
-      frameloop={import.meta.env.DEV ? 'always' : 'demand'}
+      frameloop="demand"
       camera={{ position: [100, 100, 100], fov: 35, near: 2, far: CAMERA_FAR }}
     >
       {/* background=false: generates the PBR env cubemap for metallic/roughness materials

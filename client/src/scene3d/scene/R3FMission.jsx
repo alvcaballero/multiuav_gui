@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo } from 'react';
+import { Fragment, memo, useEffect, useMemo } from 'react';
 import { useSelector } from 'react-redux';
 import * as THREE from 'three';
 
@@ -14,6 +14,7 @@ import {
 } from '../core/terrainHeight';
 
 const HIDE_RADIUS = 3; // meters: hide waypoint sphere when a device is within this distance
+const HIDE_RADIUS_SQ = HIDE_RADIUS * HIDE_RADIUS;
 
 function createFeature(myroute, point) {
   let myYaw = null;
@@ -57,6 +58,7 @@ function routesTowaypoints(myroute, originalRoutes, getTerrainHeight) {
         x: wp[0],
         y: wp[2],
         z: -wp[1],
+        position: [wp[0], wp[2], -wp[1]],
         groundY,
         properties: feature,
       });
@@ -129,14 +131,14 @@ function routesToXYZ(origin, routes, routeBaseY) {
 
 const EMPTY_ROUTES = [];
 
-const R3FMission = ({ routes = EMPTY_ROUTES }) => {
-  const origin3d = useSelector((state) => state.session.scene3d.origin);
-  const positions = useSelector((state) => state.session.positions);
-  const devices = useSelector((state) => state.devices.items);
-  const getTerrainHeight = useTerrainHeight();
-
-  const devicePositionsXYZ = useMemo(() => {
-    const pos = Object.values(positions).map((item) => {
+// Isolated from R3FMission so live telemetry only re-checks waypoint label proximity
+// and never rebuilds route lines or drop-line BufferGeometries.
+const MissionWaypoints = memo(({ routeWP, origin3d, getTerrainHeight }) => {
+  const hiddenKey = useSelector((state) => {
+    if (routeWP.length === 0) return '';
+    const positionList = Object.values(state.session.positions);
+    if (positionList.length === 0) return '';
+    const pos = positionList.map((item) => {
       const lng = item.hasOwnProperty('longitude') ? item.longitude : origin3d.lng;
       const lat = item.hasOwnProperty('latitude') ? item.latitude : origin3d.lat;
       return {
@@ -146,15 +148,86 @@ const R3FMission = ({ routes = EMPTY_ROUTES }) => {
         alt: deviceSceneAltitude(item, lat, lng, getTerrainHeight),
       };
     });
-    return LatLon2XYZObj(origin3d, pos, 1000);
-  }, [positions, origin3d, getTerrainHeight]);
+    const devicePositionsXYZ = LatLon2XYZObj(origin3d, pos, 1000);
+    if (devicePositionsXYZ.length === 0) return '';
+
+    const hidden = [];
+    for (let i = 0; i < routeWP.length; i++) {
+      const wp = routeWP[i];
+      for (let j = 0; j < devicePositionsXYZ.length; j++) {
+        const devPos = devicePositionsXYZ[j].pos;
+        const dx = devPos[0] - wp.x;
+        const dy = devPos[2] - wp.y;
+        const dz = -devPos[1] - wp.z;
+        if (dx * dx + dy * dy + dz * dz < HIDE_RADIUS_SQ) {
+          hidden.push(i);
+          break;
+        }
+      }
+    }
+    return hidden.length > 0 ? hidden.join(',') : '';
+  });
+
+  const hiddenSet = useMemo(
+    () => (hiddenKey ? new Set(hiddenKey.split(',').map(Number)) : null),
+    [hiddenKey],
+  );
+
+  return routeWP.map((wp, index) => {
+    const clearance = wp.y - wp.groundY;
+    const isSubmerged = clearance < -0.2;
+    return (
+      <Fragment key={'wp' + index}>
+        <NumberedSphere
+          position={wp.position}
+          properties={wp.properties}
+          hideLabel={hiddenSet ? hiddenSet.has(index) : false}
+        />
+        {Math.abs(clearance) > 0.2 && (
+          <mesh
+            position={[wp.x, wp.groundY + 0.1, wp.z]}
+            rotation={[-Math.PI / 2, 0, 0]}
+            renderOrder={2}
+          >
+            <ringGeometry args={[0.25, 0.45, 16]} />
+            <meshBasicMaterial
+              color={isSubmerged ? '#00e5c8' : '#ffffff'}
+              transparent
+              opacity={isSubmerged ? 0.75 : 0.5}
+              side={THREE.DoubleSide}
+              depthWrite={false}
+            />
+          </mesh>
+        )}
+      </Fragment>
+    );
+  });
+});
+
+const R3FMission = ({ routes = EMPTY_ROUTES }) => {
+  const origin3d = useSelector((state) => state.session.scene3d.origin);
+  const getTerrainHeight = useTerrainHeight();
+
+  // Primitive selector: R3FMission only re-renders when a route's resolved base altitude
+  // actually changes, not on every live telemetry tick.
+  const routeBaseYKey = useSelector((state) => {
+    if (routes.length === 0) return '';
+    const originElevAmsl = getTerrainOriginElevAmsl();
+    const baseY = resolveRouteBaseY(
+      routes,
+      state.devices.items,
+      state.session.positions,
+      getTerrainHeight,
+      originElevAmsl,
+    );
+    return baseY.map((v) => v.toFixed(2)).join(',');
+  });
 
   const routesXYZ = useMemo(() => {
     if (routes.length === 0) return [];
-    const originElevAmsl = getTerrainOriginElevAmsl();
-    const baseY = resolveRouteBaseY(routes, devices, positions, getTerrainHeight, originElevAmsl);
+    const baseY = routeBaseYKey ? routeBaseYKey.split(',').map(Number) : [];
     return routesToXYZ(origin3d, routes, baseY);
-  }, [routes, origin3d, devices, positions, getTerrainHeight]);
+  }, [routes, origin3d, routeBaseYKey]);
 
   const routeWP = useMemo(() => {
     return routesXYZ.length > 0 ? routesTowaypoints(routesXYZ, routes, getTerrainHeight) : [];
@@ -208,41 +281,7 @@ const R3FMission = ({ routes = EMPTY_ROUTES }) => {
         </lineSegments>
       )}
       {/* Waypoints*/}
-      {routeWP.map((wp, index) => {
-        const hideLabel = devicePositionsXYZ.some((dev) => {
-          const dx = dev.pos[0] - wp.x;
-          const dy = dev.pos[1] - wp.y;
-          const dz = dev.pos[2] - wp.z;
-          return Math.sqrt(dx * dx + dy * dy + dz * dz) < HIDE_RADIUS;
-        });
-        const clearance = wp.y - wp.groundY;
-        const isSubmerged = clearance < -0.2;
-        return (
-          <Fragment key={'wp' + index}>
-            <NumberedSphere
-              position={[wp.x, wp.y, wp.z]}
-              properties={wp.properties}
-              hideLabel={hideLabel}
-            />
-            {Math.abs(clearance) > 0.2 && (
-              <mesh
-                position={[wp.x, wp.groundY + 0.1, wp.z]}
-                rotation={[-Math.PI / 2, 0, 0]}
-                renderOrder={2}
-              >
-                <ringGeometry args={[0.25, 0.45, 16]} />
-                <meshBasicMaterial
-                  color={isSubmerged ? '#00e5c8' : '#ffffff'}
-                  transparent
-                  opacity={isSubmerged ? 0.75 : 0.5}
-                  side={THREE.DoubleSide}
-                  depthWrite={false}
-                />
-              </mesh>
-            )}
-          </Fragment>
-        );
-      })}
+      <MissionWaypoints routeWP={routeWP} origin3d={origin3d} getTerrainHeight={getTerrainHeight} />
 
       {routeLines.map((line, index) => (
         <Fragment key={'line' + index}>
