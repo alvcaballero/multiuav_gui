@@ -36,6 +36,7 @@ export const PositionAttributesSchema = z.object({
   flightMode: FLIGHT_MODE.default(MODE.UNKNOWN),
   alarm: ALARM_STATE.default('UNDEFINED'),
   home: z.array(z.number()).optional(),
+  localOrigin: z.array(z.number()).optional(),
   MIC_1: z.number().optional(),
   MIC_2: z.number().optional(),
   MIC_3: z.number().optional(),

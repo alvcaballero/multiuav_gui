@@ -123,8 +123,8 @@ describe('commandRegistry — encoders build what the gateway gets', () => {
     assert.equal(commandRegistry.encode(CommandType.SETUP_CAMERA, ep, { attributes }), attributes);
   });
 
-  test('SaveHome is local, with no endpoint', () => {
-    assert.equal(typeof commandRegistry.localRun(CommandType.SAVE_HOME), 'function');
+  test('SetLocalOrigin is local, with no endpoint', () => {
+    assert.equal(typeof commandRegistry.localRun(CommandType.SET_LOCAL_ORIGIN), 'function');
   });
 });
 

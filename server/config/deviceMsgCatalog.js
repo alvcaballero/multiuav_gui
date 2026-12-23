@@ -61,7 +61,7 @@ export const SubscriberKey = Object.freeze({
   HEIGHT_ABOVE_TAKEOFF: 'height_above_takeoff',
   VO_POSITION: 'vo_position',
   // The home the autopilot itself reports (MAVLink HOME_POSITION). PX4 and ArduPilot move it on
-  // every arming, so a snapshot taken by the GCS (SaveHome) goes stale.
+  // every arming, so a snapshot taken by the GCS (SetLocalOrigin) goes stale.
   HOME_POSITION: 'home_position',
   // A 3D lidar's point cloud. `on_demand` in the interface: it is opened for a viewer (models/lidar/),
   // never with the device.

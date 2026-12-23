@@ -36,6 +36,8 @@ export class positionsModel {
     for (const row of rows) {
       if (!row || row.deviceId === undefined || row.deviceId === null) continue;
       if (positions[row.deviceId] !== undefined) continue; // ya hay dato vivo
+      // El origen del EKF es de la sesión anterior del device: solo vale el que él reporte.
+      const { localOrigin: _stale, ...attributes } = row.attributes || {};
       positions[row.deviceId] = {
         deviceId: row.deviceId,
         latitude: row.latitude ?? undefined,
@@ -45,7 +47,7 @@ export class positionsModel {
         speed: row.speed ?? 0.0,
         accuracy: 0.0,
         deviceTime: row.deviceTime ?? row.fixTime ?? undefined,
-        attributes: { ...(row.attributes || {}) },
+        attributes,
       };
       count += 1;
     }

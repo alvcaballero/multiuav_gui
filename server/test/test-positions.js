@@ -203,29 +203,37 @@ describe('updatePosition: attributes', () => {
     assert.deepEqual(pos.attributes.home, [1, 2, 3]);
   });
 
-  test('homeFallback is followed: PX4 moves its origin when it restarts', async () => {
+  test('localOrigin is followed as home: PX4 moves its origin when it restarts', async () => {
     const id = newId();
-    await update(id, { homeFallback: [1, 2, 231.1] });
-    const pos = await update(id, { homeFallback: [1, 2, 231.28] });
+    await update(id, { localOrigin: [1, 2, 231.1] });
+    const pos = await update(id, { localOrigin: [1, 2, 231.28] });
     assert.deepEqual(pos.attributes.home, [1, 2, 231.28]);
+    assert.deepEqual(pos.attributes.localOrigin, [1, 2, 231.28]);
   });
 
-  test('homeFallback replaces a home restored from the history', async () => {
+  test('localOrigin replaces a home restored from the history or saved by hand', async () => {
     const id = newId();
-    positionsModel.hydrate([{ deviceId: id, attributes: { home: [1, 2, 2] } }]);
-    const pos = await update(id, { homeFallback: [1, 2, 1.34] });
-    assert.deepEqual(pos.attributes.home, [1, 2, 1.34]);
-  });
-
-  test('homeFallback never replaces a home the vehicle reported or the operator saved', async () => {
-    const reported = newId();
-    await update(reported, { home: [1, 2, 3] });
-    assert.deepEqual((await update(reported, { homeFallback: [7, 8, 9] })).attributes.home, [1, 2, 3]);
+    positionsModel.hydrate([{ deviceId: id, attributes: { home: [1, 2, 2], homeExplicit: true } }]);
+    assert.deepEqual((await update(id, { localOrigin: [1, 2, 1.34] })).attributes.home, [1, 2, 1.34]);
 
     const saved = newId();
     await update(saved, { latitude: 1, longitude: 2, altitude: 3, deviceTime: 'T0' });
     await update(saved, { setHome: true });
-    assert.deepEqual((await update(saved, { homeFallback: [7, 8, 9] })).attributes.home, [1, 2, 3]);
+    assert.deepEqual((await update(saved, { localOrigin: [7, 8, 9] })).attributes.home, [7, 8, 9]);
+  });
+
+  test('the home of the autopilot does not replace the local origin: they are different points', async () => {
+    const id = newId();
+    await update(id, { localOrigin: [7, 8, 9] });
+    assert.deepEqual((await update(id, { home: [1, 2, 3] })).attributes.home, [7, 8, 9]);
+  });
+
+  test('a localOrigin of the history is dropped: it belongs to the previous session', async () => {
+    const id = newId();
+    positionsModel.hydrate([{ deviceId: id, attributes: { home: [1, 2, 3], localOrigin: [1, 2, 3] } }]);
+    const pos = await update(id, { home: [4, 5, 6] });
+    assert.equal(pos.attributes.localOrigin, undefined);
+    assert.deepEqual(pos.attributes.home, [4, 5, 6]);
   });
 
   test('a vehicle_status patch writes arm state, mode, failsafe and flightCheck', async () => {

@@ -347,7 +347,7 @@ describe('capabilities', () => {
     assert.deepEqual(caps(griffin), []);
     assert.ok(!deviceModelsModel.allowsCommand(griffin, 'Takeoff'));
     assert.ok(!deviceModelsModel.allowsCommand(griffin, 'LoadMission'));
-    assert.ok(deviceModelsModel.allowsCommand(griffin, 'SaveHome')); // no capability owns it
+    assert.ok(deviceModelsModel.allowsCommand(griffin, 'SetLocalOrigin')); // no capability owns it
     assert.ok(deviceModelsModel.allowsSlot(griffin, 'position_global'));
   });
 

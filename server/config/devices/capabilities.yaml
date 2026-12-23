@@ -6,7 +6,7 @@
 # overrides) says so AND its interface implements it; without it, the capability's commands are not
 # offered nor sent, and its slots are not subscribed nor expected by the watchdog.
 #
-# A command or slot belongs to at most one capability. Anything not listed here (SaveHome, position,
+# A command or slot belongs to at most one capability. Anything not listed here (SetLocalOrigin, position,
 # battery, heading…) is always there: it is what every device has.
 #
 # `mission` (mission_schema.yaml keys): the mission actions, route params and waypoint params the

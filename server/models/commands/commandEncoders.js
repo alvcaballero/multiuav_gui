@@ -17,7 +17,7 @@
 // encoder de ese command. `commands.<Type>.via` en devices_msg.yaml solo hace falta cuando un
 // command matchea más de un endpoint de la categoría: sin `via`, es un problema de boot.
 //
-// Un command `local` no toca el device (SaveHome): está siempre disponible y no tiene endpoint.
+// Un command `local` no toca el device (SetLocalOrigin): está siempre disponible y no tiene endpoint.
 
 export const ANY = '*';
 

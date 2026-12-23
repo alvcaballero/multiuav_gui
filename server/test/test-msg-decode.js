@@ -71,16 +71,16 @@ describe('decodeMsg: position family', () => {
     assert.equal(r.speed, 5);
     assert.equal(r.course, 57.2958);
     assert.equal(typeof r.deviceTime, 'string');
-    assert.equal(r.homeFallback, undefined);
+    assert.equal(r.localOrigin, undefined);
   });
 
-  test('local_position / px4 VehicleLocalPosition gives the origin of PX4 as home fallback', () => {
+  test('local_position / px4 VehicleLocalPosition gives the origin of the EKF', () => {
     const r = dec({
       type: 'local_position',
       msgType: 'px4_msgs/msg/VehicleLocalPosition',
       msg: { x: 1, y: 2, z: 3, xy_global: true, z_global: true, ref_lat: 41.7, ref_lon: -8.8, ref_alt: 231.284 },
     });
-    assert.deepEqual(r.homeFallback, [41.7, -8.8, 231.28]);
+    assert.deepEqual(r.localOrigin,[41.7, -8.8, 231.28]);
   });
 });
 

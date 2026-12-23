@@ -67,7 +67,7 @@ export class commandsModel {
 
   // 1. device + type  2. ¿la categoría lo implementa? (commandRegistry)  3. attributes contra
   // command_schema  4. el encoder del endpoint arma el mensaje  5. el gateway del protocolo lo
-  // manda por ESE endpoint. Un command local (SaveHome) corre en el server, sin endpoint.
+  // manda por ESE endpoint. Un command local (SetLocalOrigin) corre en el server, sin endpoint.
   // LoadMission/CommandMission son POR-DEVICE: el fan-out de flota + plan/mission/tasks vive
   // en missionModel (flujo manual) o initMission + missionExecutionSM (flujo automático).
   // `options` is the SECOND argument on purpose: `POST /commands/send` hands `req.body` over as the first one, so a flag
@@ -114,7 +114,7 @@ export class commandsModel {
     const endpoint = commands.get(type);
     const response = endpoint
       ? await this.sendToDevice(device, type, endpoint, attributes, { allowLowBattery })
-      : commandRegistry.localRun(type)({ deviceId, attributes, positions: positionsController });
+      : await commandRegistry.localRun(type)({ deviceId, attributes, positions: positionsController });
 
     eventsController.addEvent({
       type: response.state,

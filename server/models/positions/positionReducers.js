@@ -30,7 +30,8 @@ import { BATTERY_LOW_PERCENT, BATTERY_LOW_RESET_MARGIN } from '../../config/conf
  * @property {{down?:number,front?:number,right?:number,back?:number,left?:number,up?:number}} [obstacle_info]
  * @property {boolean} [setHome] - snapshot the current lat/lon/alt as home
  * @property {number[]} [home] - [lat, lon, alt] the vehicle reports as its home (MAVLink/ROS2 HOME_POSITION)
- * @property {number[]} [homeFallback] - [lat, lon, alt] secondary home (e.g. PX4 VehicleLocalPosition ref_*), followed until a `home` or `setHome` arrives
+ * @property {number[]} [localOrigin] - [lat, lon, alt] origin of the vehicle's local frame (PX4 VehicleLocalPosition ref_*): the
+ *   EKF's, not the PX4 home, which only says where it returns and does not move this. Takes the place of `home`
  * @property {{x:number,y:number,z:number}} [localposition] - local ENU, meters
  * @property {string} [armState] - ARM_STATE (config/status.js), already in the GCS vocabulary
  * @property {string} [flightMode] - FLIGHT_MODE, how it is being flown
@@ -290,25 +291,22 @@ export const REDUCERS = [
   },
   {
     when: (p) => has(p, 'setHome'),
-    apply: (pos) => {
-      pos.attributes.home = [pos.latitude, pos.longitude, pos.altitude];
-      pos.attributes.homeExplicit = true;
-    },
+    apply: (pos) => (pos.attributes.home = [pos.latitude, pos.longitude, pos.altitude]),
   },
   {
     when: (p) => has(p, 'home'),
     apply: (pos, p) => {
-      pos.attributes.home = [...p.home];
-      pos.attributes.homeExplicit = true;
+      if (!pos.attributes.localOrigin) pos.attributes.home = [...p.home];
     },
   },
   {
-    // Follow a secondary source (e.g. PX4 VehicleLocalPosition ref_*) until an explicit home (HOME_POSITION or
-    // setHome) is recorded. It moves when PX4 resets its origin or restarts, and the server restores the last home
-    // from the history: keeping the first one drew the vehicle at a wrong height.
-    when: (p) => has(p, 'homeFallback'),
+    // `attributes.home` is what the client measures heights from. For a vehicle that reports the origin of its local
+    // frame that has to be the origin, since its missions are flown from there: a home (the PX4 one moves on every
+    // arming), one saved by hand or one restored from the history would draw it off its route.
+    when: (p) => has(p, 'localOrigin'),
     apply: (pos, p) => {
-      if (!pos.attributes.homeExplicit) pos.attributes.home = [...p.homeFallback];
+      pos.attributes.localOrigin = [...p.localOrigin];
+      pos.attributes.home = [...p.localOrigin];
     },
   },
   {

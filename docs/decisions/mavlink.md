@@ -115,7 +115,7 @@ Verificado:
 - **RTL**: sube a 30 m sobre el destino (`RTL_RETURN_ALT`), vuelve y aterriza. Aterrizó a
   28 m del home *original* porque **PX4 redefine el home en cada armado**. El home de la GCS
   tiene que salir de `HOME_POSITION` (se re-pide tras cada armado), nunca de la primera
-  posición vista. Ojo con `SaveHome` (comando local) para devices MAVLink.
+  posición vista. Ojo con `SetLocalOrigin` (comando local, antes `SaveHome`) para devices MAVLink.
 - **ACK**: los 10 comandos respondieron `ACCEPTED` en < 1 s y ninguno usó `IN_PROGRESS`. El
   ACK significa "aceptado", no "completado". Que el comando se cumplió (altura alcanzada,
   aterrizado, posición) lo observa la telemetría, como ya hace `missionSignals`. El gateway

@@ -3,7 +3,7 @@
 // server/test/test-command-types-mirror.js fails if they drift apart.
 // Which ones a device supports comes from GET /api/commands/types, never from here.
 export const CommandType = Object.freeze({
-  SAVE_HOME: 'SaveHome',
+  SET_LOCAL_ORIGIN: 'SetLocalOrigin',
   LOAD_MISSION: 'LoadMission',
   COMMAND_MISSION: 'CommandMission',
   SYNC_FILES: 'SyncFiles',

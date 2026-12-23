@@ -157,7 +157,7 @@ register('local_position', 'px4_msgs/msg/VehicleLocalPosition', ({ msg, deviceId
     Number.isFinite(msg.ref_lon) &&
     Number.isFinite(msg.ref_alt)
   ) {
-    patch.homeFallback = [msg.ref_lat, msg.ref_lon, round(msg.ref_alt, 2)];
+    patch.localOrigin =[msg.ref_lat, msg.ref_lon, round(msg.ref_alt, 2)];
   }
   return patch;
 });

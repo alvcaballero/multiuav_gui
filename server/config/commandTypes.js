@@ -15,7 +15,7 @@
 // El cliente tiene un espejo en client/src/common/util/commandTypes.js
 // (test/test-command-types-mirror.js verifica que coinciden).
 export const CommandType = Object.freeze({
-  SAVE_HOME: 'SaveHome',
+  SET_LOCAL_ORIGIN: 'SetLocalOrigin',
   LOAD_MISSION: 'LoadMission',
   COMMAND_MISSION: 'CommandMission',
   SYNC_FILES: 'SyncFiles',

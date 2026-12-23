@@ -33,9 +33,13 @@ const passAttributes = ({ attributes }) => attributes;
 // ─── local ────────────────────────────────────────────────────────────────────
 // Sin imports de controllers: category.js carga este módulo para validar al boot. Las
 // dependencias llegan en el ctx (commandsModel.sendCommand pasa `positions`).
-registerLocal(CommandType.SAVE_HOME, ({ deviceId, positions }) => {
+registerLocal(CommandType.SET_LOCAL_ORIGIN, async ({ deviceId, positions }) => {
+  const position = await positions.getByDeviceId(deviceId);
+  if (position?.attributes?.localOrigin) {
+    return { state: 'error', msg: 'Local origin not set: this vehicle reports its own, and the GCS follows it' };
+  }
   positions.updatePosition({ deviceId, setHome: true });
-  return { state: 'success', msg: 'Home saved' };
+  return { state: 'success', msg: 'Local origin set in the GCS' };
 });
 
 // ─── flight: PX4 VehicleCommand ───────────────────────────────────────────────

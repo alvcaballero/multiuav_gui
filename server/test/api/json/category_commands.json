@@ -1,24 +1,24 @@
 {
   "agv": [
     "NavigateToPose",
-    "SaveHome"
+    "SetLocalOrigin"
   ],
   "sjtu": [
-    "SaveHome"
+    "SetLocalOrigin"
   ],
   "usv_ros2": [
     "CommandMission",
     "LoadMission",
-    "SaveHome",
+    "SetLocalOrigin",
     "StopMission"
   ],
   "usv_ros2_gps": [
-    "SaveHome"
+    "SetLocalOrigin"
   ],
   "aerosub_uav_ros2": [
     "CommandMission",
     "LoadMission",
-    "SaveHome",
+    "SetLocalOrigin",
     "StopMission"
   ],
   "dji_M210_noetic": [
@@ -27,7 +27,7 @@
     "GimbalPitch",
     "LoadMission",
     "ResetGimbal",
-    "SaveHome",
+    "SetLocalOrigin",
     "SetupCamera",
     "SyncFiles"
   ],
@@ -37,12 +37,12 @@
     "GimbalPitch",
     "LoadMission",
     "ResetGimbal",
-    "SaveHome",
+    "SetLocalOrigin",
     "SetupCamera",
     "SyncFiles"
   ],
   "dji_M600": [
-    "SaveHome"
+    "SetLocalOrigin"
   ],
   "dji_M300": [
     "CameraFileDownload",
@@ -54,7 +54,7 @@
     "PauseMission",
     "ResetGimbal",
     "ResumeMission",
-    "SaveHome",
+    "SetLocalOrigin",
     "SetupCamera",
     "StopMission",
     "SyncFiles"
@@ -68,7 +68,7 @@
     "PauseMission",
     "ResetGimbal",
     "ResumeMission",
-    "SaveHome",
+    "SetLocalOrigin",
     "StopMission",
     "UploadMission"
   ],
@@ -76,7 +76,7 @@
     "CameraFileDownload",
     "CommandMission",
     "LoadMission",
-    "SaveHome",
+    "SetLocalOrigin",
     "SyncFiles"
   ],
   "px4_ros2": [
@@ -91,14 +91,14 @@
     "LoadMission",
     "MoveRelative",
     "ReturnHome",
-    "SaveHome",
+    "SetLocalOrigin",
     "Takeoff"
   ],
   "griffin": [
-    "SaveHome"
+    "SetLocalOrigin"
   ],
   "simulationFB": [
-    "SaveHome"
+    "SetLocalOrigin"
   ],
   "px4_mavlink": [
     "Arm",
@@ -113,7 +113,7 @@
     "PauseMission",
     "ResumeMission",
     "ReturnHome",
-    "SaveHome",
+    "SetLocalOrigin",
     "StopMission",
     "Takeoff"
   ],
@@ -129,12 +129,12 @@
     "PauseMission",
     "ResumeMission",
     "ReturnHome",
-    "SaveHome",
+    "SetLocalOrigin",
     "StopMission",
     "Takeoff"
   ],
   "external_telemetry": [
-    "SaveHome",
+    "SetLocalOrigin",
     "ThreatConfirmation",
     "ThreatDefuse"
   ]

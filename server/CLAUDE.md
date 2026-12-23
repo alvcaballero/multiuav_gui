@@ -579,7 +579,7 @@ parameter values, each named in its file (a real airframe's may differ).
 vehicle can do, and which COMMANDS and telemetry SLOTS implement each one (`autonomous_mission`,
 `flight_control`, `navigation`, `file_download`, `gimbal`, `camera`, `camera_stream`, `rtk`, `obstacle_sensing`,
 `threat_detection`, `humidity_sensor`, `lidar_2d`, `lidar_3d`); a command or slot belongs to at most one, and what none owns
-(SaveHome, position, battery…) every device has. The interfaces are untouched: they declare topics, the
+(SetLocalOrigin, position, battery…) every device has. The interfaces are untouched: they declare topics, the
 catalog says what each one is for. A model declares `capabilities: { name: standard | optional }` (`{}` =
 telemetry only, `'*'` = everything its interface implements, the generics); a unit switches them in
 `attributes.capabilities` (`{ rtk: true }` enables an optional one, `{ gimbal: false }` disables a
@@ -595,7 +595,7 @@ watching it. Gated with `allowsCommand` / `allowsSlot`:
 `/api/commands/types` and `sendCommand` (so `shouldDownloadFiles` too), ROS subscriptions (`subscribeDevice`
 now takes `deviceModel` + `attributes`), the watchdog's expected slots, MAVLink stream requests and
 `_ingest`, MQTT and FlatBuffer ingestion. `getAll` adds `capabilities` (sorted list). Example: griffin on
-`ardupilot_mavlink` gets only SaveHome (no `flight_control`), griffin on its mavros interface gets `humidity`,
+`ardupilot_mavlink` gets only SetLocalOrigin (no `flight_control`), griffin on its mavros interface gets `humidity`,
 an x500 there would not. `editDevice` rebuilds the ROS subscriptions on ANY change they depend on (name,
 category, model, attributes, camera), deciding on the STORED protocol (a partial PUT carries none).
 MAVLink re-reads the device only when its lookup cache expires.

@@ -78,7 +78,7 @@ export function buildCapabilityCatalog(raw, missionKeys = null) {
   return { catalog, problems };
 }
 
-/** The capability a command belongs to, or null when every device has it (SaveHome…). */
+/** The capability a command belongs to, or null when every device has it (SetLocalOrigin…). */
 export const capabilityOfCommand = (catalog, command) =>
   Object.keys(catalog).find((key) => catalog[key].commands.includes(command)) ?? null;
 

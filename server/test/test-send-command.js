@@ -131,11 +131,23 @@ describe('sendCommand', () => {
     assert.equal(sent.length, 1);
   });
 
-  test('SaveHome runs locally, without a gateway', async () => {
-    const r = await commandsModel.sendCommand({ deviceId: 1, type: CommandType.SAVE_HOME });
+  test('SetLocalOrigin runs locally, without a gateway', async () => {
+    const r = await commandsModel.sendCommand({ deviceId: 1, type: CommandType.SET_LOCAL_ORIGIN });
     assert.equal(r.state, 'success');
     assert.deepEqual(homes, [{ deviceId: 1, setHome: true }]);
     assert.equal(sent.length, 0);
+  });
+
+  test('SetLocalOrigin is refused for a vehicle that reports its own origin', async () => {
+    positionsController.getByDeviceId = () => ({ ...POSITION, attributes: { localOrigin: [37.41, -6.0, 50] } });
+    try {
+      const r = await commandsModel.sendCommand({ deviceId: 1, type: CommandType.SET_LOCAL_ORIGIN });
+      assert.equal(r.state, 'error');
+      assert.match(r.msg, /reports its own/);
+      assert.deepEqual(homes, []);
+    } finally {
+      positionsController.getByDeviceId = () => POSITION;
+    }
   });
 
   test('rejects before sending: unknown type, unsupported command, invalid attributes', async () => {
@@ -154,7 +166,7 @@ describe('getCommandTypes', () => {
     assert.equal(takeoff.via, 'publishers.vehicle_command');
     assert.equal(takeoff.requires, 'vehicle_command');
     assert.equal(takeoff.label, 'Take off');
-    const home = types.find((t) => t.type === CommandType.SAVE_HOME);
+    const home = types.find((t) => t.type === CommandType.SET_LOCAL_ORIGIN);
     assert.equal(home.via, null);
   });
 });

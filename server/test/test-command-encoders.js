@@ -22,7 +22,7 @@ function registry() {
   r.register('Land', { msgType: 'px4_msgs/msg/VehicleCommand' }, () => ({ command: 21 }));
   r.register('StopMission', { key: 'stop_mission' }, () => ({}));
   r.register('CommandMission', { key: 'command_mission' }, () => ({ data: true }));
-  r.registerLocal('SaveHome', () => 'home saved');
+  r.registerLocal('SetLocalOrigin', () => 'origin set');
   return r;
 }
 
@@ -53,10 +53,10 @@ describe('resolveCommands', () => {
   test('derives the commands from the endpoints the category already declares', () => {
     const { commands, problems } = registry().resolveCommands(PX4);
     assert.deepEqual(problems, []);
-    assert.deepEqual([...commands.keys()].sort(), ['CommandMission', 'Land', 'SaveHome', 'StopMission', 'Takeoff']);
+    assert.deepEqual([...commands.keys()].sort(), ['CommandMission', 'Land', 'SetLocalOrigin', 'StopMission', 'Takeoff']);
     assert.equal(commands.get('Takeoff').key, 'vehicle_command');
     assert.equal(commands.get('Takeoff').block, 'publishers');
-    assert.equal(commands.get('SaveHome'), null); // local: no endpoint
+    assert.equal(commands.get('SetLocalOrigin'), null); // local: no endpoint
   });
 
   test('the same command resolves to another message on another firmware', () => {
@@ -102,7 +102,7 @@ describe('resolveCommands', () => {
 
   test('a category without endpoints only has the local commands', () => {
     const { commands } = registry().resolveCommands(undefined);
-    assert.deepEqual([...commands.keys()], ['SaveHome']);
+    assert.deepEqual([...commands.keys()], ['SetLocalOrigin']);
   });
 });
 

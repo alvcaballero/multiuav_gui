@@ -198,7 +198,7 @@ commands:
     group: threat
 
   # ─── system ─────────────────────────────────────────────────────────────────
-  SaveHome:
-    label: 'Save home'
-    description: 'Store the current position as the home point.'
+  SetLocalOrigin:
+    label: 'Set local origin (GCS)'
+    description: 'Use the current position as the origin the GCS measures heights from and draws the vehicle with, for a vehicle that does not report its own. Nothing is sent to the vehicle: it does not change where it returns.'
     group: system
