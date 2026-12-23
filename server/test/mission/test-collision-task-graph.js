@@ -245,6 +245,69 @@ describe('4D UAV-UAV collision check over tasks[]', () => {
     assert.equal(validateMissionCollission(mission, []).valid, true);
   });
 
+  describe('each leg is timed with the speed of the waypoint it arrives at', () => {
+    const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-6, `got ${actual}, expected ${expected}`);
+    // Legs of 50, 120 and 50 m at 5 (idle_vel), 12 (wp.speed) and 5 (idle_vel again) -> arrive 0, 10, 20, 30 s
+    const legs = () => [
+      { type: 'takeoff', pos: [0, 0, 10], speed: 1 }, // no leg arrives at the first waypoint
+      { type: 'transit', pos: [50, 0, 10] },
+      { type: 'transit', pos: [170, 0, 10], speed: 12 },
+      { type: 'transit', pos: [220, 0, 10] },
+    ];
+    // Crosses the line of `legs` at x, in the middle of its own 50 m leg
+    const probe = (x) => [
+      { type: 'takeoff', pos: [x, -25, 10] },
+      { type: 'transit', pos: [x, 25, 10] },
+    ];
+
+    test('5 / 12 / 5 m/s: the time at the middle of each leg, no carry-over', () => {
+      for (const [x, expected] of [[25, 5], [110, 15], [195, 25]]) {
+        const [c] = findInterRouteCollisions([task('T1', 'uav_1', legs()), task('T2', 'uav_2', probe(x))], { timeWindow: 100 });
+        near(c.timeA, expected);
+      }
+    });
+
+    test('a dependent task starts when the last leg ends (30 s)', () => {
+      const tasks = [task('T1', 'uav_1', legs()), task('T2', 'uav_2', probe(195), ['T1'])];
+      const [c] = findInterRouteCollisions(tasks, { timeWindow: 100 });
+      near(c.timeB, 35);
+    });
+
+    // A flies 240 m and crosses (0,0) at 10 s at 12 m/s, or at 24 s at idle_vel
+    const long = (speed) => [
+      { type: 'takeoff', pos: [-120, 0, 10] },
+      { type: 'transit', pos: [120, 0, 10], ...(speed ? { speed } : {}) },
+    ];
+    // B crosses (0,0) at half of `half` / 5 s
+    const crossing = (half) => [
+      { type: 'takeoff', pos: [0, -half, 10] },
+      { type: 'transit', pos: [0, half, 10] },
+    ];
+    const conflictsOf = (speed, half) =>
+      findInterRouteCollisions([task('T1', 'uav_1', long(speed)), task('T2', 'uav_2', crossing(half))]);
+
+    test('a conflict that exists only because a leg is faster than idle_vel', () => {
+      assert.equal(conflictsOf(undefined, 25).length, 0); // 24 s against 5 s
+      assert.equal(conflictsOf(12, 25).length, 1); // 10 s against 5 s
+    });
+
+    test('a conflict that goes away because a leg is faster than idle_vel', () => {
+      assert.equal(conflictsOf(undefined, 125).length, 1); // 24 s against 25 s
+      assert.equal(conflictsOf(12, 125).length, 0); // 10 s against 25 s
+    });
+
+    test('legacy route[] carries wp.speed too', () => {
+      const mission = { route: [route(1, 'uav_1', long(12)), route(2, 'uav_2', crossing(25))] };
+      const [c] = validateMissionCollission(mission, []).interRouteCollisions;
+      near(c.timeA, 10);
+    });
+
+    test('a speed that is not above 0 falls back to idle_vel', () => {
+      const [c] = findInterRouteCollisions([task('T1', 'uav_1', long(-3)), task('T2', 'uav_2', crossing(125))]);
+      near(c.timeA, 24);
+    });
+  });
+
   test('tasks[] are also checked against obstacles', () => {
     // A cylinder on the crossing point: T1 flies through it at z=10, T2 flies at z=60, above its 40 m height
     const tower = {

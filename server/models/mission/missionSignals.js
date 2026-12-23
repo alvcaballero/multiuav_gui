@@ -84,7 +84,7 @@ export function signalAutopilotFeedback(deviceId, totalWp) {
 export function signalTimeEstimate(waypoints, params, initTime, currentWp, totalWp) {
   if (!initTime || !waypoints?.length) return { wpEstimate: null, confidence: null, anomaly: null };
 
-  const speed = params?.max_vel ?? params?.idle_vel ?? 5; // m/s fallback
+  const speed = params?.idle_vel ?? params?.max_vel ?? 5; // a route flies at idle_vel; max_vel is a ceiling
   if (speed <= 0) return { wpEstimate: null, confidence: null, anomaly: null };
 
   // Build per-segment durations
@@ -94,7 +94,7 @@ export function signalTimeEstimate(waypoints, params, initTime, currentWp, total
     const b = waypoints[i + 1];
     const [aLat, aLon] = Array.isArray(a.pos) ? a.pos : [a.pos.lat, a.pos.lon];
     const [bLat, bLon] = Array.isArray(b.pos) ? b.pos : [b.pos.lat, b.pos.lon];
-    const legSpeed = b.speed ?? a.speed ?? speed;
+    const legSpeed = b.speed ?? speed; // wp.speed is the speed of the leg arriving there, never carried over
     const dist = haversineMeters(aLat, aLon, bLat, bLon);
     segmentDurations.push(dist / legSpeed);
   }

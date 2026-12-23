@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import sequelize from '../../common/sequelize.js';
 import { positionsModel } from '../../models/positions/positions.js';
 import { eventsModel } from '../../models/events.js';
-import { signalFlightState, signalAutopilotFeedback } from '../../models/mission/missionSignals.js';
+import { signalFlightState, signalAutopilotFeedback, signalTimeEstimate } from '../../models/mission/missionSignals.js';
 import { ARM_STATE, FLIGHT_MODE, FLIGHT_PHASE } from '../../config/status.js';
 
 // These callers read the cached position WITHOUT awaiting it. While positionsModel.getByDeviceId
@@ -31,6 +31,27 @@ describe('missionSignals read the cached position', () => {
 
   test('an unknown device has no signal', () => {
     assert.deepEqual(signalFlightState(99999), { wpEstimate: null, confidence: null, anomaly: null });
+  });
+});
+
+describe('signalTimeEstimate', () => {
+  // Three legs of ~1112 m each (0.01 degrees of latitude)
+  const wp = (lat, speed) => ({ pos: [lat, 0, 30], ...(speed ? { speed } : {}) });
+  const estimateAt = (seconds, waypoints, params) =>
+    signalTimeEstimate(waypoints, params, new Date(Date.now() - seconds * 1000), 0, 3).wpEstimate;
+
+  test('a route flies at idle_vel, not at its max_vel ceiling', () => {
+    const route = [wp(0), wp(0.01), wp(0.02), wp(0.03)];
+    assert.equal(estimateAt(150, route, { idle_vel: 5, max_vel: 15 }), 0); // first leg takes ~222 s
+    assert.equal(estimateAt(150, route, { max_vel: 15 }), 2); // no idle_vel: max_vel, ~74 s a leg
+  });
+
+  test('a waypoint speed times the leg arriving there and does not carry over', () => {
+    // ~111 s at 10 m/s, then ~222 s and ~222 s at idle_vel
+    const route = [wp(0), wp(0.01, 10), wp(0.02), wp(0.03)];
+    assert.equal(estimateAt(130, route, { idle_vel: 5 }), 1);
+    assert.equal(estimateAt(250, route, { idle_vel: 5 }), 1); // carried over, wp 2 would be reached at ~222 s
+    assert.equal(estimateAt(350, route, { idle_vel: 5 }), 2);
   });
 });
 

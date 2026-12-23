@@ -216,6 +216,18 @@ describe('missionValidator: speed bounds and cross-field consistency', () => {
     assert.match(errs[0].message, /above the maximum 15/);
   });
 
+  test('idle_vel and wp.speed exceeding device model speeds.max are rejected, max_vel or not', async () => {
+    const errs = await speedErrors(mission('m300_1', { params: { idle_vel: 18 }, wps: [wp(), wp(null, { speed: 18 })] }));
+    assert.deepEqual(
+      errs.map((e) => [e.wp, e.field]),
+      [
+        [null, 'params.idle_vel'],
+        [1, 'speed'],
+      ]
+    );
+    for (const e of errs) assert.match(e.message, /above the maximum 15/);
+  });
+
   test('per-waypoint speed on a v1 robot (dji_M210_noetic) is rejected', async () => {
     const errs = await speedErrors(mission('m210_1', { params: { idle_vel: 5 }, wps: [wp(), wp(null, { speed: 4 })] }));
     assert.equal(errs.length, 1);

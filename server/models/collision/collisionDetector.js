@@ -486,11 +486,16 @@ function waypointDwell(wp, flight) {
   return dwell;
 }
 
+/** The first of `values` that is a finite speed above 0. */
+function firstSpeed(...values) {
+  return values.map(Number).find((v) => Number.isFinite(v) && v > 0);
+}
+
 /**
  * Estimate when the UAV reaches and leaves each waypoint (seconds from route start).
- * Speed is taken from the route's idle_vel (falls back to max_vel, then a fixed
- * default) rather than per-waypoint speed, since idle_vel is the conservative
- * inspection-pass speed shared across the whole route. Waypoints add their dwell time
+ * The leg wp[i-1] -> wp[i] is flown at wp[i].speed (the speed of the leg ARRIVING there); a
+ * waypoint without one flies it at the route's idle_vel (then max_vel, then a fixed default).
+ * A waypoint speed does not carry over to later legs. Waypoints add their dwell time
  * (see waypointDwell) between arriving and leaving.
  * @param {Object} route - Route (uav, attributes) or task (device, params) with wp[]
  * @returns {{arrive: number[], depart: number[]}} arrive[0] = 0; depart[i] = arrive[i] + dwell of wp i
@@ -498,7 +503,6 @@ function waypointDwell(wp, flight) {
 function computeRouteTimings(route) {
   const wp = route.wp || [];
   const flight = route.params ?? route.attributes;
-  const speed = flight?.idle_vel ?? flight?.max_vel ?? INTER_ROUTE_DEFAULTS.FALLBACK_SPEED;
 
   const arrive = [];
   const depart = [];
@@ -508,7 +512,8 @@ function computeRouteTimings(route) {
     } else {
       const a = normalizePosition(wp[i - 1].pos);
       const b = normalizePosition(wp[i].pos);
-      arrive.push(depart[i - 1] + (speed > 0 ? distance3D(a, b) / speed : 0));
+      const speed = firstSpeed(wp[i].speed, flight?.idle_vel, flight?.max_vel, INTER_ROUTE_DEFAULTS.FALLBACK_SPEED);
+      arrive.push(depart[i - 1] + distance3D(a, b) / speed);
     }
     depart.push(arrive[i] + waypointDwell(wp[i], flight));
   }
