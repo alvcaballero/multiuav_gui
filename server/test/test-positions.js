@@ -203,6 +203,31 @@ describe('updatePosition: attributes', () => {
     assert.deepEqual(pos.attributes.home, [1, 2, 3]);
   });
 
+  test('homeFallback is followed: PX4 moves its origin when it restarts', async () => {
+    const id = newId();
+    await update(id, { homeFallback: [1, 2, 231.1] });
+    const pos = await update(id, { homeFallback: [1, 2, 231.28] });
+    assert.deepEqual(pos.attributes.home, [1, 2, 231.28]);
+  });
+
+  test('homeFallback replaces a home restored from the history', async () => {
+    const id = newId();
+    positionsModel.hydrate([{ deviceId: id, attributes: { home: [1, 2, 2] } }]);
+    const pos = await update(id, { homeFallback: [1, 2, 1.34] });
+    assert.deepEqual(pos.attributes.home, [1, 2, 1.34]);
+  });
+
+  test('homeFallback never replaces a home the vehicle reported or the operator saved', async () => {
+    const reported = newId();
+    await update(reported, { home: [1, 2, 3] });
+    assert.deepEqual((await update(reported, { homeFallback: [7, 8, 9] })).attributes.home, [1, 2, 3]);
+
+    const saved = newId();
+    await update(saved, { latitude: 1, longitude: 2, altitude: 3, deviceTime: 'T0' });
+    await update(saved, { setHome: true });
+    assert.deepEqual((await update(saved, { homeFallback: [7, 8, 9] })).attributes.home, [1, 2, 3]);
+  });
+
   test('a vehicle_status patch writes arm state, mode, failsafe and flightCheck', async () => {
     const pos = await update(newId(), {
       armState: ARM_STATE.ARMED,

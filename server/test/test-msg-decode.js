@@ -43,11 +43,11 @@ describe('decodeMsg: position family', () => {
   });
 
   test('position_global / px4 VehicleGlobalPosition', () => {
-    const r = dec({ type: 'position_global', msgType: 'px4_msgs/msg/VehicleGlobalPosition', msg: { lat: 1, lon: 2, alt: 99.96 } });
+    const r = dec({ type: 'position_global', msgType: 'px4_msgs/msg/VehicleGlobalPosition', msg: { lat: 1, lon: 2, alt: 99.964 } });
     assert.equal(r.id, 0);
     assert.equal(r.latitude, 1);
     assert.equal(r.longitude, 2);
-    assert.equal(r.altitude, 100);
+    assert.equal(r.altitude, 99.96);
     assert.equal(typeof r.deviceTime, 'string');
   });
 
@@ -71,6 +71,16 @@ describe('decodeMsg: position family', () => {
     assert.equal(r.speed, 5);
     assert.equal(r.course, 57.2958);
     assert.equal(typeof r.deviceTime, 'string');
+    assert.equal(r.homeFallback, undefined);
+  });
+
+  test('local_position / px4 VehicleLocalPosition gives the origin of PX4 as home fallback', () => {
+    const r = dec({
+      type: 'local_position',
+      msgType: 'px4_msgs/msg/VehicleLocalPosition',
+      msg: { x: 1, y: 2, z: 3, xy_global: true, z_global: true, ref_lat: 41.7, ref_lon: -8.8, ref_alt: 231.284 },
+    });
+    assert.deepEqual(r.homeFallback, [41.7, -8.8, 231.28]);
   });
 });
 

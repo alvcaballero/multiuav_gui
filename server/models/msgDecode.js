@@ -119,12 +119,13 @@ register('position', 'nav_msgs/msg/Odometry', ({ msg, deviceId }) => ({
   localposition: { x: msg.pose.pose.position.x, y: msg.pose.pose.position.y, z: msg.pose.pose.position.z },
 }));
 
+// Centimeters, like the home below: the client shows the difference of both, and each rounding adds its error to it.
 register('position_global', 'px4_msgs/msg/VehicleGlobalPosition', ({ msg, deviceId }) => ({
   id: 0,
   deviceId,
   latitude: msg.lat,
   longitude: msg.lon,
-  altitude: round(msg.alt, 1),
+  altitude: round(msg.alt, 2),
   deviceTime: getDatetime(),
 }));
 
@@ -156,7 +157,7 @@ register('local_position', 'px4_msgs/msg/VehicleLocalPosition', ({ msg, deviceId
     Number.isFinite(msg.ref_lon) &&
     Number.isFinite(msg.ref_alt)
   ) {
-    patch.homeFallback = [msg.ref_lat, msg.ref_lon, round(msg.ref_alt, 1)];
+    patch.homeFallback = [msg.ref_lat, msg.ref_lon, round(msg.ref_alt, 2)];
   }
   return patch;
 });
@@ -165,7 +166,7 @@ register('home_position', 'px4_msgs/msg/HomePosition', ({ msg, deviceId }) => {
   if (!msg.valid_hpos || !msg.valid_alt) return null;
   return {
     deviceId,
-    home: [msg.lat, msg.lon, round(msg.alt, 1)],
+    home: [msg.lat, msg.lon, round(msg.alt, 2)],
   };
 });
 
