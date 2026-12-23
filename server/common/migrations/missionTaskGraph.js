@@ -21,6 +21,7 @@ export async function migrateMissionTaskGraph(sequelize, logger) {
     if (!columns.taskKey) await qi.addColumn('MissionTask', 'taskKey', { type: DataTypes.STRING });
     if (!columns.dependsOn) await qi.addColumn('MissionTask', 'dependsOn', { type: DataTypes.JSON });
     if (!columns.action) await qi.addColumn('MissionTask', 'action', { type: DataTypes.STRING });
+    if (!columns.minBattery) await qi.addColumn('MissionTask', 'minBattery', { type: DataTypes.FLOAT });
 
     // Pre-graph rows had no dependencies: each becomes an independent task keyed by its PK.
     await sequelize.query(

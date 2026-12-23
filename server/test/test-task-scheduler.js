@@ -1,10 +1,11 @@
-import { test, describe, before } from 'node:test';
+import { test, describe, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import sequelize from '../common/sequelize.js';
 import { eventBus, EVENTS } from '../common/eventBus.js';
 import { missionModel } from '../models/mission/mission.js';
 import { missionSMModel } from '../models/mission/missionSM.js';
 import { taskScheduler } from '../models/mission/taskScheduler.js';
+import { positionsModel } from '../models/positions/positions.js';
 import { MISSION_STATUS as M, TASK_STATUS as T } from '../config/status.js';
 
 // Fake actor registry: dispatching a task = "a state machine now runs on its device".
@@ -43,11 +44,18 @@ const until = async (fn, ms = 3000) => {
 const status = async (task) => (await missionModel.getTask(task.id)).status;
 
 let d = [];
-before(async () => {
-  for (const name of ['usv_1', 'uav_1', 'uav_2']) {
+let deviceSeq = 0;
+before(() => {
+  taskScheduler.init();
+});
+
+beforeEach(async () => {
+  actors.clear();
+  const n = ++deviceSeq;
+  d = [];
+  for (const name of [`usv_${n}`, `uav_${n}`, `uav2_${n}`]) {
     d.push((await sequelize.models.Device.create({ name, category: 'px4_ros2', camera: [] })).id);
   }
-  taskScheduler.init();
 });
 
 async function graph(missionStatus, spec) {
@@ -90,6 +98,37 @@ describe('taskScheduler', () => {
     release(t.T1.id);
     assert.ok(await until(() => actors.has(t.T2.id)));
     await finish(t.T2);
+  });
+
+  test('a second flight waits for its minBattery (battery change), then goes; no reading never holds it', async () => {
+    const [, uav] = d;
+    const { mission, t } = await graph(M.RUNNING, [['T1', uav]]);
+    const t2 = await missionModel.createTask({
+      missionId: mission.id, deviceId: uav, taskKey: 'T2', dependsOn: ['T1'], minBattery: 80, status: T.INIT,
+    });
+    const report = async (batteryLevel) => {
+      await positionsModel.updatePosition({ deviceId: uav, batteryLevel });
+      eventBus.emitSafe(EVENTS.POSITION_UPDATED, [positionsModel.getByDeviceId(uav)]);
+    };
+    await taskScheduler.dispatchReady(mission.id);
+    await report(35); // T1 landed with what it had left
+    await finish(t.T1);
+
+    assert.ok(await until(async () => (await missionModel.getTask(t2.id)).errorMessage?.startsWith('Esperando batería')));
+    assert.ok(!actors.has(t2.id), 'not dispatched with 35% when it needs 80%');
+    assert.equal(await status(t2), T.INIT);
+
+    await report(97); // the battery was changed
+    assert.ok(await until(() => actors.has(t2.id)), 'dispatched once the device reports enough');
+    assert.equal((await missionModel.getTask(t2.id)).errorMessage, '');
+    await finish(t2);
+
+    // a device that never reported a battery is not held (same fail-open rule as the launch check)
+    const silent = (await sequelize.models.Device.create({ name: 'uav_silent', category: 'px4_ros2', camera: [] })).id;
+    const other = await missionModel.createMission({ name: 'sched', trigger: 'manual', status: M.RUNNING });
+    const t3 = await missionModel.createTask({ missionId: other.id, deviceId: silent, taskKey: 'T1', minBattery: 80, status: T.INIT });
+    assert.deepEqual(await taskScheduler.dispatchReady(other.id), ['T1']);
+    await finish(t3);
   });
 
   test('nothing is dispatched until the mission is RUNNING', async () => {
@@ -165,6 +204,7 @@ describe('taskScheduler', () => {
     eventBus.emitSafe(EVENTS.EVENT_CREATED, { type: 'battery_low', deviceId: uav, attributes: { message: 'Battery low: 12%' } });
 
     assert.ok(await until(async () => (await status(t.T1)) === T.ERROR));
+    assert.ok(await until(() => !actors.has(t.T1.id)), 'held task releases its device');
     assert.match((await missionModel.getTask(t.T1.id)).errorMessage, /battery_low.*12%/);
     assert.equal(await status(t.T2), T.INIT);
     await missionModel.editTask({ id: t.T2.id, status: T.SKIPPED });

@@ -137,6 +137,17 @@ describe('validateTaskGraph', () => {
     ]);
   });
 
+  test('min_battery: absent, null or a percentage is fine; anything else is an error', () => {
+    for (const ok of [undefined, null, 0, 55.5, 100]) {
+      assert.deepEqual(validateTaskGraph([task('T1', 'a', [], { min_battery: ok })]), []);
+    }
+    for (const bad of [-1, 101, '80']) {
+      assert.deepEqual(validateTaskGraph([task('T1', 'a', [], { min_battery: bad })]), [
+        'T1: min_battery must be a percentage between 0 and 100',
+      ]);
+    }
+  });
+
   test('self and unknown dependencies', () => {
     const errors = validateTaskGraph([task('T1', 'a', ['T1']), task('T2', 'b', ['T9'])]);
     assert.deepEqual(errors, ['T1: depends on itself', "T2: depends on unknown task 'T9'"]);

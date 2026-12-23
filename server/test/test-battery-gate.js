@@ -47,6 +47,15 @@ describe('batteryProblems', () => {
     assert.deepEqual(batteryProblems(task, device, at(60)), []);
   });
 
+  test("a task's min_battery (a later flight) raises the minimum, and the message says it is the task's", () => {
+    const second = { ...task, min_battery: 80 };
+    const [problem] = batteryProblems(second, device, at(79));
+    assert.match(problem.message, /x500_1 has 79% battery, below the 80% this task needs/);
+    assert.deepEqual(batteryProblems(second, device, at(80)), []);
+    // below the model's minimum, the model's rule still holds
+    assert.equal(batteryProblems({ ...task, min_battery: 5 }, device, at(MIN - 1)).length, 1);
+  });
+
   test('no reading is not checked: it fails open, so a device without battery telemetry can still fly', () => {
     assert.deepEqual(batteryProblems(task, device, undefined), []);
     assert.deepEqual(batteryProblems(task, device, { attributes: {} }), []);

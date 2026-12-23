@@ -722,6 +722,7 @@ export class missionModel {
         taskKey: t.task_id,
         dependsOn: t.depends_on,
         action: t.action,
+        minBattery: t.min_battery ?? null,
         status: TASK_STATUS.INIT,
         initTime: new Date(),
         result: {},

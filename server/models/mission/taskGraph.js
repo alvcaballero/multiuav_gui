@@ -109,6 +109,15 @@ export function validateTaskGraph(tasks) {
     if (task?.altitude_ref !== undefined && !Object.values(ALTITUDE_REF).includes(task.altitude_ref)) {
       errors.push(`${label}: altitude_ref must be one of ${Object.values(ALTITUDE_REF).join(', ')}`);
     }
+    // %: the battery this task needs to take off (a second flight of the same device, after a battery change).
+    // The scheduler WAITS for it instead of dispatching; the launch rule refuses below it.
+    if (
+      task?.min_battery !== undefined &&
+      task.min_battery !== null &&
+      !(typeof task.min_battery === 'number' && task.min_battery >= 0 && task.min_battery <= 100)
+    ) {
+      errors.push(`${label}: min_battery must be a percentage between 0 and 100`);
+    }
   }
   if (errors.length > 0) return errors;
 

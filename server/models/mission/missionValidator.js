@@ -263,9 +263,13 @@ export function batteryProblems(task, device, position) {
   if (reading == null) return [];
   const level = Number(reading);
   if (!Number.isFinite(level)) return [];
-  const minimum = deviceModelsModel.minTakeoffBatteryOf(device.deviceModel) ?? BATTERY_MIN_TAKEOFF_PERCENT;
+  const modelMinimum = deviceModelsModel.minTakeoffBatteryOf(device.deviceModel) ?? BATTERY_MIN_TAKEOFF_PERCENT;
+  // A task that declares what it needs (`min_battery`, the planner's estimate of its flight) never takes off with less
+  const needed = typeof task?.min_battery === 'number' ? task.min_battery : 0;
+  const minimum = Math.max(modelMinimum, needed);
   if (level >= minimum) return [];
-  const message = `${device.name} has ${level}% battery, below the ${minimum}% minimum to take off`;
+  const why = needed > modelMinimum ? `the ${needed}% this task needs` : `the ${minimum}% minimum to take off`;
+  const message = `${device.name} has ${level}% battery, below ${why}`;
   return [error(task, { wp: null, field: 'battery', message })];
 }
 

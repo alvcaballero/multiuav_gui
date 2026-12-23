@@ -10,6 +10,7 @@ import {
 import { missionModel } from './mission.js';
 import { missionSMModel } from './missionSM.js';
 import { readyTasks, descendants } from './taskGraph.js';
+import { positionsModel } from '../positions/positions.js';
 
 // A dependency is satisfied once the task reached its last waypoint.
 const DEPENDENCY_DONE = [TASK_STATUS.COMPLETED, TASK_STATUS.END];
@@ -27,6 +28,11 @@ const CONTAIN_EVENTS = ['connection_lost', 'battery_low'];
 // purpose: a restart fails every alive mission anyway (failInterruptedMissions).
 const _contained = new Set();
 
+// Devices with a ready task held for its `minBattery` (a second flight, waiting for the battery change):
+// deviceId -> missions to look at again when that device reports. In memory, like `_contained`.
+const _batteryWaits = new Map();
+const BATTERY_WAIT_PREFIX = 'Esperando batería';
+
 const toGraph = (tasks) => tasks.map((t) => ({ task_id: t.taskKey, depends_on: t.dependsOn ?? [], device: t.deviceId }));
 
 export class taskScheduler {
@@ -35,6 +41,29 @@ export class taskScheduler {
     eventBus.onSafe(EVENTS.TASK_UPDATED, (task) => this._onTaskUpdated(task));
     eventBus.onSafe(EVENTS.TASK_DEVICE_RELEASED, ({ deviceId }) => this._onDeviceReleased(deviceId));
     eventBus.onSafe(EVENTS.EVENT_CREATED, (event) => this._onDeviceEvent(event));
+    eventBus.onSafe(EVENTS.POSITION_UPDATED, (positions) => this._onPositions(positions));
+  }
+
+  // A device with a task held for its battery reported again (a new battery, or charging): look again.
+  static async _onPositions(positions) {
+    for (const position of positions ?? []) {
+      const missionIds = _batteryWaits.get(position?.deviceId);
+      if (!missionIds) continue;
+      _batteryWaits.delete(position.deviceId); // re-added by _dispatch while still short
+      await Promise.all([...missionIds].map((id) => this.dispatchReady(id)));
+    }
+  }
+
+  /**
+   * The battery a ready task still lacks, or null when it may go: no `minBattery`, or the device has at least that
+   * much. No reading is not a reason to hold (same fail-open rule as the launch check, `batteryProblems`).
+   */
+  static _batteryShort(task) {
+    if (task.minBattery == null) return null;
+    const reading = positionsModel.getByDeviceId(task.deviceId)?.attributes?.batteryLevel;
+    const level = reading == null ? NaN : Number(reading);
+    if (!Number.isFinite(level) || level >= task.minBattery) return null;
+    return { level, needed: task.minBattery };
   }
 
   /**
@@ -104,6 +133,18 @@ export class taskScheduler {
         logger.debug(`Scheduler: task ${task.taskKey} of mission ${missionId} ready, waiting for device ${task.deviceId}`);
         continue;
       }
+      // A later flight of the same device waits for its battery instead of taking off short (or being refused at
+      // the launch check and skipping everything after it). It is dispatched when the device reports enough.
+      const short = this._batteryShort(task);
+      if (short) {
+        if (!_batteryWaits.has(task.deviceId)) _batteryWaits.set(task.deviceId, new Set());
+        _batteryWaits.get(task.deviceId).add(missionId);
+        const message = `${BATTERY_WAIT_PREFIX}: necesita ${short.needed}% para despegar (cambiar la batería)`;
+        if (task.errorMessage !== message) await missionModel.editTask({ id: task.id, errorMessage: message });
+        logger.debug(`Scheduler: task ${task.taskKey} of mission ${missionId} waits for battery (${short.level}% < ${short.needed}%)`);
+        continue;
+      }
+      if (task.errorMessage?.startsWith(BATTERY_WAIT_PREFIX)) await missionModel.editTask({ id: task.id, errorMessage: '' });
       missionSMModel.createActorMission(task.deviceId, missionId, task.id);
       dispatched.push(task.taskKey);
       logger.info(`Scheduler: dispatched task ${task.taskKey} (id=${task.id}) of mission ${missionId}`);
