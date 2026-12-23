@@ -133,11 +133,11 @@ params:
     description: 'What the aircraft does after reaching the last waypoint'
     options:
       - { value: 0, key: MISSION_FINISHED_NO_ACTION, name: 'Hover', description: 'hover at last waypoint' }
-      - { value: 1, key: MISSION_FINISHED_GO_HOME, name: 'Return to home' }
+      - { value: 1, key: MISSION_FINISHED_GO_HOME, name: 'Return to home', description: 'fly back to takeoff home and land' }
       - { value: 2, key: MISSION_FINISHED_AUTO_LANDING, name: 'Auto landing', description: 'land at last waypoint' }
-      - { value: 3, key: MISSION_FINISHED_GO_TO_FIRST_WAYPOINT, name: 'Return to point 0' }
-      - { value: 4, key: MISSION_FINISHED_CONTINUE_UNTIL_STOP, name: 'Infinite mode' }
-      - { value: 5, key: MISSION_FINISHED_VISUAL_LANDING, name: 'Visual landing', description: 'land at last waypoint' }
+      - { value: 3, key: MISSION_FINISHED_GO_TO_FIRST_WAYPOINT, name: 'Return to point 0', description: 'fly back to first waypoint and hover' }
+      - { value: 4, key: MISSION_FINISHED_CONTINUE_UNTIL_STOP, name: 'Infinite mode', description: 'stay in mission mode until manually stopped' }
+      - { value: 5, key: MISSION_FINISHED_VISUAL_LANDING, name: 'Visual landing', description: 'visual-marker landing at last waypoint' }
   mode_goto_first:
     Name: 'Go to first waypoint'
     id: 'mode_goto_first'
@@ -145,8 +145,8 @@ params:
     default: 0
     description: 'How the aircraft travels from its current position to the first waypoint'
     options:
-      - { value: 0, key: GOTO_FIRST_WAYPOINT_MODE_SAFELY, name: 'Safely (climb first)' }
-      - { value: 1, key: GOTO_FIRST_WAYPOINT_MODE_POINT_TO_POINT, name: 'Direct (point to point)' }
+      - { value: 0, key: GOTO_FIRST_WAYPOINT_MODE_SAFELY, name: 'Safely (climb first)', description: 'climb to first waypoint altitude before moving horizontally' }
+      - { value: 1, key: GOTO_FIRST_WAYPOINT_MODE_POINT_TO_POINT, name: 'Direct (point to point)', description: 'fly in a straight 3D line directly to the first waypoint' }
   mode_gimbal:
     Name: 'Gimbal mode'
     id: 'mode_gimbal'
@@ -154,8 +154,8 @@ params:
     default: 1
     description: 'Whether the gimbal moves freely or follows per-waypoint pitch settings'
     options:
-      - { value: 0, key: GIMBAL_MODE_FREE, name: 'Gimbal free' }
-      - { value: 1, key: GIMBAL_MODE_WAYPOINT, name: 'Waypoint' }
+      - { value: 0, key: GIMBAL_MODE_FREE, name: 'Gimbal free', description: 'gimbal moves only via explicit waypoint actions or manual control' }
+      - { value: 1, key: GIMBAL_MODE_WAYPOINT, name: 'Waypoint', description: 'interpolates gimbal pitch smoothly between waypoints' }
   mode_speed:
     Name: 'Speed mode'
     id: 'mode_speed'
@@ -163,9 +163,9 @@ params:
     default: 0
     description: 'Which speed limits apply along the route (WaypointV2 devices only)'
     options:
-      - { value: 0, key: SPEED_MODE_IDLE, name: 'Idle speed' }
-      - { value: 1, key: SPEED_MODE_IDLE_AND_MAX, name: 'Idle and max speed' }
-      - { value: 2, key: SPEED_MODE_WAYPOINT, name: 'Waypoint speed' }
+      - { value: 0, key: SPEED_MODE_IDLE, name: 'Idle speed', description: 'fly the entire route at cruising speed (idle_vel)' }
+      - { value: 1, key: SPEED_MODE_IDLE_AND_MAX, name: 'Idle and max speed', description: 'fly at cruising speed capped by max_vel (no per-WP overrides)' }
+      - { value: 2, key: SPEED_MODE_WAYPOINT, name: 'Waypoint speed', description: 'use each waypoint speed override when set (fallback: idle_vel)' }
   idle_vel:
     Name: 'Cruising speed (m/s)'
     id: 'idle_vel'
@@ -207,6 +207,9 @@ waypoint_params:
     step: 0.1
     default: 2
     description: 'Speed used when flying to this waypoint (overrides idle_vel)'
+    enabled_when:
+      param: mode_speed
+      values: [2]
   gimbal:
     Name: 'Gimbal pitch (deg)'
     id: 'gimbal'
@@ -217,6 +220,19 @@ waypoint_params:
     step: 1
     default: 0
     description: 'Gimbal pitch angle at this waypoint'
+  yaw:
+    Name: 'Yaw (deg)'
+    id: 'yaw'
+    type: 'number'
+    unit: 'deg'
+    min: -180
+    max: 180
+    step: 1
+    default: 0
+    description: 'Aircraft heading at this waypoint (used in Waypoint custom yaw mode)'
+    enabled_when:
+      param: mode_yaw
+      values: [3]
 # ─── Capability profiles ──────────────────────────────────────────────────────
 # A category's `mission:` string (in devices_msg.yaml) selects one of these.
 # Lists which catalog actions/params that family of robot exposes.
@@ -228,21 +244,21 @@ profiles:
   v1:
     actions: [stay, photo, video_start, video_stop, yaw, gimbal]
     params: [mode_yaw, mode_trace, mode_landing, idle_vel]
-    waypoint_params: [gimbal]
+    waypoint_params: [gimbal, yaw]
   v2:
     actions: [stay, photo, video_start, video_stop, yaw, gimbal]
     params: [mode_yaw, mode_trace, mode_landing, mode_gimbal, idle_vel, max_vel]
-    waypoint_params: [gimbal, speed]
+    waypoint_params: [gimbal, speed, yaw]
 
   # PX4 / ArduPilot over the MAVLink mission protocol (missionEncodeMavlink.js). No max_vel:
   # a MAVLink mission sets a speed (DO_CHANGE_SPEED), it has no separate ceiling.
   mavlink:
     actions: [stay, photo, video_start, video_stop, yaw, gimbal, vtol_transition]
     params: [mode_yaw, mode_trace, mode_landing, idle_vel]
-    waypoint_params: [gimbal, speed]
+    waypoint_params: [gimbal, speed, yaw]
 
   psdk:
     actions: [stay, photo, video_start, video_stop, yaw, gimbal, focus_camara, zoom_camera]
     # mode_gimbal: only GIMBAL_MODE_FREE (PSDK_SYMBOLS), what WaypointV2 does
     params: [mode_yaw, mode_trace, mode_landing, mode_goto_first, mode_gimbal, idle_vel, max_vel, mode_speed]
-    waypoint_params: [mode_turn, gimbal, speed]
+    waypoint_params: [mode_turn, gimbal, speed, yaw]

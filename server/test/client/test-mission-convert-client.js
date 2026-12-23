@@ -27,4 +27,32 @@ describe('client missionConvert: altitude_ref round trip', () => {
     const [task] = routesToTasks(RuteConvert(plan));
     assert.ok(!('altitude_ref' in task));
   });
+
+  test('preserves mode_speed, mode_goto_first, type, notes and omits null wp.speed', () => {
+    const plan = {
+      version: '4',
+      tasks: [
+        {
+          task_id: 'T1',
+          device: 'm300_1',
+          depends_on: [],
+          params: { idle_vel: 5, max_vel: 12, mode_speed: 2, mode_goto_first: 1 },
+          wp: [
+            { pos: [37.4, -6.0, 20], speed: null, mode_turn: 1, type: 'transit', notes: 'Approach turbine A1' },
+            { pos: [37.401, -6.0, 20], speed: 8, type: 'inspection', notes: '' },
+          ],
+        },
+      ],
+    };
+    const [out] = routesToTasks(RuteConvert(plan));
+    assert.equal(out.params.mode_speed, 2);
+    assert.equal(out.params.mode_goto_first, 1);
+    assert.ok(!('speed' in out.wp[0]));
+    assert.equal(out.wp[0].mode_turn, 1);
+    assert.equal(out.wp[0].type, 'transit');
+    assert.equal(out.wp[0].notes, 'Approach turbine A1');
+    assert.equal(out.wp[1].speed, 8);
+    assert.equal(out.wp[1].type, 'inspection');
+    assert.ok(!('notes' in out.wp[1]));
+  });
 });

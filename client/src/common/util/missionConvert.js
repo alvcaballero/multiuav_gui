@@ -4,6 +4,8 @@ const ROUTE_CONVERT_ATTRS = [
   'mode_yaw',
   'mode_gimbal',
   'mode_trace',
+  'mode_goto_first',
+  'mode_speed',
   'idle_vel',
   'max_vel',
 ];
@@ -96,9 +98,11 @@ export const RuteConvertv3 = (route) => {
           );
           latlongError = true;
         }
-        if ('speed' in wpSrc) wpDst.speed = wpSrc.speed;
-        // transit | inspection (set by the planner): the map draws transit segments dashed
-        if ('type' in wpSrc) wpDst.type = wpSrc.type;
+        if (wpSrc.speed != null) wpDst.speed = wpSrc.speed;
+        if (wpSrc.mode_turn != null) wpDst.mode_turn = wpSrc.mode_turn;
+        // transit | inspection | takeoff | landing (set by planner or editor): transit legs draw dashed
+        if (wpSrc.type != null && wpSrc.type !== '') wpDst.type = wpSrc.type;
+        if (wpSrc.notes != null && wpSrc.notes !== '') wpDst.notes = wpSrc.notes;
         if ('action' in wpSrc) wpDst.action = wpSrc.action;
         dst.wp.push(wpDst);
       }

@@ -229,14 +229,66 @@ export function taskProblems(task, device) {
     check('params', key, value, profile.params, { wp: null, field: `params.${key}` });
   }
   const waypointParamKeys = categoryModel.missionKeys().waypoint_params;
-  for (const [i, wp] of Object.values(task.wp ?? {}).entries()) {
+  const wps = Object.values(task.wp ?? {});
+  for (const [i, wp] of wps.entries()) {
     for (const [key, value] of Object.entries(wp?.action ?? {})) {
       check('actions', key, value, profile.actions, { wp: i, field: `action.${key}` });
     }
     for (const key of waypointParamKeys) {
-      if (wp?.[key] != null) check('waypoint_params', key, wp[key], profile.waypointParams, { wp: i, field: key });
+      if (wp?.[key] != null) {
+        check('waypoint_params', key, wp[key], profile.waypointParams, { wp: i, field: key });
+        const def = profile.waypointParams[key];
+        const cond = def?.enabled_when;
+        if (cond && profile.params[cond.param]) {
+          const parentDef = profile.params[cond.param];
+          const current = task.params?.[cond.param] ?? parentDef.default;
+          if (current != null && Array.isArray(cond.values) && !cond.values.includes(Number(current))) {
+            const curName = parentDef.options?.find((o) => o.value === Number(current))?.name ?? String(current);
+            const expected = cond.values
+              .map((v) => parentDef.options?.find((o) => o.value === v)?.name ?? String(v))
+              .join(', ');
+            problems.push(
+              problem(PROBLEM_LEVEL.WARNING, task, {
+                wp: i,
+                field: key,
+                message: `'${key}' is ignored when ${cond.param} is ${curName} (only used for ${expected})`,
+              })
+            );
+          }
+        }
+      }
     }
   }
+
+  // Cross-field speed consistency: neither cruising speed nor any waypoint speed may exceed the
+  // route's max_vel (when the profile exposes max_vel and it is set), and no speed may be <= 0.
+  const routeMaxVel = task.params?.max_vel != null ? Number(task.params.max_vel) : null;
+  if (routeMaxVel != null && Number.isFinite(routeMaxVel) && routeMaxVel > 0) {
+    const idleVel = task.params?.idle_vel != null ? Number(task.params.idle_vel) : null;
+    if (idleVel != null && Number.isFinite(idleVel) && idleVel > routeMaxVel) {
+      problems.push(
+        error(task, {
+          wp: null,
+          field: 'params.idle_vel',
+          message: `cruising speed ${idleVel} m/s exceeds route max_vel (${routeMaxVel} m/s)`,
+        })
+      );
+    }
+    for (const [i, wp] of wps.entries()) {
+      if (wp?.speed == null) continue;
+      const spd = Number(wp.speed);
+      if (Number.isFinite(spd) && spd > routeMaxVel) {
+        problems.push(
+          error(task, {
+            wp: i,
+            field: 'speed',
+            message: `waypoint speed ${spd} m/s exceeds route max_vel (${routeMaxVel} m/s)`,
+          })
+        );
+      }
+    }
+  }
+
   problems.push(...geometryProblems(task, device));
   return problems;
 }

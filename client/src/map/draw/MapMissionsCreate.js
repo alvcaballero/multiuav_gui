@@ -8,7 +8,12 @@ import { useSelector, useDispatch } from 'react-redux';
 import { map } from '../core/mapInstance';
 import { findFonts } from '../core/mapUtil';
 import { missionActions } from '../../store';
-import { createFeature, routesToFeature, routeTowaypoints } from '../transform/missionFeatures';
+import {
+  createFeature,
+  routesToLineFeatures,
+  routesToSpeedFeatures,
+  routeTowaypoints,
+} from '../transform/missionFeatures';
 
 class keepValue {
   constructor() {
@@ -43,16 +48,25 @@ export const MapMissionsCreate = () => {
   const clusters = `${id}-points-clusters`;
   const routes = useSelector((state) => state.mission.route);
   const mapDragMode = useSelector((state) => state.mission.mapDragMode);
+  const mapSpeedOverlay = useSelector((state) => state.mission.mapSpeedOverlay);
+  const routeSpeedMeta = useSelector((state) => state.mission.routeSpeedMeta);
   const mapCluster = true;
   const iconScale = 0.6;
   const dispatch = useDispatch();
   const [testkeepValue] = useState(() => new keepValue());
 
-  // Use ref to always have the latest mapDragMode value in MapLibre event handlers
+  // Use refs to always have the latest values in MapLibre event handlers
   const mapDragModeRef = useRef(mapDragMode);
   useEffect(() => {
     mapDragModeRef.current = mapDragMode;
   }, [mapDragMode]);
+
+  const mapSpeedOverlayRef = useRef(mapSpeedOverlay);
+  const routeSpeedMetaRef = useRef(routeSpeedMeta);
+  useEffect(() => {
+    mapSpeedOverlayRef.current = mapSpeedOverlay;
+    routeSpeedMetaRef.current = routeSpeedMeta;
+  }, [mapSpeedOverlay, routeSpeedMeta]);
 
   let canvas = map.getCanvasContainer();
 
@@ -101,7 +115,9 @@ export const MapMissionsCreate = () => {
 
       map.getSource(id).setData({
         type: 'FeatureCollection',
-        features: auxroute.map((route) => routesToFeature(route)),
+        features: mapSpeedOverlayRef.current
+          ? routesToSpeedFeatures(auxroute, routeSpeedMetaRef.current)
+          : auxroute.flatMap((route) => routesToLineFeatures(route)),
       });
     },
     [canvas, testkeepValue, routePoints, id],
@@ -185,15 +201,45 @@ export const MapMissionsCreate = () => {
       source: id,
       id: 'mission-line',
       type: 'line',
+      filter: ['all', ['==', ['get', 'kind'], 'segment'], ['!=', ['get', 'dashed'], true]],
+      paint: {
+        'line-color': ['get', 'color'],
+        'line-width': ['coalesce', ['get', 'width'], 2],
+      },
+    });
+    map.addLayer({
+      source: id,
+      id: 'mission-line-transit',
+      type: 'line',
+      filter: ['all', ['==', ['get', 'kind'], 'segment'], ['==', ['get', 'dashed'], true]],
       paint: {
         'line-color': ['get', 'color'],
         'line-width': 2,
+        'line-dasharray': [2, 2],
+      },
+    });
+    map.addLayer({
+      source: id,
+      id: 'mission-speed-labels',
+      type: 'symbol',
+      filter: ['==', ['get', 'kind'], 'speed-label'],
+      layout: {
+        'text-field': ['get', 'label'],
+        'text-font': findFonts(map),
+        'text-size': 11,
+        'text-allow-overlap': false,
+      },
+      paint: {
+        'text-color': ['get', 'color'],
+        'text-halo-color': 'white',
+        'text-halo-width': 2,
       },
     });
     map.addLayer({
       source: id,
       id: 'mission-title',
       type: 'symbol',
+      filter: ['==', ['get', 'kind'], 'title'],
       layout: {
         'text-field': '{name}',
         'text-font': findFonts(map),
@@ -253,6 +299,12 @@ export const MapMissionsCreate = () => {
       if (map.getLayer('mission-line')) {
         map.removeLayer('mission-line');
       }
+      if (map.getLayer('mission-line-transit')) {
+        map.removeLayer('mission-line-transit');
+      }
+      if (map.getLayer('mission-speed-labels')) {
+        map.removeLayer('mission-speed-labels');
+      }
       if (map.getLayer('mission-title')) {
         map.removeLayer('mission-title');
       }
@@ -298,9 +350,11 @@ export const MapMissionsCreate = () => {
 
     map.getSource(id).setData({
       type: 'FeatureCollection',
-      features: routes.map((route) => routesToFeature(route)),
+      features: mapSpeedOverlay
+        ? routesToSpeedFeatures(routes, routeSpeedMeta)
+        : routes.flatMap((route) => routesToLineFeatures(route)),
     });
-  }, [routes, testkeepValue, routePoints, id]);
+  }, [routes, mapSpeedOverlay, routeSpeedMeta, testkeepValue, routePoints, id]);
 
   return null;
 };

@@ -1,22 +1,36 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import { RuteConvert, nextTaskId } from '../common/util/missionConvert';
+import { hasPerWpSpeed } from '../common/util/speedProfile';
 
 export const applyUavTypeDefaults = createAsyncThunk(
   'mission/applyUavTypeDefaults',
   async ({ routeIndex, uavType, deviceId, uav }) => {
-    // With its device, the allowed route attributes & defaults of what THAT vehicle can carry
-    // (components/mission/missionDefaults.js missionCatalogUrl: same URL, not imported so the
-    // store stays free of components/).
+    // With its device, the allowed route attributes, waypoint params & defaults of what THAT
+    // vehicle can carry (components/mission/missionDefaults.js missionCatalogUrl: same URL,
+    // not imported so the store stays free of components/).
     const query = deviceId != null ? `?deviceId=${deviceId}` : '';
-    const response = await fetch(`/api/category/attributeslist/${uavType}${query}`);
-    if (!response.ok) throw new Error('Failed to fetch attribute defaults');
-    const attrDefs = await response.json();
+    const [attrRes, wpRes] = await Promise.all([
+      fetch(`/api/category/attributeslist/${uavType}${query}`),
+      fetch(`/api/category/waypointparams/${uavType}${query}`),
+    ]);
+    if (!attrRes.ok) throw new Error('Failed to fetch attribute defaults');
+    const attrDefs = await attrRes.json();
+    const wpParamDefs = wpRes.ok ? await wpRes.json() : [];
     const allowedKeys = attrDefs.map((attr) => attr.id);
+    const allowedWpKeys = wpParamDefs.map((p) => p.id);
     const defaults = attrDefs.reduce((acc, attr) => {
       if (attr.default !== undefined) acc[attr.id] = attr.default;
       return acc;
     }, {});
-    return { routeIndex, uav, allowedKeys, defaults };
+    const speedDef = wpParamDefs.find((p) => p.id === 'speed') ?? null;
+    const idleDef = attrDefs.find((a) => a.id === 'idle_vel') ?? null;
+    const maxDef = attrDefs.find((a) => a.id === 'max_vel') ?? null;
+    const speedMeta = {
+      supportsWpSpeed: Boolean(speedDef),
+      minSpeed: speedDef?.min ?? idleDef?.min ?? 0.5,
+      maxSpeed: maxDef?.max ?? speedDef?.max ?? idleDef?.max ?? 15,
+    };
+    return { routeIndex, uav, allowedKeys, allowedWpKeys, defaults, speedMeta };
   },
 );
 
@@ -32,6 +46,12 @@ const { reducer: missionReducerBase, actions } = createSlice({
     groupRouteMode: false,
     // 2D map drag mode: 'locked' (click selects only) | 'waypoint' (drag single WP) | 'route' (drag whole route)
     mapDragMode: 'locked',
+    // 2D map speed color overlay toggle
+    mapSpeedOverlay: false,
+    // Per-route UI toggle for per-waypoint speed editing, keyed by route.task_id
+    perWpSpeedByTask: {},
+    // Per-route speed capability metadata from catalog/device model, keyed by route.task_id
+    routeSpeedMeta: {},
     // Elevation profile cache
     elevation: {
       profile: [], // Array of {name, data, color} for each route
@@ -61,6 +81,13 @@ const { reducer: missionReducerBase, actions } = createSlice({
       state.description = action.payload.description || '';
 
       state.route = RuteConvert(action.payload);
+      state.perWpSpeedByTask = {};
+      state.routeSpeedMeta = {};
+      for (const route of state.route) {
+        if (route.task_id && (hasPerWpSpeed(route) || route.attributes?.mode_speed === 2)) {
+          state.perWpSpeedByTask[route.task_id] = true;
+        }
+      }
 
       if (state.route.length > 0) {
         state.home = state.route[0].wp[0].pos;
@@ -72,6 +99,8 @@ const { reducer: missionReducerBase, actions } = createSlice({
       state.route = [];
       state.attributes = {};
       state.selectpoint = { id: -1 };
+      state.perWpSpeedByTask = {};
+      state.routeSpeedMeta = {};
       // Clear elevation cache
       state.elevation.profile = [];
     },
@@ -93,6 +122,51 @@ const { reducer: missionReducerBase, actions } = createSlice({
         state.mapDragMode = mode;
         state.groupRouteMode = mode === 'route';
       }
+    },
+    setMapSpeedOverlay(state, action) {
+      state.mapSpeedOverlay = Boolean(action.payload);
+    },
+    setPerWpSpeedEnabled(state, action) {
+      const { routeIndex, enabled } = action.payload;
+      const route = state.route[routeIndex];
+      if (!route?.task_id) return;
+      state.perWpSpeedByTask[route.task_id] = Boolean(enabled);
+      if (!enabled) {
+        route.wp.forEach((wp) => {
+          delete wp.speed;
+        });
+        if (route.attributes && 'mode_speed' in route.attributes) {
+          route.attributes.mode_speed = 0;
+        }
+      } else if (route.attributes && 'mode_speed' in route.attributes) {
+        route.attributes.mode_speed = 2;
+      }
+    },
+    applySpeedUpdates(state, action) {
+      const { routeUpdates = [], wpUpdates = [] } = action.payload ?? {};
+      routeUpdates.forEach(({ routeIndex, attributes }) => {
+        const route = state.route[routeIndex];
+        if (!route) return;
+        if (!route.attributes) route.attributes = {};
+        Object.assign(route.attributes, attributes);
+      });
+      const touchedRoutes = new Set();
+      wpUpdates.forEach(({ routeIndex, wpIndex, speed }) => {
+        const wp = state.route[routeIndex]?.wp[wpIndex];
+        if (!wp) return;
+        touchedRoutes.add(routeIndex);
+        if (speed == null) {
+          delete wp.speed;
+        } else {
+          wp.speed = speed;
+        }
+      });
+      touchedRoutes.forEach((routeIndex) => {
+        const route = state.route[routeIndex];
+        if (route?.task_id) {
+          state.perWpSpeedByTask[route.task_id] = hasPerWpSpeed(route);
+        }
+      });
     },
     createNewMission(state, action) {
       state.name = action.payload?.name || 'new Mission';
@@ -175,7 +249,11 @@ const { reducer: missionReducerBase, actions } = createSlice({
     updateWaypoint(state, action) {
       const { routeIndex, wpIndex, field, value } = action.payload;
       if (state.route[routeIndex]?.wp[wpIndex]) {
-        state.route[routeIndex].wp[wpIndex][field] = value;
+        if (value === undefined) {
+          delete state.route[routeIndex].wp[wpIndex][field];
+        } else {
+          state.route[routeIndex].wp[wpIndex][field] = value;
+        }
       }
     },
     updateWaypointPos(state, action) {
@@ -378,11 +456,32 @@ const { reducer: missionReducerBase, actions } = createSlice({
   },
   extraReducers: (builder) => {
     builder.addCase(applyUavTypeDefaults.fulfilled, (state, action) => {
-      const { routeIndex, uav, allowedKeys, defaults } = action.payload;
+      const { routeIndex, uav, allowedKeys, allowedWpKeys, defaults, speedMeta } = action.payload;
       const route = state.route[routeIndex];
       if (!route) return;
       // Ignore stale responses if the user switched UAVs while the request was in flight.
       if (uav !== undefined && route.uav !== uav) return;
+
+      if (route.task_id && speedMeta) {
+        state.routeSpeedMeta[route.task_id] = speedMeta;
+      }
+
+      // Strip unsupported waypoint params (e.g. wp.speed when switching to a v1 robot that
+      // does not support per-waypoint speed), so hidden fields never cause a 400 on load.
+      if (Array.isArray(allowedWpKeys)) {
+        const allowedWp = new Set(allowedWpKeys);
+        const CATALOG_WP_KEYS = ['speed', 'gimbal', 'mode_turn'];
+        for (const wp of route.wp ?? []) {
+          for (const key of CATALOG_WP_KEYS) {
+            if (key in wp && !allowedWp.has(key)) {
+              delete wp[key];
+            }
+          }
+        }
+        if (route.task_id && !allowedWp.has('speed')) {
+          state.perWpSpeedByTask[route.task_id] = false;
+        }
+      }
 
       const current = route.attributes || {};
       const currentKeys = Object.keys(current);

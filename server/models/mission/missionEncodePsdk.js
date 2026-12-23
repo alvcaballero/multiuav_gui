@@ -388,6 +388,11 @@ export function MissionToPsdkV2(task, { missionId = 1 } = {}) {
   // Tracks the last action yaw seen across waypoints for arc-minimisation.
   let prevActionYaw = null;
 
+  // Explicit mode_speed=0 (IDLE) or 1 (IDLE_AND_MAX) disables per-waypoint speed overrides;
+  // omitted or mode_speed=2 (WAYPOINT) honours each waypoint's speed when it differs from idle_vel.
+  const explicitSpeedMode = task.params?.mode_speed;
+  const allowLocalSpeed = explicitSpeedMode == null || Number(explicitSpeedMode) === 2;
+
   const mission = waypoints.map((item, i) => {
     const wireTurn = item.mode_turn ?? defaultTurn;
     let turn_mode = PSDK_CW;
@@ -409,6 +414,9 @@ export function MissionToPsdkV2(task, { missionId = 1 } = {}) {
     if (turn_mode !== PSDK_CW && turn_mode !== PSDK_CCW) {
       throw new RangeError(`MissionToPsdkV2: invalid turn_mode ${turn_mode} at waypoint ${i}`);
     }
+    const wpSpeed =
+      allowLocalSpeed && item.speed != null && Number.isFinite(Number(item.speed)) ? Number(item.speed) : null;
+    const useLocalCruiseVel = wpSpeed !== null && wpSpeed !== idle_vel ? 1 : 0;
     return {
       longitude: item.pos[1],
       latitude: item.pos[0],
@@ -416,8 +424,8 @@ export function MissionToPsdkV2(task, { missionId = 1 } = {}) {
       waypoint_type: traceMode,
       heading_mode: headingMode,
       config: {
-        // use per-waypoint speed only when it differs from idle
-        use_local_cruise_vel: Object.prototype.hasOwnProperty.call(item, 'speed') && item.speed !== idle_vel ? 1 : 0,
+        // use per-waypoint speed only when allowed and it differs from idle
+        use_local_cruise_vel: useLocalCruiseVel,
         use_local_max_vel: 0,
       },
       damping_distance: 0,
@@ -427,7 +435,7 @@ export function MissionToPsdkV2(task, { missionId = 1 } = {}) {
       position_y: 0,
       position_z: 0,
       max_flight_speed: max_vel,
-      auto_flight_speed: item.speed ?? idle_vel,
+      auto_flight_speed: wpSpeed ?? idle_vel,
     };
   });
 

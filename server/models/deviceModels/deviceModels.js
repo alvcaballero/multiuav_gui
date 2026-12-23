@@ -193,8 +193,10 @@ export class deviceModelsModel {
    * vehicle type: nothing is filtered by type, as nothing is gated for an unknown category.
    */
   static missionRestrictionOf(device) {
+    const model = models[device?.deviceModel];
     return {
-      vehicleType: models[device?.deviceModel]?.vehicleType ?? null,
+      vehicleType: model?.vehicleType ?? null,
+      maxSpeed: model?.speeds?.max ?? null,
       allows: (kind, item) => this.allowsMissionItem(device, kind, item),
     };
   }

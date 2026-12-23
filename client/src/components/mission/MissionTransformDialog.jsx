@@ -19,6 +19,7 @@ import {
 import RotateRightIcon from '@mui/icons-material/RotateRight';
 import OpenWithIcon from '@mui/icons-material/OpenWith';
 import HeightIcon from '@mui/icons-material/Height';
+import SpeedIcon from '@mui/icons-material/Speed';
 import { missionActions } from '../../store';
 import { metersOffsetToDeltaLatLng } from '../../common/util/missionGeo';
 import {
@@ -26,6 +27,71 @@ import {
   MAX_ALTITUDE_AGL_M,
   supportsSlopeLimit,
 } from '../../common/util/elevationProfile';
+import {
+  computeSpeedTransform,
+  routeMaxSpeed,
+  WAYPOINT_TYPES,
+} from '../../common/util/speedProfile';
+
+const SPEED_OPERATIONS = [
+  {
+    value: 'setIdleVel',
+    label: 'Set cruising speed (idle_vel)',
+    inputLabel: 'Cruising speed (m/s)',
+    placeholder: 'e.g. 5',
+    description: 'Sets the route default cruising speed (supported by all robots).',
+  },
+  {
+    value: 'setByType',
+    label: 'Set speed by WP type (transit / inspection)',
+    inputLabel: 'Target speed (m/s)',
+    placeholder: 'e.g. 10 for transit, 3 for inspection',
+    description: 'Sets per-waypoint speed on all waypoints with the chosen type.',
+  },
+  {
+    value: 'setRange',
+    label: 'Set speed for WP range (legs)',
+    inputLabel: 'Target speed (m/s)',
+    placeholder: 'e.g. 3',
+    description: 'Sets per-waypoint speed on a slice of waypoints (inclusive, 0-based index).',
+  },
+  {
+    value: 'setAll',
+    label: 'Set fixed speed (all WPs)',
+    inputLabel: 'Target speed (m/s)',
+    placeholder: 'e.g. 6',
+    description: 'Sets every waypoint in the selected route(s) to this exact speed.',
+  },
+  {
+    value: 'scale',
+    label: 'Scale speeds (× factor)',
+    inputLabel: 'Multiplier (e.g. 0.8 or 1.2)',
+    placeholder: 'e.g. 0.8',
+    description:
+      'Multiplies cruising and per-waypoint speeds by a factor, clamped to [min, max speed].',
+  },
+  {
+    value: 'clampMax',
+    label: 'Max speed ceiling (clamp down)',
+    inputLabel: 'Max speed (m/s)',
+    placeholder: 'e.g. 8',
+    description: 'Lowers cruising and waypoint speeds that exceed this ceiling.',
+  },
+  {
+    value: 'clampMin',
+    label: 'Min speed floor (clamp up)',
+    inputLabel: 'Min speed (m/s)',
+    placeholder: 'e.g. 1.5',
+    description: 'Raises cruising and waypoint speeds below this minimum (prevents 0 m/s legs).',
+  },
+  {
+    value: 'clearWpSpeeds',
+    label: 'Clear per-WP speeds (use cruising)',
+    inputLabel: null,
+    placeholder: '',
+    description: 'Removes all per-waypoint speed overrides so routes fly uniformly at idle_vel.',
+  },
+];
 
 const ALTITUDE_OPERATIONS = [
   {
@@ -95,9 +161,10 @@ const MissionTransformDialog = ({ open, onClose }) => {
   const dispatch = useDispatch();
   const routes = useSelector((state) => state.mission.route);
   const elevProfile = useSelector((state) => state.mission.elevation.profile);
+  const routeSpeedMeta = useSelector((state) => state.mission.routeSpeedMeta);
   const origin = useSelector((state) => state.session.scene3d.origin);
 
-  const [mode, setMode] = useState('rotate'); // 'rotate' | 'translate' | 'altitude'
+  const [mode, setMode] = useState('rotate'); // 'rotate' | 'translate' | 'altitude' | 'speed'
   const [translateUnit, setTranslateUnit] = useState('meters'); // 'meters' | 'degrees'
   const [routeIndex, setRouteIndex] = useState(-1);
 
@@ -114,6 +181,58 @@ const MissionTransformDialog = ({ open, onClose }) => {
   const [altitudeOp, setAltitudeOp] = useState('minAgl');
   const [altitudeVal, setAltitudeVal] = useState('');
   const [maxSlopeVal, setMaxSlopeVal] = useState('');
+
+  // Speed state
+  const [speedOp, setSpeedOp] = useState('setByType');
+  const [speedVal, setSpeedVal] = useState('');
+  const [speedWpType, setSpeedWpType] = useState('transit');
+  const [fromWpVal, setFromWpVal] = useState('0');
+  const [toWpVal, setToWpVal] = useState('');
+
+  const selectedSpeedOp =
+    SPEED_OPERATIONS.find((op) => op.value === speedOp) ?? SPEED_OPERATIONS[0];
+  const speedNeedsValue = selectedSpeedOp.inputLabel !== null;
+  const parsedSpeedVal = parseFloat(speedVal);
+
+  const activeMaxSpeedHint = useMemo(() => {
+    const targetRoutes = routeIndex >= 0 && routes[routeIndex] ? [routes[routeIndex]] : routes;
+    if (targetRoutes.length === 0) return null;
+    const limits = targetRoutes.map((r) =>
+      routeMaxSpeed(r, routeSpeedMeta[r.task_id]?.maxSpeed ?? null),
+    );
+    return Math.min(...limits);
+  }, [routes, routeIndex, routeSpeedMeta]);
+
+  const speedPreview = useMemo(() => {
+    if (mode !== 'speed') return null;
+    if (speedNeedsValue && (speedVal === '' || !Number.isFinite(parsedSpeedVal))) return null;
+    const parsedFrom = fromWpVal === '' ? 0 : parseInt(fromWpVal, 10);
+    const parsedTo = toWpVal === '' ? Infinity : parseInt(toWpVal, 10);
+    if (speedOp === 'setRange' && (Number.isNaN(parsedFrom) || Number.isNaN(parsedTo))) {
+      return null;
+    }
+    return computeSpeedTransform(routes, {
+      operation: speedOp,
+      value: parsedSpeedVal,
+      routeIndex,
+      fromWp: parsedFrom,
+      toWp: parsedTo,
+      wpType: speedWpType,
+      routeMetaByTask: routeSpeedMeta,
+    });
+  }, [
+    mode,
+    speedNeedsValue,
+    speedVal,
+    parsedSpeedVal,
+    speedOp,
+    fromWpVal,
+    toWpVal,
+    speedWpType,
+    routes,
+    routeIndex,
+    routeSpeedMeta,
+  ]);
 
   const selectedAltOp =
     ALTITUDE_OPERATIONS.find((op) => op.value === altitudeOp) ?? ALTITUDE_OPERATIONS[0];
@@ -162,6 +281,9 @@ const MissionTransformDialog = ({ open, onClose }) => {
     setDeltaLng('');
     setAltitudeVal('');
     setMaxSlopeVal('');
+    setSpeedVal('');
+    setFromWpVal('0');
+    setToWpVal('');
     onClose();
   };
 
@@ -177,6 +299,9 @@ const MissionTransformDialog = ({ open, onClose }) => {
       } else {
         dispatch(missionActions.applyAltitudeUpdates(altitudePreview.updates));
       }
+    } else if (mode === 'speed') {
+      if (!speedPreview || speedPreview.error || speedPreview.affectedCount === 0) return;
+      dispatch(missionActions.applySpeedUpdates(speedPreview));
     } else if (translateUnit === 'meters') {
       const east = parseFloat(dx);
       const north = parseFloat(dy);
@@ -197,6 +322,9 @@ const MissionTransformDialog = ({ open, onClose }) => {
     if (mode === 'altitude') {
       return !altitudePreview || altitudePreview.affectedCount === 0;
     }
+    if (mode === 'speed') {
+      return !speedPreview || Boolean(speedPreview.error) || speedPreview.affectedCount === 0;
+    }
     if (translateUnit === 'meters') {
       return dx === '' || dy === '' || isNaN(parseFloat(dx)) || isNaN(parseFloat(dy));
     }
@@ -209,7 +337,7 @@ const MissionTransformDialog = ({ open, onClose }) => {
   };
 
   return (
-    <Dialog open={open} onClose={handleClose} maxWidth="xs" fullWidth>
+    <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
       <DialogTitle>Transform Mission</DialogTitle>
       <DialogContent>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>
@@ -222,16 +350,20 @@ const MissionTransformDialog = ({ open, onClose }) => {
             size="small"
           >
             <ToggleButton value="rotate">
-              <RotateRightIcon sx={{ mr: 0.75 }} fontSize="small" />
+              <RotateRightIcon sx={{ mr: 0.5 }} fontSize="small" />
               Rotate
             </ToggleButton>
             <ToggleButton value="translate">
-              <OpenWithIcon sx={{ mr: 0.75 }} fontSize="small" />
+              <OpenWithIcon sx={{ mr: 0.5 }} fontSize="small" />
               Translate
             </ToggleButton>
             <ToggleButton value="altitude">
-              <HeightIcon sx={{ mr: 0.75 }} fontSize="small" />
+              <HeightIcon sx={{ mr: 0.5 }} fontSize="small" />
               Altitude
+            </ToggleButton>
+            <ToggleButton value="speed">
+              <SpeedIcon sx={{ mr: 0.5 }} fontSize="small" />
+              Speed
             </ToggleButton>
           </ToggleButtonGroup>
 
@@ -408,6 +540,125 @@ const MissionTransformDialog = ({ open, onClose }) => {
                   {altitudePreview.skippedNoTerrain > 0 && (
                     <Typography variant="caption" color="warning.main">
                       {`Terrain data unavailable for ${altitudePreview.skippedNoTerrain} waypoint(s) — they will be skipped.`}
+                    </Typography>
+                  )}
+                </Box>
+              )}
+            </>
+          )}
+
+          {/* Speed inputs */}
+          {mode === 'speed' && (
+            <>
+              <FormControl size="small" fullWidth>
+                <InputLabel>Operation</InputLabel>
+                <Select
+                  value={speedOp}
+                  label="Operation"
+                  onChange={(e) => setSpeedOp(e.target.value)}
+                >
+                  {SPEED_OPERATIONS.map((op) => (
+                    <MenuItem key={op.value} value={op.value}>
+                      {op.label}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+
+              <Typography variant="caption" color="text.secondary">
+                {selectedSpeedOp.description}
+                {activeMaxSpeedHint != null && speedOp !== 'clearWpSpeeds' && speedOp !== 'scale'
+                  ? ` Max allowed: ${activeMaxSpeedHint} m/s.`
+                  : ''}
+              </Typography>
+
+              {speedNeedsValue && (
+                <TextField
+                  label={selectedSpeedOp.inputLabel}
+                  placeholder={selectedSpeedOp.placeholder}
+                  type="number"
+                  size="small"
+                  value={speedVal}
+                  onChange={(e) => setSpeedVal(e.target.value)}
+                  error={Boolean(speedPreview?.error)}
+                  helperText={speedPreview?.error || undefined}
+                  slotProps={{
+                    htmlInput: {
+                      step: speedOp === 'scale' ? 0.1 : 0.5,
+                      min: speedOp === 'scale' ? 0.1 : 0.5,
+                      max: speedOp === 'scale' ? undefined : (activeMaxSpeedHint ?? undefined),
+                    },
+                  }}
+                  fullWidth
+                />
+              )}
+
+              {speedOp === 'setByType' && (
+                <FormControl size="small" fullWidth>
+                  <InputLabel>Waypoint type</InputLabel>
+                  <Select
+                    value={speedWpType}
+                    label="Waypoint type"
+                    onChange={(e) => setSpeedWpType(e.target.value)}
+                  >
+                    {WAYPOINT_TYPES.map((t) => (
+                      <MenuItem key={t.value} value={t.value}>
+                        {t.label}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              )}
+
+              {speedOp === 'setRange' && (
+                <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1 }}>
+                  <TextField
+                    label="From WP (0-based)"
+                    type="number"
+                    size="small"
+                    value={fromWpVal}
+                    onChange={(e) => setFromWpVal(e.target.value)}
+                    slotProps={{ htmlInput: { min: 0, step: 1 } }}
+                  />
+                  <TextField
+                    label="To WP (empty = last)"
+                    type="number"
+                    size="small"
+                    value={toWpVal}
+                    onChange={(e) => setToWpVal(e.target.value)}
+                    slotProps={{ htmlInput: { min: 0, step: 1 } }}
+                  />
+                </Box>
+              )}
+
+              {speedPreview && !speedPreview.error && (
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                  <Typography
+                    variant="caption"
+                    color={speedPreview.affectedCount > 0 ? 'primary' : 'text.secondary'}
+                    sx={{ fontWeight: 500 }}
+                  >
+                    {speedPreview.affectedCount > 0
+                      ? [
+                          speedPreview.routeUpdates.length > 0
+                            ? `${speedPreview.routeUpdates.length} route(s)`
+                            : null,
+                          speedPreview.wpUpdates.length > 0
+                            ? `${speedPreview.wpUpdates.length} waypoint(s)`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' and ') + ' will be updated.'
+                      : 'No speed changes needed.'}
+                  </Typography>
+                  {speedPreview.clampedCount > 0 && (
+                    <Typography variant="caption" color="info.main">
+                      {`${speedPreview.clampedCount} value(s) clamped to [min, max speed].`}
+                    </Typography>
+                  )}
+                  {speedPreview.skippedUnsupported > 0 && (
+                    <Typography variant="caption" color="warning.main">
+                      {`${speedPreview.skippedUnsupported} route(s) skipped: their robot/interface does not support per-waypoint speed.`}
                     </Typography>
                   )}
                 </Box>

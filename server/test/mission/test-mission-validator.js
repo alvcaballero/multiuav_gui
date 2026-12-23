@@ -177,3 +177,95 @@ describe('missionValidator: the bare LoadMission (MCP load_mission_to_uav) is re
     assert.match(response.msg, /^Mission refused: T1 · wp 1 · action\.gimbal: .*needs capability 'gimbal'/);
   });
 });
+
+describe('missionValidator: speed bounds and cross-field consistency', () => {
+  const SPEED_DEVICES = {
+    ...DEVICES,
+    m300_1: { id: 910, name: 'm300_1', category: 'dji_M300_PSDK', protocol: 'ros2', deviceModel: 'dji_M300', attributes: {} },
+    m210_1: { id: 911, name: 'm210_1', category: 'dji_M210_noetic', protocol: 'ros', deviceModel: 'dji_M210', attributes: {} },
+  };
+  const findSpeedDevice = async (name) => SPEED_DEVICES[name] ?? null;
+  const speedErrors = async (m) =>
+    (await missionProblems(m, findSpeedDevice)).problems.filter((p) => p.level === PROBLEM_LEVEL.ERROR);
+
+  test('speed 0 on a waypoint is rejected', async () => {
+    const errs = await speedErrors(mission('m300_1', { params: { idle_vel: 5, max_vel: 12 }, wps: [wp(), wp(null, { speed: 0 })] }));
+    assert.equal(errs.length, 1);
+    assert.equal(errs[0].field, 'speed');
+    assert.match(errs[0].message, /below the minimum/);
+  });
+
+  test('wp.speed exceeding route max_vel is rejected', async () => {
+    const errs = await speedErrors(mission('m300_1', { params: { idle_vel: 5, max_vel: 8 }, wps: [wp(), wp(null, { speed: 10 })] }));
+    assert.equal(errs.length, 1);
+    assert.equal(errs[0].field, 'speed');
+    assert.match(errs[0].message, /exceeds route max_vel \(8 m\/s\)/);
+  });
+
+  test('idle_vel exceeding route max_vel is rejected', async () => {
+    const errs = await speedErrors(mission('m300_1', { params: { idle_vel: 10, max_vel: 8 }, wps: [wp(), wp()] }));
+    assert.equal(errs.length, 1);
+    assert.equal(errs[0].field, 'params.idle_vel');
+    assert.match(errs[0].message, /exceeds route max_vel \(8 m\/s\)/);
+  });
+
+  test('max_vel exceeding device model speeds.max (15 m/s for DJI M300) is rejected', async () => {
+    const errs = await speedErrors(mission('m300_1', { params: { idle_vel: 5, max_vel: 18 }, wps: [wp(), wp()] }));
+    assert.equal(errs.length, 1);
+    assert.equal(errs[0].field, 'params.max_vel');
+    assert.match(errs[0].message, /above the maximum 15/);
+  });
+
+  test('per-waypoint speed on a v1 robot (dji_M210_noetic) is rejected', async () => {
+    const errs = await speedErrors(mission('m210_1', { params: { idle_vel: 5 }, wps: [wp(), wp(null, { speed: 4 })] }));
+    assert.equal(errs.length, 1);
+    assert.equal(errs[0].field, 'speed');
+    assert.match(errs[0].message, /does not encode 'speed'/);
+  });
+
+  test('wp.yaw warns when mode_yaw is Auto or Fixed, and is clean in Waypoint custom (3)', async () => {
+    const resAuto = await missionProblems(
+      mission('m300_1', { params: { mode_yaw: 0, idle_vel: 5, max_vel: 12 }, wps: [wp(null, { yaw: 90 }), wp()] }),
+      findSpeedDevice
+    );
+    assert.equal(resAuto.ok, true);
+    assert.equal(resAuto.problems.length, 1);
+    assert.equal(resAuto.problems[0].level, PROBLEM_LEVEL.WARNING);
+    assert.equal(resAuto.problems[0].field, 'yaw');
+    assert.match(resAuto.problems[0].message, /ignored when mode_yaw is Auto/);
+
+    const resCustom = await missionProblems(
+      mission('m300_1', { params: { mode_yaw: 3, idle_vel: 5, max_vel: 12 }, wps: [wp(null, { yaw: 90 }), wp()] }),
+      findSpeedDevice
+    );
+    assert.equal(resCustom.ok, true);
+    assert.equal(resCustom.problems.length, 0);
+  });
+
+  test('wp.speed warns on PSDK when mode_speed is Idle (0), clean in Waypoint speed (2) and on MAVLink', async () => {
+    const resIdle = await missionProblems(
+      mission('m300_1', { params: { mode_speed: 0, idle_vel: 5, max_vel: 12 }, wps: [wp(), wp(null, { speed: 4 })] }),
+      findSpeedDevice
+    );
+    assert.equal(resIdle.ok, true);
+    assert.equal(resIdle.problems.length, 1);
+    assert.equal(resIdle.problems[0].level, PROBLEM_LEVEL.WARNING);
+    assert.equal(resIdle.problems[0].field, 'speed');
+    assert.match(resIdle.problems[0].message, /ignored when mode_speed is Idle speed/);
+
+    const resWp = await missionProblems(
+      mission('m300_1', { params: { mode_speed: 2, idle_vel: 5, max_vel: 12 }, wps: [wp(), wp(null, { speed: 4 })] }),
+      findSpeedDevice
+    );
+    assert.equal(resWp.ok, true);
+    assert.equal(resWp.problems.length, 0);
+
+    // MAVLink has no mode_speed param: wp.speed is valid without warning
+    const resMavlink = await missionProblems(
+      mission('x500_1', { params: { idle_vel: 5 }, wps: [wp(), wp(null, { speed: 4 })] }),
+      findSpeedDevice
+    );
+    assert.equal(resMavlink.ok, true);
+    assert.equal(resMavlink.problems.length, 0);
+  });
+});

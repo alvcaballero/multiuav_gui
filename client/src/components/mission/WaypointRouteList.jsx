@@ -6,7 +6,9 @@ import {
   Box,
   Button,
   IconButton,
+  InputAdornment,
   TextField,
+  Tooltip,
   Accordion,
   AccordionSummary,
   AccordionDetails,
@@ -30,9 +32,11 @@ import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import AddIcon from '@mui/icons-material/Add';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
+import NotesIcon from '@mui/icons-material/NotesOutlined';
 import useWaypoint from './useWaypoint';
 import { missionCatalogUrl } from './missionDefaults';
 import { latLonToXyz, xyzToLatLon } from '../../common/util/missionGeo';
+import { speedViolation, WAYPOINT_TYPES } from '../../common/util/speedProfile';
 
 const useStyles = makeStyles()((theme) => ({
   list: {
@@ -150,16 +154,25 @@ const ActionValueField = ({ payload, value, onCommit, disabled = false }) => {
   );
 };
 
-// Renders a per-waypoint param (speed, gimbal, mode_turn...) from its catalog def
+// Renders a per-waypoint param (speed, yaw, gimbal, mode_turn...) from its catalog def
 // (type/min/max/step/unit/options). Number → clamped numeric field; select → dropdown.
-// Which params appear is driven entirely by the category profile's waypoint_params.
-const WaypointParamField = ({ def, value, onCommit, disabled = false }) => {
-  const initial = value ?? def.default ?? 0;
-  const [draft, setDraft] = useState(initial);
+// For optional fields (`speed`, `yaw`), leaving the input blank clears the value (speed inherits
+// route idle_vel; yaw becomes null = no heading), and `speed` is guarded against <= 0 and > maxVel.
+const WaypointParamField = ({
+  def,
+  value,
+  maxVel = null,
+  idleVel = null,
+  onCommit,
+  disabled = false,
+}) => {
+  const isSpeed = def.id === 'speed';
+  const isOptional = isSpeed || def.id === 'yaw';
+  const [draft, setDraft] = useState(isOptional ? (value ?? '') : (value ?? def.default ?? 0));
 
   React.useEffect(() => {
-    setDraft(value ?? def.default ?? 0);
-  }, [value, def]);
+    setDraft(isOptional ? (value ?? '') : (value ?? def.default ?? 0));
+  }, [value, def, isOptional]);
 
   if (def.type === 'select') {
     return (
@@ -183,63 +196,85 @@ const WaypointParamField = ({ def, value, onCommit, disabled = false }) => {
     );
   }
 
+  const effectiveMin = isSpeed ? Math.max(def.min ?? 0.5, 0.1) : def.min;
+  const effectiveMax =
+    isSpeed && maxVel != null && def.max != null
+      ? Math.min(def.max, maxVel)
+      : isSpeed && maxVel != null
+        ? maxVel
+        : def.max;
+
   const clamp = (n) => {
     let v = Number(n);
-    if (Number.isNaN(v)) v = def.default ?? 0;
-    if (def.min != null && v < def.min) v = def.min;
-    if (def.max != null && v > def.max) v = def.max;
+    if (Number.isNaN(v)) v = def.default ?? effectiveMin ?? 0;
+    if (effectiveMin != null && v < effectiveMin) v = effectiveMin;
+    if (effectiveMax != null && v > effectiveMax) v = effectiveMax;
     return v;
   };
 
+  const speedErr = isSpeed && draft !== '' ? speedViolation(draft, effectiveMax) : null;
+  // Strip trailing "(unit)" from label when the unit is already shown in the endAdornment.
+  const fieldLabel =
+    def.unit && def.name?.endsWith(`(${def.unit})`)
+      ? def.name.slice(0, -`(${def.unit})`.length).trim()
+      : def.name;
+
   return (
     <TextField
-      required
+      required={!isOptional}
       fullWidth
       size="small"
-      label={def.name}
+      label={fieldLabel}
+      placeholder={isSpeed && idleVel != null ? `${idleVel} (cruise)` : undefined}
       type="number"
       variant="outlined"
       disabled={disabled}
       value={draft}
+      error={Boolean(speedErr)}
+      helperText={speedErr || undefined}
       slotProps={{
-        htmlInput: { min: def.min, max: def.max, step: def.step },
-        input: def.unit ? { endAdornment: def.unit } : undefined,
+        htmlInput: { min: effectiveMin, max: effectiveMax, step: def.step },
+        inputLabel: isOptional ? { shrink: true } : undefined,
+        input: def.unit
+          ? { endAdornment: <InputAdornment position="end">{def.unit}</InputAdornment> }
+          : undefined,
       }}
       onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => onCommit(clamp(draft))}
+      onBlur={() => {
+        if (isOptional && (draft === '' || draft === null)) {
+          const cleared = isSpeed ? undefined : null;
+          if (value !== cleared) onCommit(cleared);
+          return;
+        }
+        const clamped = clamp(draft);
+        setDraft(clamped);
+        onCommit(clamped);
+      }}
     />
   );
 };
 
-// Controlled yaw field: empty draft commits `null` (no heading), never a stray 0.
-// Resyncs on external changes (e.g. map drag) via the value effect below.
-const YawField = ({ value, onCommit, disabled = false }) => {
-  const [draft, setDraft] = useState(value ?? '');
-
-  React.useEffect(() => {
-    setDraft(value ?? '');
-  }, [value]);
-
-  return (
-    <TextField
-      fullWidth
-      size="small"
-      disabled={disabled}
-      label="Yaw"
-      type="number"
-      variant="outlined"
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => onCommit(draft === '' ? null : Number(draft))}
-    />
-  );
+// Evaluates catalog `enabledWhen` (e.g. yaw only when mode_yaw === 3) and the route speed toggle.
+const isWpParamVisible = (def, routeAttributes, perWpSpeedEnabled) => {
+  if (def.id === 'speed' && !perWpSpeedEnabled) return false;
+  if (def.enabledWhen) {
+    const { param, values } = def.enabledWhen;
+    const current = routeAttributes?.[param];
+    if (current != null && Array.isArray(values) && !values.includes(Number(current))) {
+      return false;
+    }
+  }
+  return true;
 };
 
 const WaypointRouteList = ({
   routeIndex,
   indexWp,
   waypoint,
+  routeAttributes,
   idleVel,
+  maxVel = null,
+  perWpSpeedEnabled = false,
   uavType,
   deviceId,
   expanded,
@@ -258,7 +293,9 @@ const WaypointRouteList = ({
   const [newactionid, setNewactionid] = useState(0);
   const [posInput, setPosInput] = useState({ lat: '', lon: '', alt: '' });
   const [xyzInput, setXyzInput] = useState({ x: '', y: '', z: '' });
+  const [notesDraft, setNotesDraft] = useState(waypoint.notes ?? '');
   const [menuAnchorEl, setMenuAnchorEl] = useState(null);
+  const [typeMenuAnchorEl, setTypeMenuAnchorEl] = useState(null);
   // Action metadata (payload type/range/unit) keyed by action name, from the catalog
   const [actionDefs, setActionDefs] = useState({});
   // Per-waypoint param defs (speed, gimbal, mode_turn...) from the catalog profile
@@ -298,7 +335,7 @@ const WaypointRouteList = ({
     };
   }, [isOpen, uavType, deviceId, actionsUrl]);
 
-  // Keep posInput / xyzInput in sync when waypoint or origin updates externally
+  // Keep posInput / xyzInput / notesDraft in sync when waypoint or origin updates externally
   React.useEffect(() => {
     if (!isOpen) return;
     setPosInput({
@@ -309,7 +346,8 @@ const WaypointRouteList = ({
     if (xyz) {
       setXyzInput({ x: xyz.x, y: xyz.y, z: xyz.z });
     }
-  }, [wpLat, wpLon, wpAlt, xyz, isOpen]);
+    setNotesDraft(waypoint.notes ?? '');
+  }, [wpLat, wpLon, wpAlt, xyz, waypoint.notes, isOpen]);
 
   const handleChange_wp = (_, isExpanded) => {
     // closing the WP keeps the parent route open
@@ -344,6 +382,55 @@ const WaypointRouteList = ({
         <Typography variant="body2" sx={{ flexShrink: 0 }}>
           {`WP ${indexWp}`}
         </Typography>
+        {waypoint.type && (
+          <Tooltip
+            title={`Type: ${WAYPOINT_TYPES.find((t) => t.value === waypoint.type)?.label ?? waypoint.type}`}
+          >
+            <Chip
+              size="small"
+              color={WAYPOINT_TYPES.find((t) => t.value === waypoint.type)?.color ?? 'default'}
+              variant="outlined"
+              label={WAYPOINT_TYPES.find((t) => t.value === waypoint.type)?.short ?? waypoint.type}
+              sx={{
+                ml: 0.75,
+                height: 20,
+                fontSize: '0.68rem',
+              }}
+            />
+          </Tooltip>
+        )}
+        {!xyz && Number.isFinite(Number(wpAlt)) && (
+          <Chip
+            size="small"
+            variant="outlined"
+            label={`${Number(Number(wpAlt).toFixed(1))} m`}
+            sx={{
+              ml: 0.75,
+              height: 20,
+              fontFamily: 'monospace',
+              fontSize: '0.7rem',
+            }}
+          />
+        )}
+        {waypoint.speed != null && (
+          <Chip
+            size="small"
+            color={speedViolation(waypoint.speed, maxVel) ? 'error' : 'primary'}
+            variant={speedViolation(waypoint.speed, maxVel) ? 'filled' : 'outlined'}
+            label={`${waypoint.speed} m/s`}
+            sx={{
+              ml: 0.75,
+              height: 20,
+              fontFamily: 'monospace',
+              fontSize: '0.7rem',
+            }}
+          />
+        )}
+        {waypoint.notes && (
+          <Tooltip title={waypoint.notes}>
+            <NotesIcon sx={{ ml: 0.75, fontSize: 16, color: 'text.secondary', flexShrink: 0 }} />
+          </Tooltip>
+        )}
         {xyz && (
           <Chip
             size="small"
@@ -436,6 +523,90 @@ const WaypointRouteList = ({
       <AccordionDetails className={classes.details}>
         {isOpen && (
           <>
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+              {waypoint.type ? (
+                <Chip
+                  size="small"
+                  color={WAYPOINT_TYPES.find((t) => t.value === waypoint.type)?.color ?? 'default'}
+                  variant="outlined"
+                  label={
+                    WAYPOINT_TYPES.find((t) => t.value === waypoint.type)?.label ?? waypoint.type
+                  }
+                  onClick={NoEdit ? undefined : (e) => setTypeMenuAnchorEl(e.currentTarget)}
+                  onDelete={NoEdit ? undefined : () => updateField('type', undefined)}
+                  sx={{ height: 24, fontSize: '0.75rem', flexShrink: 0 }}
+                />
+              ) : (
+                <Stack direction="row" spacing={0.25} sx={{ alignItems: 'center', flexShrink: 0 }}>
+                  <Typography variant="caption" color="text.secondary">
+                    Type
+                  </Typography>
+                  {!NoEdit && (
+                    <IconButton
+                      size="small"
+                      sx={{ p: 0.25 }}
+                      onClick={(e) => setTypeMenuAnchorEl(e.currentTarget)}
+                      title="Set waypoint type"
+                    >
+                      <AddCircleIcon sx={{ fontSize: 18 }} />
+                    </IconButton>
+                  )}
+                </Stack>
+              )}
+              <Menu
+                open={Boolean(typeMenuAnchorEl)}
+                anchorEl={typeMenuAnchorEl}
+                onClose={() => setTypeMenuAnchorEl(null)}
+              >
+                {WAYPOINT_TYPES.map((t) => (
+                  <MenuItem
+                    key={t.value}
+                    dense
+                    selected={waypoint.type === t.value}
+                    onClick={() => {
+                      setTypeMenuAnchorEl(null);
+                      updateField('type', t.value);
+                    }}
+                  >
+                    {t.label}
+                  </MenuItem>
+                ))}
+                {waypoint.type && (
+                  <>
+                    <Divider />
+                    <MenuItem
+                      dense
+                      onClick={() => {
+                        setTypeMenuAnchorEl(null);
+                        updateField('type', undefined);
+                      }}
+                    >
+                      Clear type
+                    </MenuItem>
+                  </>
+                )}
+              </Menu>
+              <TextField
+                fullWidth
+                size="small"
+                variant="standard"
+                placeholder="Add note…"
+                disabled={NoEdit}
+                value={notesDraft}
+                onChange={(e) => setNotesDraft(e.target.value)}
+                onBlur={() => {
+                  const trimmed = notesDraft.trim();
+                  const next = trimmed || undefined;
+                  if (next !== waypoint.notes) updateField('notes', next);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') e.currentTarget.blur();
+                }}
+                slotProps={{
+                  htmlInput: { style: { fontSize: '0.8rem', paddingBlock: 2 } },
+                }}
+              />
+            </Stack>
             <Box>
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
                 {coordMode === 'xyz'
@@ -525,6 +696,9 @@ const WaypointRouteList = ({
                     label="Altitude"
                     type="number"
                     variant="outlined"
+                    slotProps={{
+                      input: { endAdornment: <InputAdornment position="end">m</InputAdornment> },
+                    }}
                     value={posInput.alt}
                     onChange={(e) => setPosInput((p) => ({ ...p, alt: e.target.value }))}
                     onBlur={handlePositionCommit}
@@ -533,26 +707,25 @@ const WaypointRouteList = ({
                 </Box>
               )}
             </Box>
-            <Box className={classes.paramsGrid}>
-              {/* Yaw is intrinsic to every aerial robot — always shown, but optional:
-                  empty means "no heading set", distinct from an explicit 0 (north). */}
-              <YawField
-                disabled={NoEdit}
-                value={waypoint.yaw}
-                onCommit={(v) => updateField('yaw', v)}
-              />
-              {/* Speed / Gimbal / Turn (etc.) come from the catalog per-waypoint params. */}
-              {wpParams.map((p) => (
-                <WaypointParamField
-                  key={p.id}
-                  // speed inherits the route's idle_vel as its shown default
-                  def={p.id === 'speed' && idleVel != null ? { ...p, default: idleVel } : p}
-                  value={waypoint[p.id]}
-                  onCommit={(v) => updateField(p.id, v)}
-                  disabled={NoEdit}
-                />
-              ))}
-            </Box>
+            {wpParams.some((p) => isWpParamVisible(p, routeAttributes, perWpSpeedEnabled)) && (
+              <Box className={classes.paramsGrid}>
+                {/* Per-waypoint params (yaw, speed, gimbal, mode_turn...) from the catalog,
+                    hidden when their catalog `enabledWhen` or per-WP speed toggle does not apply. */}
+                {wpParams
+                  .filter((p) => isWpParamVisible(p, routeAttributes, perWpSpeedEnabled))
+                  .map((p) => (
+                    <WaypointParamField
+                      key={p.id}
+                      def={p}
+                      value={waypoint[p.id]}
+                      idleVel={idleVel}
+                      maxVel={maxVel}
+                      onCommit={(v) => updateField(p.id, v)}
+                      disabled={NoEdit}
+                    />
+                  ))}
+              </Box>
+            )}
             <Box>
               <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', mb: 0.5 }}>
                 <Typography variant="caption" color="text.secondary">

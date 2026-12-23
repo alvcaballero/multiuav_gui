@@ -6,7 +6,9 @@ import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import TerrainIcon from '@mui/icons-material/Terrain';
 import BarChartIcon from '@mui/icons-material/BarChart';
+import SpeedIcon from '@mui/icons-material/Speed';
 import MissionElevation from './MissionElevation';
+import MissionSpeedProfile from './MissionSpeedProfile';
 import MissionStats, { computeMissionStats, formatDistance, formatTime } from './MissionStats';
 import { DOCK_BAR_HEIGHT } from './missionDefaults';
 import {
@@ -14,6 +16,7 @@ import {
   highAltitudePoints,
   lowClearancePoints,
 } from '../../common/util/elevationProfile';
+import { buildSpeedProfile } from '../../common/util/speedProfile';
 
 const MIN_DOCK_HEIGHT = 180;
 const COLLAPSE_THRESHOLD = 100;
@@ -29,10 +32,21 @@ const MissionBottomDock = memo(
 
     const missionRoutes = useSelector((state) => state.mission.route);
     const elevProfile = useSelector((state) => state.mission.elevation.profile);
+    const routeSpeedMeta = useSelector((state) => state.mission.routeSpeedMeta);
 
     const lowCount = useMemo(() => lowClearancePoints(elevProfile).length, [elevProfile]);
     const highCount = useMemo(() => highAltitudePoints(elevProfile).length, [elevProfile]);
     const stats = useMemo(() => computeMissionStats(missionRoutes), [missionRoutes]);
+    const speedProfile = useMemo(
+      () => buildSpeedProfile(missionRoutes, routeSpeedMeta),
+      [missionRoutes, routeSpeedMeta],
+    );
+    const speedSummary = useMemo(() => {
+      if (speedProfile.minSpeed === null || speedProfile.maxSpeed === null) return null;
+      return speedProfile.minSpeed === speedProfile.maxSpeed
+        ? `${speedProfile.minSpeed} m/s`
+        : `${speedProfile.minSpeed}–${speedProfile.maxSpeed} m/s`;
+    }, [speedProfile]);
 
     const statsSummary = useMemo(() => {
       if (!stats) return null;
@@ -220,6 +234,55 @@ const MissionBottomDock = memo(
             <Box
               role="button"
               tabIndex={0}
+              onClick={() => handleTabClick('speed')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleTabClick('speed');
+                }
+              }}
+              sx={{
+                height: '100%',
+                px: 1,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 0.75,
+                cursor: 'pointer',
+                borderBottom: 2,
+                borderColor: open && activeTab === 'speed' ? 'primary.main' : 'transparent',
+                color: open && activeTab === 'speed' ? 'primary.main' : 'text.primary',
+                '&:hover': { backgroundColor: 'action.hover' },
+              }}
+            >
+              <SpeedIcon fontSize="small" />
+              <Typography
+                variant="body2"
+                sx={{ fontWeight: open && activeTab === 'speed' ? 600 : 500 }}
+              >
+                Speed
+              </Typography>
+              {speedProfile.invalidPoints.length > 0 ? (
+                <Chip
+                  size="small"
+                  color="error"
+                  label={`⚠ ${speedProfile.invalidPoints.length} invalid`}
+                  sx={{ height: 22, fontSize: '0.75rem', cursor: 'pointer' }}
+                />
+              ) : (
+                speedSummary && (
+                  <Chip
+                    size="small"
+                    variant="outlined"
+                    label={speedSummary}
+                    sx={{ height: 22, fontSize: '0.75rem', cursor: 'pointer' }}
+                  />
+                )
+              )}
+            </Box>
+
+            <Box
+              role="button"
+              tabIndex={0}
               onClick={() => handleTabClick('stats')}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
@@ -291,6 +354,16 @@ const MissionBottomDock = memo(
               }}
             >
               <MissionStats />
+            </Box>
+            <Box
+              sx={{
+                flex: 1,
+                overflow: 'hidden',
+                display: activeTab === 'speed' ? 'flex' : 'none',
+                flexDirection: 'column',
+              }}
+            >
+              <MissionSpeedProfile active={open && activeTab === 'speed'} />
             </Box>
             <Box
               sx={{

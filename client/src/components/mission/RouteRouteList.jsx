@@ -6,10 +6,13 @@ import {
   Autocomplete,
   Box,
   Button,
+  Checkbox,
   Chip,
+  FormControlLabel,
   IconButton,
   Stack,
   TextField,
+  Tooltip,
   Accordion,
   AccordionSummary,
   AccordionDetails,
@@ -25,6 +28,7 @@ import ExpandMore from '@mui/icons-material/ExpandMore';
 import SelectField from '../../common/components/SelectField';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import DeleteIcon from '@mui/icons-material/Delete';
+import HelpOutlineIcon from '@mui/icons-material/HelpOutlineOutlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import { routeColor, routeColorKey } from '../../common/util/styles/routeColors';
 import { map } from '../../map/core/mapInstance';
@@ -33,6 +37,7 @@ import { missionActions } from '../../store';
 import { applyUavTypeDefaults } from '../../store/mission';
 import { useAsyncTask } from '../../reactHelper';
 import { TASK_ACTION_SUGGESTIONS, missionCatalogUrl } from './missionDefaults';
+import { hasPerWpSpeed, routeMaxSpeed, speedViolation } from '../../common/util/speedProfile';
 
 const useStyles = makeStyles()((theme) => ({
   list: {
@@ -71,18 +76,44 @@ const useStyles = makeStyles()((theme) => ({
   },
 }));
 
-const AttributeField = ({ attrDef, value, uavType, deviceId, onChange, disabled = false }) => {
+const AttributeField = ({
+  attrDef,
+  value,
+  uavType,
+  deviceId,
+  maxOverride = null,
+  onChange,
+  disabled = false,
+}) => {
   const { classes } = useStyles();
+  const [draft, setDraft] = useState(value ?? attrDef.default ?? 0);
+
+  useEffect(() => {
+    setDraft(value ?? attrDef.default ?? 0);
+  }, [value, attrDef.default]);
 
   if (attrDef.type === 'number') {
+    const effectiveMax =
+      maxOverride != null && attrDef.max != null
+        ? Math.min(attrDef.max, maxOverride)
+        : (maxOverride ?? attrDef.max);
+    const effectiveMin =
+      attrDef.id === 'idle_vel' || attrDef.id === 'max_vel'
+        ? Math.max(attrDef.min ?? 0.5, 0.1)
+        : attrDef.min;
+
     // Clamp to the catalog [min,max] on blur so the committed value is firmware-valid.
     const clamp = (raw) => {
       let v = Number(raw);
-      if (Number.isNaN(v)) v = attrDef.default ?? 0;
-      if (attrDef.min != null && v < attrDef.min) v = attrDef.min;
-      if (attrDef.max != null && v > attrDef.max) v = attrDef.max;
+      if (Number.isNaN(v)) v = attrDef.default ?? effectiveMin ?? 0;
+      if (effectiveMin != null && v < effectiveMin) v = effectiveMin;
+      if (effectiveMax != null && v > effectiveMax) v = effectiveMax;
       return v;
     };
+
+    const isSpeedAttr = attrDef.id === 'idle_vel' || attrDef.id === 'max_vel';
+    const currentError = isSpeedAttr ? speedViolation(draft, effectiveMax) : null;
+
     return (
       <TextField
         fullWidth
@@ -90,12 +121,19 @@ const AttributeField = ({ attrDef, value, uavType, deviceId, onChange, disabled 
         disabled={disabled}
         type="number"
         className={classes.attributeValue}
-        defaultValue={value ?? attrDef.default ?? 0}
+        value={draft}
+        error={Boolean(currentError)}
+        helperText={currentError || undefined}
         slotProps={{
-          htmlInput: { min: attrDef.min, max: attrDef.max, step: attrDef.step },
+          htmlInput: { min: effectiveMin, max: effectiveMax, step: attrDef.step },
           input: attrDef.unit ? { endAdornment: attrDef.unit } : undefined,
         }}
-        onBlur={(e) => onChange(clamp(e.target.value))}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={(e) => {
+          const clamped = clamp(e.target.value);
+          setDraft(clamped);
+          onChange(clamped);
+        }}
       />
     );
   }
@@ -197,7 +235,45 @@ const RouteFields = ({ route, taskOptions, onChange, disabled }) => {
   );
 };
 
-const RouteOptions = ({ index, route, uavType, deviceId, NoEdit = false }) => {
+const AttributeTooltipContent = ({ attrDef, value, maxOverride }) => {
+  const effectiveValue = value ?? attrDef.default;
+  const selectedOpt =
+    attrDef.type === 'select' && Array.isArray(attrDef.options)
+      ? attrDef.options.find((o) => Number(o.value) === Number(effectiveValue))
+      : null;
+
+  const effectiveMax =
+    maxOverride != null && attrDef.max != null
+      ? Math.min(attrDef.max, maxOverride)
+      : (maxOverride ?? attrDef.max);
+
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, maxWidth: 260 }}>
+      {attrDef.description && <Typography variant="caption">{attrDef.description}</Typography>}
+      {selectedOpt && (
+        <Typography variant="caption" sx={{ opacity: 0.92 }}>
+          <strong>{`Selected (${selectedOpt.name}): `}</strong>
+          {selectedOpt.description || selectedOpt.name}
+        </Typography>
+      )}
+      {attrDef.type === 'number' && (attrDef.min != null || effectiveMax != null) && (
+        <Typography variant="caption" sx={{ opacity: 0.85 }}>
+          {`Range: ${attrDef.min ?? '—'}–${effectiveMax ?? '—'}${attrDef.unit ? ` ${attrDef.unit}` : ''}`}
+        </Typography>
+      )}
+    </Box>
+  );
+};
+
+const RouteOptions = ({
+  index,
+  route,
+  uavType,
+  deviceId,
+  supportsWpSpeed,
+  perWpSpeedEnabled,
+  NoEdit = false,
+}) => {
   const { classes } = useStyles();
   const dispatch = useDispatch();
   const [expand, setExpand] = useState(false);
@@ -210,7 +286,28 @@ const RouteOptions = ({ index, route, uavType, deviceId, NoEdit = false }) => {
 
   const handleAttributeChange = (attrId, value) => {
     dispatch(missionActions.updateRouteAttribute({ index, attribute: attrId, value }));
+    // Keep the per-WP speed checkbox in sync when mode_speed is changed directly on PSDK
+    if (attrId === 'mode_speed' && supportsWpSpeed) {
+      dispatch(
+        missionActions.setPerWpSpeedEnabled({ routeIndex: index, enabled: Number(value) === 2 }),
+      );
+    }
   };
+
+  const handlePerWpSpeedToggle = (e) => {
+    dispatch(missionActions.setPerWpSpeedEnabled({ routeIndex: index, enabled: e.target.checked }));
+  };
+
+  const routeMaxVel =
+    route.attributes?.max_vel != null && Number.isFinite(Number(route.attributes.max_vel))
+      ? Number(route.attributes.max_vel)
+      : null;
+
+  const wpSpeedTooltip = !supportsWpSpeed
+    ? 'Not supported by this robot/interface (flies at cruising speed only)'
+    : perWpSpeedEnabled
+      ? 'Waypoints can override cruising speed per leg. Uncheck to clear per-WP speeds.'
+      : 'Enable to set custom speeds on individual waypoints/legs.';
 
   return (
     <Accordion
@@ -229,21 +326,83 @@ const RouteOptions = ({ index, route, uavType, deviceId, NoEdit = false }) => {
       </AccordionSummary>
       <AccordionDetails className={classes.details}>
         {route.attributes &&
-          attrDefs.map((attrDef) => (
-            <div key={attrDef.id}>
-              <Typography variant="body2" className={classes.attribute}>
-                {attrDef.name}
-              </Typography>
-              <AttributeField
-                attrDef={attrDef}
-                value={route.attributes[attrDef.id]}
-                uavType={uavType}
-                deviceId={deviceId}
-                onChange={(value) => handleAttributeChange(attrDef.id, value)}
-                disabled={NoEdit}
+          attrDefs.map((attrDef) => {
+            const currentVal = route.attributes[attrDef.id];
+            const maxOverride = attrDef.id === 'idle_vel' ? routeMaxVel : null;
+            return (
+              <Box
+                key={attrDef.id}
+                sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
+              >
+                <Tooltip
+                  arrow
+                  placement="top-start"
+                  title={
+                    <AttributeTooltipContent
+                      attrDef={attrDef}
+                      value={currentVal}
+                      maxOverride={maxOverride}
+                    />
+                  }
+                >
+                  <Box
+                    className={classes.attribute}
+                    sx={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 0.5,
+                      cursor: 'help',
+                    }}
+                  >
+                    <Typography variant="body2" component="span">
+                      {attrDef.name}
+                    </Typography>
+                    <HelpOutlineIcon sx={{ fontSize: 14, color: 'text.disabled', flexShrink: 0 }} />
+                  </Box>
+                </Tooltip>
+                <AttributeField
+                  attrDef={attrDef}
+                  value={currentVal}
+                  uavType={uavType}
+                  deviceId={deviceId}
+                  maxOverride={maxOverride}
+                  onChange={(value) => handleAttributeChange(attrDef.id, value)}
+                  disabled={NoEdit}
+                />
+              </Box>
+            );
+          })}
+        <Divider sx={{ my: 0.25 }} />
+        <Tooltip title={wpSpeedTooltip} placement="top-start">
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <FormControlLabel
+              control={
+                <Checkbox
+                  size="small"
+                  checked={supportsWpSpeed && perWpSpeedEnabled}
+                  disabled={NoEdit || !supportsWpSpeed}
+                  onChange={handlePerWpSpeedToggle}
+                />
+              }
+              label={
+                <Typography
+                  variant="body2"
+                  color={supportsWpSpeed ? 'text.primary' : 'text.disabled'}
+                >
+                  Per-waypoint speed
+                </Typography>
+              }
+            />
+            {!supportsWpSpeed && (
+              <Chip
+                size="small"
+                variant="outlined"
+                label="Not supported"
+                sx={{ height: 20, fontSize: '0.68rem', color: 'text.disabled' }}
               />
-            </div>
-          ))}
+            )}
+          </Box>
+        </Tooltip>
       </AccordionDetails>
     </Accordion>
   );
@@ -282,9 +441,16 @@ const RouteRoutesList = ({
   const store = useStore();
   const [menuAnchorEl, setMenuAnchorEl] = useState(null);
   const idleVel = useSelector((state) => state.mission.route[index]?.attributes?.idle_vel);
+  const speedMeta = useSelector((state) => state.mission.routeSpeedMeta[route.task_id]);
+  const perWpSpeedStored = useSelector((state) => state.mission.perWpSpeedByTask[route.task_id]);
+  const supportsWpSpeed = speedMeta ? speedMeta.supportsWpSpeed : Boolean(route.uav_type);
+  const perWpSpeedEnabled =
+    supportsWpSpeed && (perWpSpeedStored !== undefined ? perWpSpeedStored : hasPerWpSpeed(route));
+  const maxVel = routeMaxSpeed(route, speedMeta?.maxSpeed ?? null);
   const routeUAV = matchedDevice ? matchedDevice.id : null;
   const matchedCategory = matchedDevice?.category;
   const matchedName = matchedDevice?.name;
+  const effectiveUavType = matchedCategory || route.uav_type;
 
   useEffect(() => {
     if (NoEdit || !matchedCategory || route.uav_type === matchedCategory) return;
@@ -292,20 +458,19 @@ const RouteRoutesList = ({
   }, [NoEdit, matchedCategory, index, route.uav_type, dispatch]);
 
   useEffect(() => {
-    if (NoEdit || !matchedCategory) return;
-    // Sync against the matched device's allowed route attributes: populates defaults for a new
-    // route (no attributes yet), and strips unsupported attributes (e.g. mode_gimbal on a UAV
-    // without gimbal) when a mission is loaded or reassigned between devices — even within the
-    // same category (e.g. two px4_ros2 UAVs with different optional capabilities).
+    if (NoEdit || !effectiveUavType) return;
+    // Sync against the matched device's allowed route attributes and waypoint params: populates
+    // defaults for a new route, and strips unsupported attributes / wp params (e.g. wp.speed on
+    // a v1 UAV) when a mission is loaded or reassigned between devices.
     dispatch(
       applyUavTypeDefaults({
         routeIndex: index,
-        uavType: matchedCategory,
+        uavType: effectiveUavType,
         deviceId: routeUAV,
         uav: matchedName,
       }),
     );
-  }, [NoEdit, matchedCategory, routeUAV, matchedName, index, dispatch]);
+  }, [NoEdit, effectiveUavType, routeUAV, matchedName, index, dispatch]);
 
   const handleAddWaypoint = (index_route, index_wp) => {
     const origin = store.getState().session.scene3d.origin;
@@ -457,6 +622,8 @@ const RouteRoutesList = ({
               route={route}
               uavType={route.uav_type}
               deviceId={routeUAV}
+              supportsWpSpeed={supportsWpSpeed}
+              perWpSpeedEnabled={perWpSpeedEnabled}
               NoEdit={NoEdit}
             />
 
@@ -470,7 +637,10 @@ const RouteRoutesList = ({
                   indexWp={index_wp}
                   routeIndex={index}
                   waypoint={waypoint}
+                  routeAttributes={route.attributes}
                   idleVel={idleVel}
+                  maxVel={maxVel}
+                  perWpSpeedEnabled={perWpSpeedEnabled}
                   uavType={route.uav_type}
                   deviceId={routeUAV}
                   expanded={expanded}

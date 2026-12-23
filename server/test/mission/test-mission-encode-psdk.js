@@ -134,3 +134,34 @@ describe('MissionToPsdkV2 — mode_gimbal', () => {
     assert.throws(() => encodeWith({ ...ATTRS, mode_gimbal: 1 }), { name: 'RangeError' });
   });
 });
+
+describe('MissionToPsdkV2 — mode_speed y wp.speed', () => {
+  const encodeMission = (params, wp) =>
+    encodeMsg(MSG_TYPE, { device: 'uav1', uav_type: 'dji_M300_PSDK', params, wp }).waypoint_v2_init_settings.mission;
+
+  test('mode_speed=0 deshabilita use_local_cruise_vel aunque el wp tenga speed', () => {
+    const mission = encodeMission(
+      { ...ATTRS, mode_speed: 0 },
+      [
+        { pos: [38.0, -3.0, 10] },
+        { pos: [38.1, -3.1, 10], speed: 4 },
+      ]
+    );
+    assert.equal(mission[1].config.use_local_cruise_vel, 0);
+    assert.equal(mission[1].auto_flight_speed, 7);
+  });
+
+  test('mode_speed=2 habilita use_local_cruise_vel cuando speed difiere de idle_vel', () => {
+    const mission = encodeMission(
+      { ...ATTRS, mode_speed: 2 },
+      [
+        { pos: [38.0, -3.0, 10], speed: null },
+        { pos: [38.1, -3.1, 10], speed: 4 },
+      ]
+    );
+    assert.equal(mission[0].config.use_local_cruise_vel, 0);
+    assert.equal(mission[0].auto_flight_speed, 7);
+    assert.equal(mission[1].config.use_local_cruise_vel, 1);
+    assert.equal(mission[1].auto_flight_speed, 4);
+  });
+});

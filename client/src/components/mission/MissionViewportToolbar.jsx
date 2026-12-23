@@ -25,6 +25,7 @@ import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import LockIcon from '@mui/icons-material/Lock';
 import OpenWithIcon from '@mui/icons-material/OpenWith';
 import PolylineIcon from '@mui/icons-material/Polyline';
+import SpeedIcon from '@mui/icons-material/Speed';
 import { missionActions, sessionActions } from '../../store';
 import { getMissionCentroid } from '../../common/util/missionGeo';
 
@@ -42,6 +43,7 @@ const MissionViewportToolbar = memo(
     const bases = useSelector((state) => state.session.markers.bases);
     const routes = useSelector((state) => state.mission.route);
     const mapDragMode = useSelector((state) => state.mission.mapDragMode);
+    const mapSpeedOverlay = useSelector((state) => state.mission.mapSpeedOverlay);
 
     const [originAnchorEl, setOriginAnchorEl] = useState(null);
     const [latLocal, setLatLocal] = useState(String(origin.lat));
@@ -235,6 +237,44 @@ const MissionViewportToolbar = memo(
                 </Tooltip>
               </ToggleButton>
             </ToggleButtonGroup>
+          </Paper>
+        )}
+
+        {showDragControls && (viewMode === '2d' || viewMode === 'split') && (
+          <Paper
+            elevation={3}
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              borderRadius: 1.5,
+              overflow: 'hidden',
+              border: 1,
+              borderColor: mapSpeedOverlay ? 'primary.main' : 'divider',
+              pointerEvents: 'auto',
+            }}
+          >
+            <Tooltip title="Color route legs by speed on 2D map (blue=slow, green=medium, orange=fast, red=invalid)">
+              <ToggleButton
+                value="speed"
+                selected={mapSpeedOverlay}
+                size="small"
+                onChange={() => dispatch(missionActions.setMapSpeedOverlay(!mapSpeedOverlay))}
+                aria-label="Color legs by speed"
+                sx={{
+                  border: 0,
+                  px: 1.1,
+                  py: 0.5,
+                  textTransform: 'none',
+                  fontSize: '0.8rem',
+                  fontWeight: 500,
+                  gap: 0.5,
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                <SpeedIcon sx={{ fontSize: 15 }} />
+                Speed
+              </ToggleButton>
+            </Tooltip>
           </Paper>
         )}
 

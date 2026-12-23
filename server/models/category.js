@@ -192,17 +192,26 @@ function filterParamOptions(param, symbols) {
 const forVehicleType = (def, vehicleType) =>
   !vehicleType || !def?.vehicleTypes || def.vehicleTypes.includes(vehicleType);
 
+// Speed params whose upper bound is additionally capped by the device model's `speeds.max`.
+const SPEED_PARAM_KEYS = new Set(['idle_vel', 'max_vel', 'speed']);
+
 // Narrows a resolved profile to what ONE device can do. `restrict` comes from whoever knows the
 // device (deviceModelsModel.missionRestrictionOf; this module cannot import it: it imports this one):
-// `{ vehicleType, allows(kind, key) }`, kind ∈ actions | params | waypoint_params.
+// `{ vehicleType, maxSpeed?, allows(kind, key) }`, kind ∈ actions | params | waypoint_params.
 function restrictProfile(profile, restrict) {
   if (!profile || !restrict) return profile;
+  const maxSpeed = Number.isFinite(restrict.maxSpeed) && restrict.maxSpeed > 0 ? restrict.maxSpeed : null;
   const keep = (kind, defs) => {
     const out = {};
     for (const [key, def] of Object.entries(defs)) {
       if (!restrict.allows(kind, key) || !forVehicleType(def, restrict.vehicleType)) continue;
+      let next = def;
       const options = def.options?.filter((o) => forVehicleType(o, restrict.vehicleType));
-      out[key] = options ? { ...def, options } : def;
+      if (options) next = { ...next, options };
+      if (maxSpeed != null && SPEED_PARAM_KEYS.has(key) && next.max != null && maxSpeed < next.max) {
+        next = { ...next, max: maxSpeed };
+      }
+      out[key] = next;
     }
     return out;
   };
@@ -256,6 +265,7 @@ function formatParamDef(p) {
     max: p.max ?? null,
     step: p.step ?? null,
     options: p.options ?? null,
+    enabledWhen: p.enabled_when ?? null,
   };
 }
 

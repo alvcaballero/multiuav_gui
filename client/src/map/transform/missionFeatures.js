@@ -1,4 +1,10 @@
 import { routeColor, routeColorKey } from '../../common/util/styles/routeColors';
+import {
+  effectiveWpSpeed,
+  routeIdleSpeed,
+  routeMaxSpeed,
+  speedColor,
+} from '../../common/util/speedProfile';
 
 const createFeature = (myroute, point) => {
   let myYaw = null;
@@ -36,6 +42,7 @@ const createFeature = (myroute, point) => {
     yaw: myroute[point.routeid].wp[point.id].yaw,
     speed: mySpeed,
     type: myroute[point.routeid].wp[point.id].type,
+    notes: myroute[point.routeid].wp[point.id].notes,
     gimbal: myroute[point.routeid].wp[point.id].gimbal,
     actions: myroute[point.routeid].wp[point.id].action,
     attributes: myroute[point.routeid].attributes,
@@ -93,6 +100,9 @@ const textPopUp = ({ properties, attributes, actions }) => {
     : html;
   html = properties.type
     ? `${html} <div style="display:inline"><span>Type: </span><span>${escapeHtml(properties.type)} </span></div>`
+    : html;
+  html = properties.notes
+    ? `${html} <div><span>Notes: </span><span>${escapeHtml(properties.notes)}</span></div>`
     : html;
   html = properties.hasOwnProperty('yaw')
     ? `${html} <div style="display:inline"><span>Yaw: </span><span>${escapeHtml(properties.yaw)}° </span></div>`
@@ -203,11 +213,73 @@ function cleanRoute(myroute) {
   return myRoutes;
 }
 
+/**
+ * Builds per-leg line features colored by effective leg speed (`wp[i].speed ?? idle_vel`)
+ * plus midpoint label points whenever a route starts or changes speed.
+ */
+function routesToSpeedFeatures(routes, routeSpeedMeta = {}) {
+  const allSpeeds = [];
+  for (const route of routes ?? []) {
+    const idleVel = routeIdleSpeed(route);
+    const wps = route.wp ?? [];
+    for (let i = 1; i < wps.length; i += 1) {
+      const s = effectiveWpSpeed(wps[i], idleVel);
+      if (Number.isFinite(s)) allSpeeds.push(s);
+    }
+  }
+  const minSpeed = allSpeeds.length > 0 ? Math.min(...allSpeeds) : 0;
+  const maxSpeed = allSpeeds.length > 0 ? Math.max(...allSpeeds) : 10;
+
+  const features = [];
+  for (const route of routes ?? []) {
+    const wps = route.wp ?? [];
+    if (wps.length < 2) continue;
+    const idleVel = routeIdleSpeed(route);
+    const maxLimit = routeMaxSpeed(route, routeSpeedMeta[route.task_id]?.maxSpeed ?? null);
+    let prevSpeed = null;
+
+    for (let i = 1; i < wps.length; i += 1) {
+      const from = [wps[i - 1].pos[1], wps[i - 1].pos[0]];
+      const to = [wps[i].pos[1], wps[i].pos[0]];
+      const speed = effectiveWpSpeed(wps[i], idleVel);
+      const color = speedColor(speed, minSpeed, maxSpeed, maxLimit);
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'LineString', coordinates: [from, to] },
+        properties: {
+          kind: 'segment',
+          color,
+          width: 4,
+          speed,
+          name: route.uav || route.name || '',
+        },
+      });
+      if (prevSpeed === null || speed !== prevSpeed) {
+        features.push({
+          type: 'Feature',
+          geometry: {
+            type: 'Point',
+            coordinates: [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2],
+          },
+          properties: {
+            kind: 'speed-label',
+            color,
+            label: `${speed} m/s`,
+          },
+        });
+        prevSpeed = speed;
+      }
+    }
+  }
+  return features;
+}
+
 export {
   createFeature,
   textPopUp,
   routesToFeature,
   routesToLineFeatures,
+  routesToSpeedFeatures,
   routeTowaypoints,
   cleanRoute,
 };

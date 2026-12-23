@@ -19,6 +19,11 @@ import StraightenIcon from '@mui/icons-material/Straighten';
 import PlaceIcon from '@mui/icons-material/Place';
 import HeightIcon from '@mui/icons-material/Height';
 import { routeColor, routeColorKey } from '../../common/util/styles/routeColors';
+import {
+  effectiveWpSpeed,
+  estimateRouteFlightTime,
+  routeIdleSpeed,
+} from '../../common/util/speedProfile';
 
 const radiansToLength = (radians, units) => {
   const factor = {
@@ -71,11 +76,6 @@ const calculateRouteDistance = (waypoints, include3D = false) => {
   return totalDistance;
 };
 
-const estimateFlightTime = (distance, idleVel = 3) => {
-  const avgVel = idleVel;
-  return avgVel > 0 ? distance / avgVel : 0;
-};
-
 export const formatTime = (seconds) => {
   if (seconds < 60) {
     return `${Math.round(seconds)}s`;
@@ -113,9 +113,14 @@ export const computeMissionStats = (missionRoutes) => {
     const distance2D = calculateRouteDistance(route.wp, false);
     const distance3D = calculateRouteDistance(route.wp, true);
     const waypoints = route.wp?.length || 0;
-    const maxVel = route.attributes?.max_vel || 10;
-    const idleVel = route.attributes?.idle_vel || 3;
-    const time = estimateFlightTime(distance3D, idleVel);
+    const maxVel = route.attributes?.max_vel ?? null;
+    const idleVel = routeIdleSpeed(route);
+    const time = estimateRouteFlightTime(route);
+    const legSpeeds = (route.wp ?? [])
+      .map((wp) => effectiveWpSpeed(wp, idleVel))
+      .filter((s) => Number.isFinite(s));
+    const minSpeed = legSpeeds.length > 0 ? Math.min(...legSpeeds) : idleVel;
+    const maxSpeed = legSpeeds.length > 0 ? Math.max(...legSpeeds) : idleVel;
 
     const alts = (route.wp ?? [])
       .map((wp) => Number(wp.pos?.[2]))
@@ -135,6 +140,8 @@ export const computeMissionStats = (missionRoutes) => {
       time,
       maxVel,
       idleVel,
+      minSpeed,
+      maxSpeed,
       minAlt,
       maxAlt,
     };
@@ -402,7 +409,20 @@ const MissionStats = memo(() => {
                 </TableCell>
                 <TableCell align="right">{formatTime(route.time)}</TableCell>
                 <TableCell align="right">
-                  {route.idleVel}–{route.maxVel}
+                  <Tooltip
+                    title={
+                      route.maxVel != null
+                        ? `Cruise: ${route.idleVel} m/s · Max limit: ${route.maxVel} m/s`
+                        : `Cruise: ${route.idleVel} m/s`
+                    }
+                    arrow
+                  >
+                    <span>
+                      {route.minSpeed === route.maxSpeed
+                        ? `${route.minSpeed}`
+                        : `${route.minSpeed}–${route.maxSpeed}`}
+                    </span>
+                  </Tooltip>
                 </TableCell>
               </TableRow>
             ))}
