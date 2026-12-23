@@ -1,6 +1,6 @@
 import { categoryModel } from '../category.js';
 import { missionLogger as logger } from '../../common/logger.js';
-import { CONFIG_SYMBOLS } from './missionSymbols.js';
+import { CONFIG_SYMBOLS, usesWaypointSpeed } from './missionSymbols.js';
 
 // ─── ConfigMission symbol → firmware number translation ───────────────────────
 //
@@ -50,7 +50,7 @@ function buildWaypointActions(wpAction, categoryActions) {
   return { action_array, param_array };
 }
 
-function transformWaypoints(waypoints, idle_vel, categoryActions) {
+function transformWaypoints(waypoints, idle_vel, useWpSpeed, categoryActions) {
   const wp_command = [];
   const yaw_pos = [];
   const speed_pos = [];
@@ -68,7 +68,7 @@ function transformWaypoints(waypoints, idle_vel, categoryActions) {
     };
     // Planners emit explicit nulls for unset fields: check the value, not the key.
     const yaw = item.yaw ?? 0;
-    const speed = item.speed ?? idle_vel;
+    const speed = (useWpSpeed ? item.speed : null) ?? idle_vel;
     const gimbal = item.gimbal ?? 0;
 
     let action_array = Array(10).fill(0);
@@ -93,7 +93,7 @@ function transformWaypoints(waypoints, idle_vel, categoryActions) {
 // Decodes a raw task (see taskGraph.js) into the internal normalized mission format.
 // task.uav_type must be present so categoryModel can resolve action IDs.
 export function decodeMissionTask(task) {
-  const { idle_vel, max_vel, mode_yaw, mode_gimbal, mode_trace, mode_landing } = extractRouteAttributes(
+  const { idle_vel, max_vel, mode_yaw, mode_gimbal, mode_trace, mode_landing, mode_speed } = extractRouteAttributes(
     task.params ?? {},
     task.uav_type
   );
@@ -104,6 +104,7 @@ export function decodeMissionTask(task) {
   const { wp_command, yaw_pos, speed_pos, gimbal_pos, action_matrix, param_matrix } = transformWaypoints(
     task.wp,
     idle_vel,
+    usesWaypointSpeed({ mode_speed }), // wp.speed only counts in mode_speed 1 (WAYPOINT)
     categoryActions
   );
 

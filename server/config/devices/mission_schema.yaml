@@ -161,11 +161,13 @@ params:
     id: 'mode_speed'
     type: 'select'
     default: 0
-    description: 'Which speed limits apply along the route (WaypointV2 devices only)'
+    # The single switch for per-waypoint speed: absent = 0. Every encoder translates it to its own firmware
+    # (usesWaypointSpeed, missionSymbols.js); max_vel stays the ceiling in both. The old 1 (IDLE_AND_MAX, the same
+    # as 0) was removed and WAYPOINT renumbered from 2 to 1, with no conversion: a 2 is an unknown option.
+    description: 'Whether the route flies at cruising speed or at each waypoint speed'
     options:
       - { value: 0, key: SPEED_MODE_IDLE, name: 'Idle speed', description: 'fly the entire route at cruising speed (idle_vel)' }
-      - { value: 1, key: SPEED_MODE_IDLE_AND_MAX, name: 'Idle and max speed', description: 'fly at cruising speed capped by max_vel (no per-WP overrides)' }
-      - { value: 2, key: SPEED_MODE_WAYPOINT, name: 'Waypoint speed', description: 'use each waypoint speed override when set (fallback: idle_vel)' }
+      - { value: 1, key: SPEED_MODE_WAYPOINT, name: 'Waypoint speed', description: 'use each waypoint speed override when set (fallback: idle_vel)' }
   idle_vel:
     Name: 'Cruising speed (m/s)'
     id: 'idle_vel'
@@ -209,7 +211,7 @@ waypoint_params:
     description: 'Speed used when flying to this waypoint (overrides idle_vel)'
     enabled_when:
       param: mode_speed
-      values: [2]
+      values: [1]
   gimbal:
     Name: 'Gimbal pitch (deg)'
     id: 'gimbal'
@@ -247,14 +249,14 @@ profiles:
     waypoint_params: [gimbal, yaw]
   v2:
     actions: [stay, photo, video_start, video_stop, yaw, gimbal]
-    params: [mode_yaw, mode_trace, mode_landing, mode_gimbal, idle_vel, max_vel]
+    params: [mode_yaw, mode_trace, mode_landing, mode_gimbal, idle_vel, max_vel, mode_speed]
     waypoint_params: [gimbal, speed, yaw]
 
   # PX4 / ArduPilot over the MAVLink mission protocol (missionEncodeMavlink.js). No max_vel:
   # a MAVLink mission sets a speed (DO_CHANGE_SPEED), it has no separate ceiling.
   mavlink:
     actions: [stay, photo, video_start, video_stop, yaw, gimbal, vtol_transition]
-    params: [mode_yaw, mode_trace, mode_landing, idle_vel]
+    params: [mode_yaw, mode_trace, mode_landing, idle_vel, mode_speed]
     waypoint_params: [gimbal, speed, yaw]
 
   psdk:

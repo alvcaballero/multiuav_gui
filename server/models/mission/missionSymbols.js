@@ -132,6 +132,13 @@ export const MAVLINK_MISSION = Object.freeze({
   ARDUPILOT: 'mavlink/ARDUPILOT_MISSION',
 });
 
+// `params.mode_speed` (mission_schema.yaml): 0 SPEED_MODE_IDLE (also when absent) flies the whole route at idle_vel,
+// 1 SPEED_MODE_WAYPOINT flies each wp.speed (the leg arriving there, fallback idle_vel). It is not a firmware number:
+// each encoder translates it (DJI's inverted flags, PX4's DO_CHANGE_SPEED items), and every part that times a route
+// (4D separation, mission signals) asks this same function, so the number lives in one place.
+export const SPEED_MODE = Object.freeze({ IDLE: 0, WAYPOINT: 1 });
+export const usesWaypointSpeed = (params) => Number(params?.mode_speed) === SPEED_MODE.WAYPOINT;
+
 // serviceType (the messageType of devices_msg.yaml services.configure_mission) → symbol table.
 // This is how a category's encoder family is resolved.
 const SERVICE_TO_SYMBOLS = {

@@ -807,7 +807,8 @@ const WPS = [
   { type: 'inspection', pos: [43.4728, -8.1788, 112], speed: 3, gimbal: -30, action: { stay: 5, photo: 1 } },
   { type: 'inspection', pos: [43.4728, -8.1785, 112], yaw: 90 },
 ];
-const task = (uav_type, params = {}, wp = WPS) => ({ task_id: 'T1', device: 'px4_1', uav_type, params, wp });
+// mode_speed 1 (WAYPOINT): the route honours the speeds of its waypoints.
+const task = (uav_type, params = { mode_speed: 1 }, wp = WPS) => ({ task_id: 'T1', device: 'px4_1', uav_type, params, wp });
 const commandsOf = (m) => m.items.map((i) => i.command);
 
 describe('missionEncodeMavlink', () => {
@@ -840,12 +841,20 @@ describe('missionEncodeMavlink', () => {
       { type: 'inspection', pos: [43.4728, -8.1788, 110] },
       { type: 'inspection', pos: [43.4729, -8.1788, 110] },
     ];
-    const m = encodeMavlinkMission(task('px4_mavlink', { idle_vel: 4 }, wps), MAVLINK_MISSION.PX4);
+    const m = encodeMavlinkMission(task('px4_mavlink', { idle_vel: 4, mode_speed: 1 }, wps), MAVLINK_MISSION.PX4);
     const speeds = m.items.filter((it) => it.command === C.DO_CHANGE_SPEED).map((it) => it.params[1]);
     assert.deepEqual(speeds, [4, 10, 4], 'idle after takeoff, 10 into wp 1, idle into wp 2, nothing into wp 3');
     const beforeWp2 = m.items[m.wpSeqs[2] - 1];
     assert.equal(beforeWp2.command, C.DO_CHANGE_SPEED);
     assert.equal(beforeWp2.params[1], 4);
+  });
+
+  test('mode_speed absent or 0: every wp.speed is ignored, only idle_vel after takeoff', () => {
+    for (const params of [{ idle_vel: 4 }, { idle_vel: 4, mode_speed: 0 }]) {
+      const m = encodeMavlinkMission(task('px4_mavlink', params), MAVLINK_MISSION.PX4);
+      const speeds = m.items.filter((it) => it.command === C.DO_CHANGE_SPEED).map((it) => it.params[1]);
+      assert.deepEqual(speeds, [4]);
+    }
   });
 
   test('ArduPilot: seq 0 is the home placeholder, so every waypoint seq moves by one', () => {

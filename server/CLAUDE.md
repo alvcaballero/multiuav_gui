@@ -272,12 +272,23 @@ validation (pure functions, tested in `test/mission/test-task-graph.js`).
 }
 ```
 
+- **`params.mode_speed` is the ONE switch of per-waypoint speed**, stored in the mission: 1 (`SPEED_MODE_WAYPOINT`)
+  flies each `wp.speed`; 0 (`SPEED_MODE_IDLE`) **and absent** (the catalog default) fly the whole route at `idle_vel`,
+  every `wp.speed` ignored. `max_vel` stays the ceiling in both (validation, and DJI V2's `max_flight_speed`). Every
+  profile whose waypoints carry `speed` lists it (`v2`, `mavlink`, `psdk`), with those two options. It is not a firmware
+  number: each encoder translates it (DJI's inverted `use_local_cruise_vel`, PX4's `DO_CHANGE_SPEED` items). The ONE
+  reader is `usesWaypointSpeed(params)` / `SPEED_MODE` (`missionSymbols.js`): the three encoders, the 4D separation
+  check and `signalTimeEstimate` ask it; the client mirrors it (`SPEED_MODE`, `usesWpSpeed` in `speedProfile.js`,
+  guarded by `test-speed-profile-client.js`). A planner that writes `wp.speed` must send `mode_speed: 1` (the builtin
+  and Smart-Flies do). **History (2026-12-23):** the old 1 (`SPEED_MODE_IDLE_AND_MAX`, the same as 0 in every encoder)
+  was removed and WAYPOINT moved from 2 to 1, with no conversion: no stored mission used `mode_speed`, and a 2 now is
+  an unknown option the validator refuses. Never give 2 a new meaning.
 - **`wp[i].speed` is the speed of the leg `wp[i-1] → wp[i]`**, the one arriving there. A waypoint without it flies
   that leg at `params.idle_vel`; it never carries over to later legs (`mission_schema.yaml`, the client's
   `effectiveWpSpeed`, the 4D separation check and `signalTimeEstimate`, whose base is `idle_vel`, then `max_vel`).
   `missionValidator` refuses `idle_vel` or a `wp.speed` above the route's `max_vel` or the device model's `speeds.max`
   (the latter through `missionRestrictionOf`, which lowers the `max` of those params), and WARNS that `wp.speed` is
-  ignored when `mode_speed` is not 2 (`enabled_when`; an absent `mode_speed` is the catalog default 0). ⚠ The DJI encoders (PSDK, ROS1 ConfigMission) are
+  ignored when `mode_speed` is not 1 (`enabled_when`). ⚠ The DJI encoders (PSDK, ROS1 ConfigMission) are
   ASSUMED to follow this rule, not verified on hardware. DJI's `use_local_cruise_vel` is inverted: 0 = use the
   waypoint's own `auto_flight_speed`, 1 = fly the mission's (PSDK `dji_waypoint_v2_type.h`, the OSDK header and our
   ROS1 M300 node agree); the PSDK encoder writes 0 for a speed that differs from `idle_vel`, 1 otherwise (it used to

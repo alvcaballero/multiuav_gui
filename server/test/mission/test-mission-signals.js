@@ -49,9 +49,16 @@ describe('signalTimeEstimate', () => {
   test('a waypoint speed times the leg arriving there and does not carry over', () => {
     // ~111 s at 10 m/s, then ~222 s and ~222 s at idle_vel
     const route = [wp(0), wp(0.01, 10), wp(0.02), wp(0.03)];
-    assert.equal(estimateAt(130, route, { idle_vel: 5 }), 1);
-    assert.equal(estimateAt(250, route, { idle_vel: 5 }), 1); // carried over, wp 2 would be reached at ~222 s
-    assert.equal(estimateAt(350, route, { idle_vel: 5 }), 2);
+    const params = { idle_vel: 5, mode_speed: 1 };
+    assert.equal(estimateAt(130, route, params), 1);
+    assert.equal(estimateAt(250, route, params), 1); // carried over, wp 2 would be reached at ~222 s
+    assert.equal(estimateAt(350, route, params), 2);
+  });
+
+  test('without mode_speed 1 a waypoint speed does not count', () => {
+    const route = [wp(0), wp(0.01, 10), wp(0.02), wp(0.03)];
+    assert.equal(estimateAt(130, route, { idle_vel: 5 }), 0); // ~222 s a leg
+    assert.equal(estimateAt(130, route, { idle_vel: 5, mode_speed: 0 }), 0);
   });
 });
 

@@ -254,7 +254,7 @@ describe('missionValidator: speed bounds and cross-field consistency', () => {
     assert.equal(resCustom.problems.length, 0);
   });
 
-  test('wp.speed warns on PSDK when mode_speed is Idle (0), clean in Waypoint speed (2) and on MAVLink', async () => {
+  test('wp.speed warns when mode_speed is Idle (0 or absent), clean in Waypoint speed (1), PSDK and MAVLink', async () => {
     const resIdle = await missionProblems(
       mission('m300_1', { params: { mode_speed: 0, idle_vel: 5, max_vel: 12 }, wps: [wp(), wp(null, { speed: 4 })] }),
       findSpeedDevice
@@ -266,18 +266,36 @@ describe('missionValidator: speed bounds and cross-field consistency', () => {
     assert.match(resIdle.problems[0].message, /ignored when mode_speed is Idle speed/);
 
     const resWp = await missionProblems(
-      mission('m300_1', { params: { mode_speed: 2, idle_vel: 5, max_vel: 12 }, wps: [wp(), wp(null, { speed: 4 })] }),
+      mission('m300_1', { params: { mode_speed: 1, idle_vel: 5, max_vel: 12 }, wps: [wp(), wp(null, { speed: 4 })] }),
       findSpeedDevice
     );
     assert.equal(resWp.ok, true);
     assert.equal(resWp.problems.length, 0);
 
-    // MAVLink has no mode_speed param: wp.speed is valid without warning
+    // MAVLink, mode_speed absent = Idle: a warning, not a refusal
     const resMavlink = await missionProblems(
       mission('x500_1', { params: { idle_vel: 5 }, wps: [wp(), wp(null, { speed: 4 })] }),
       findSpeedDevice
     );
     assert.equal(resMavlink.ok, true);
-    assert.equal(resMavlink.problems.length, 0);
+    assert.equal(resMavlink.problems.length, 1);
+    assert.equal(resMavlink.problems[0].level, PROBLEM_LEVEL.WARNING);
+    assert.equal(resMavlink.problems[0].field, 'speed');
+
+    const resMavlinkWp = await missionProblems(
+      mission('x500_1', { params: { mode_speed: 1, idle_vel: 5 }, wps: [wp(), wp(null, { speed: 4 })] }),
+      findSpeedDevice
+    );
+    assert.equal(resMavlinkWp.ok, true);
+    assert.equal(resMavlinkWp.problems.length, 0);
+
+    // The old 2 (WAYPOINT before the renumbering) is an unknown option: refused, never converted
+    for (const device of ['x500_1', 'm300_1']) {
+      const resOld = await missionProblems(
+        mission(device, { params: { mode_speed: 2, idle_vel: 5, max_vel: 12 }, wps: [wp(), wp()] }),
+        findSpeedDevice
+      );
+      assert.equal(resOld.ok, false, device);
+    }
   });
 });

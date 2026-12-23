@@ -18,6 +18,7 @@
 import { positionsModel } from '../positions/positions.js';
 import { missionLogger as logger } from '../../common/logger.js';
 import { haversineMeters } from '../../common/geo.js';
+import { usesWaypointSpeed } from './missionSymbols.js';
 import { ARM_STATE, FLIGHT_MODE, FLIGHT_PHASE } from '../../config/status.js';
 
 // ---------------------------------------------------------------------------
@@ -87,6 +88,8 @@ export function signalTimeEstimate(waypoints, params, initTime, currentWp, total
   const speed = params?.idle_vel ?? params?.max_vel ?? 5; // a route flies at idle_vel; max_vel is a ceiling
   if (speed <= 0) return { wpEstimate: null, confidence: null, anomaly: null };
 
+  const useWpSpeed = usesWaypointSpeed(params); // wp.speed only counts in mode_speed 1 (WAYPOINT)
+
   // Build per-segment durations
   const segmentDurations = []; // seconds per leg
   for (let i = 0; i < waypoints.length - 1; i++) {
@@ -94,7 +97,7 @@ export function signalTimeEstimate(waypoints, params, initTime, currentWp, total
     const b = waypoints[i + 1];
     const [aLat, aLon] = Array.isArray(a.pos) ? a.pos : [a.pos.lat, a.pos.lon];
     const [bLat, bLon] = Array.isArray(b.pos) ? b.pos : [b.pos.lat, b.pos.lon];
-    const legSpeed = b.speed ?? speed; // wp.speed is the speed of the leg arriving there, never carried over
+    const legSpeed = (useWpSpeed ? b.speed : null) ?? speed; // wp.speed is the speed of the leg arriving there, never carried over
     const dist = haversineMeters(aLat, aLon, bLat, bLon);
     segmentDurations.push(dist / legSpeed);
   }

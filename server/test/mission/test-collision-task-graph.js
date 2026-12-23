@@ -245,7 +245,8 @@ describe('4D UAV-UAV collision check over tasks[]', () => {
     assert.equal(validateMissionCollission(mission, []).valid, true);
   });
 
-  describe('each leg is timed with the speed of the waypoint it arrives at', () => {
+  describe('with mode_speed 1 each leg is timed with the speed of the waypoint it arrives at', () => {
+    const speedTask = (task_id, device, wp, depends_on = []) => task(task_id, device, wp, depends_on, { mode_speed: 1 });
     const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-6, `got ${actual}, expected ${expected}`);
     // Legs of 50, 120 and 50 m at 5 (idle_vel), 12 (wp.speed) and 5 (idle_vel again) -> arrive 0, 10, 20, 30 s
     const legs = () => [
@@ -262,13 +263,13 @@ describe('4D UAV-UAV collision check over tasks[]', () => {
 
     test('5 / 12 / 5 m/s: the time at the middle of each leg, no carry-over', () => {
       for (const [x, expected] of [[25, 5], [110, 15], [195, 25]]) {
-        const [c] = findInterRouteCollisions([task('T1', 'uav_1', legs()), task('T2', 'uav_2', probe(x))], { timeWindow: 100 });
+        const [c] = findInterRouteCollisions([speedTask('T1', 'uav_1', legs()), speedTask('T2', 'uav_2', probe(x))], { timeWindow: 100 });
         near(c.timeA, expected);
       }
     });
 
     test('a dependent task starts when the last leg ends (30 s)', () => {
-      const tasks = [task('T1', 'uav_1', legs()), task('T2', 'uav_2', probe(195), ['T1'])];
+      const tasks = [speedTask('T1', 'uav_1', legs()), speedTask('T2', 'uav_2', probe(195), ['T1'])];
       const [c] = findInterRouteCollisions(tasks, { timeWindow: 100 });
       near(c.timeB, 35);
     });
@@ -284,7 +285,7 @@ describe('4D UAV-UAV collision check over tasks[]', () => {
       { type: 'transit', pos: [0, half, 10] },
     ];
     const conflictsOf = (speed, half) =>
-      findInterRouteCollisions([task('T1', 'uav_1', long(speed)), task('T2', 'uav_2', crossing(half))]);
+      findInterRouteCollisions([speedTask('T1', 'uav_1', long(speed)), speedTask('T2', 'uav_2', crossing(half))]);
 
     test('a conflict that exists only because a leg is faster than idle_vel', () => {
       assert.equal(conflictsOf(undefined, 25).length, 0); // 24 s against 5 s
@@ -297,14 +298,25 @@ describe('4D UAV-UAV collision check over tasks[]', () => {
     });
 
     test('legacy route[] carries wp.speed too', () => {
-      const mission = { route: [route(1, 'uav_1', long(12)), route(2, 'uav_2', crossing(25))] };
+      const fast = { ...route(1, 'uav_1', long(12)), attributes: { idle_vel: SPEED, mode_speed: 1 } };
+      const mission = { route: [fast, route(2, 'uav_2', crossing(25))] };
       const [c] = validateMissionCollission(mission, []).interRouteCollisions;
       near(c.timeA, 10);
     });
 
     test('a speed that is not above 0 falls back to idle_vel', () => {
-      const [c] = findInterRouteCollisions([task('T1', 'uav_1', long(-3)), task('T2', 'uav_2', crossing(125))]);
+      const [c] = findInterRouteCollisions([speedTask('T1', 'uav_1', long(-3)), speedTask('T2', 'uav_2', crossing(125))]);
       near(c.timeA, 24);
+    });
+
+    test('without mode_speed 1 (absent, 0 or the old 2) wp.speed does not count: the whole route is at idle_vel', () => {
+      for (const params of [{}, { mode_speed: 0 }, { mode_speed: 2 }]) {
+        const [c] = findInterRouteCollisions([
+          task('T1', 'uav_1', long(12), [], params),
+          task('T2', 'uav_2', crossing(125)),
+        ]);
+        near(c.timeA, 24);
+      }
     });
   });
 

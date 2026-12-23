@@ -24,6 +24,7 @@ const BASE_ATTRS = {
   idle_vel: 7,
   max_vel: 12,
   mode_trace: 2,
+  mode_speed: 1,
 };
 
 function makeRoute(uav_type, attrs = BASE_ATTRS, wp = BASE_WP) {
@@ -62,6 +63,14 @@ describe('encodeMsg — ROS1 (aerialcore_common/ConfigMission)', () => {
     const result = encodeMsg(msgType, route);
     assert.equal(result.speed.data[0], 7); // wp[0] sin speed → idle_vel
     assert.equal(result.speed.data[1], 5); // wp[1] speed: 5
+  });
+
+  test('sin mode_speed 1 (ausente o 0) se ignora wp.speed: todo a idle_vel', () => {
+    const { mode_speed, ...absent } = BASE_ATTRS;
+    for (const attrs of [absent, { ...BASE_ATTRS, mode_speed: 0 }]) {
+      const result = encodeMsg(msgType, makeRoute('dji_M210_noetic', attrs));
+      assert.deepEqual(result.speed.data, [7, 7]);
+    }
   });
 
   test('yaw se recoge del wp', () => {

@@ -165,6 +165,25 @@ describe('planNearestNeighbor', () => {
     );
   });
 
+  test('writing waypoint speeds sets mode_speed 1, only when the profile has it', () => {
+    const speed = { type: 'number', min: 1, max: 20 };
+    const modeSpeed = { type: 'select', default: 0, options: [0, 1] };
+    const plan = (missionProfile, extra = {}) =>
+      planNearestNeighbor(
+        request({ locations: [group('t', at(2))], devices: [drone('a', { missionProfile, ...extra })] })
+      ).tasks[0];
+
+    const withBoth = plan({ params: { mode_speed: modeSpeed }, waypointParams: { speed } });
+    assert.equal(withBoth.params.mode_speed, 1);
+    assert.equal(lastTarget(withBoth).speed, 7);
+
+    const noSwitch = plan({ params: {}, waypointParams: { speed } });
+    assert.equal('mode_speed' in noSwitch.params, false);
+
+    const noSpeed = plan({ params: { mode_speed: modeSpeed }, waypointParams: {} });
+    assert.equal('mode_speed' in noSpeed.params, false);
+  });
+
   test('a device with no profile gets no params, no actions and no speed', () => {
     const { tasks } = planNearestNeighbor(request({ case: 1, locations: [group('p', at(2))] }));
     assert.deepEqual(tasks[0].params, {});

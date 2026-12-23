@@ -13,7 +13,8 @@
         "mode_gimbal": 0,
         "idle_vel": 7,
         "max_vel": 12,
-        "mode_trace": 2
+        "mode_trace": 2,
+        "mode_speed": 1
       },
       "wp": [
         {
@@ -141,7 +142,8 @@
         "mode_gimbal": 0,
         "idle_vel": 7,
         "max_vel": 12,
-        "mode_trace": 2
+        "mode_trace": 2,
+        "mode_speed": 1
       },
       "wp": [
         {
@@ -269,7 +271,8 @@
         "mode_gimbal": 0,
         "idle_vel": 7,
         "max_vel": 12,
-        "mode_trace": 2
+        "mode_trace": 2,
+        "mode_speed": 1
       },
       "wp": [
         {
@@ -399,7 +402,8 @@
         "mode_gimbal": 0,
         "idle_vel": 7,
         "max_vel": 12,
-        "mode_trace": 2
+        "mode_trace": 2,
+        "mode_speed": 1
       },
       "wp": [
         {

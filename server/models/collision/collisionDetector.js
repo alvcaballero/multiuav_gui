@@ -5,6 +5,7 @@
 
 import { logger } from '../../common/logger.js';
 import { normalizeMission, routeToTask, topologicalOrder } from '../mission/taskGraph.js';
+import { usesWaypointSpeed } from '../mission/missionSymbols.js';
 import {
   segmentIntersectsAABB,
   pointInAABB,
@@ -493,8 +494,9 @@ function firstSpeed(...values) {
 
 /**
  * Estimate when the UAV reaches and leaves each waypoint (seconds from route start).
- * The leg wp[i-1] -> wp[i] is flown at wp[i].speed (the speed of the leg ARRIVING there); a
- * waypoint without one flies it at the route's idle_vel (then max_vel, then a fixed default).
+ * With mode_speed 1 (WAYPOINT) the leg wp[i-1] -> wp[i] is flown at wp[i].speed (the speed of the leg ARRIVING
+ * there); a waypoint without one, or any other mode_speed (absent included), flies it at the route's
+ * idle_vel (then max_vel, then a fixed default).
  * A waypoint speed does not carry over to later legs. Waypoints add their dwell time
  * (see waypointDwell) between arriving and leaving.
  * @param {Object} route - Route (uav, attributes) or task (device, params) with wp[]
@@ -503,6 +505,7 @@ function firstSpeed(...values) {
 function computeRouteTimings(route) {
   const wp = route.wp || [];
   const flight = route.params ?? route.attributes;
+  const useWpSpeed = usesWaypointSpeed(flight);
 
   const arrive = [];
   const depart = [];
@@ -512,7 +515,8 @@ function computeRouteTimings(route) {
     } else {
       const a = normalizePosition(wp[i - 1].pos);
       const b = normalizePosition(wp[i].pos);
-      const speed = firstSpeed(wp[i].speed, flight?.idle_vel, flight?.max_vel, INTER_ROUTE_DEFAULTS.FALLBACK_SPEED);
+      const own = useWpSpeed ? wp[i].speed : undefined;
+      const speed = firstSpeed(own, flight?.idle_vel, flight?.max_vel, INTER_ROUTE_DEFAULTS.FALLBACK_SPEED);
       arrive.push(depart[i - 1] + distance3D(a, b) / speed);
     }
     depart.push(arrive[i] + waypointDwell(wp[i], flight));

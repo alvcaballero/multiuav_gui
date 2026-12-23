@@ -1,5 +1,5 @@
 import { categoryModel } from '../category.js';
-import { PSDK_SYMBOLS } from './missionSymbols.js';
+import { PSDK_SYMBOLS, usesWaypointSpeed } from './missionSymbols.js';
 
 // ─── PSDK symbol → firmware number translation ────────────────────────────────
 //
@@ -388,10 +388,9 @@ export function MissionToPsdkV2(task, { missionId = 1 } = {}) {
   // Tracks the last action yaw seen across waypoints for arc-minimisation.
   let prevActionYaw = null;
 
-  // Explicit mode_speed=0 (IDLE) or 1 (IDLE_AND_MAX) disables per-waypoint speed overrides;
-  // omitted or mode_speed=2 (WAYPOINT) honours each waypoint's speed when it differs from idle_vel.
-  const explicitSpeedMode = task.params?.mode_speed;
-  const allowLocalSpeed = explicitSpeedMode == null || Number(explicitSpeedMode) === 2;
+  // Only mode_speed 1 (WAYPOINT) honours each waypoint's speed, when it differs from idle_vel. Absent or 0 (IDLE):
+  // the whole route flies at idle_vel. max_flight_speed is max_vel in both.
+  const allowLocalSpeed = usesWaypointSpeed(task.params);
 
   const mission = waypoints.map((item, i) => {
     const wireTurn = item.mode_turn ?? defaultTurn;

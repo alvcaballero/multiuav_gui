@@ -7,6 +7,8 @@
 // between drones or with obstacles, nor optimise the order (no 2-opt) or the energy: for that there are the
 // registered planners (Smart-Flies, mip_planner).
 
+import { SPEED_MODE } from '../../mission/missionSymbols.js';
+
 /** What the builtin plans: the mission `case`s, and what every device must be. Fixed here, not in planners.yaml. */
 export const BUILTIN_MANIFEST = Object.freeze({
   cases: [
@@ -173,6 +175,9 @@ function taskOf({ drone, mode, request, warnings, number }) {
     finite(settings.inspection_speed) && speedDef
       ? choose('wp speed', speedDef, Number(settings.inspection_speed))
       : null;
+  // Waypoint speeds only count with mode_speed 1 (WAYPOINT).
+  const speedModeDef = profile?.params?.mode_speed;
+  if (speed != null && speedModeDef) params.mode_speed = choose('params.mode_speed', speedModeDef, SPEED_MODE.WAYPOINT);
 
   const height = finite(settings[mode.heightKey]) ? Number(settings[mode.heightKey]) : DEFAULT_HEIGHT_M;
   const takeoff = finite(settings.takeoff_height) ? Number(settings.takeoff_height) : DEFAULT_TAKEOFF_M;

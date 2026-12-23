@@ -1,7 +1,7 @@
 import { categoryModel } from '../category.js';
 import { missionLogger as logger } from '../../common/logger.js';
 import { VEHICLE_TYPE } from '../../config/status.js';
-import { MAVLINK_SYMBOLS, MAVLINK_MISSION } from './missionSymbols.js';
+import { MAVLINK_SYMBOLS, MAVLINK_MISSION, usesWaypointSpeed } from './missionSymbols.js';
 import { ALTITUDE_REF } from './taskGraph.js';
 
 // ─── task → MAVLink mission (PX4 / ArduPilot) ─────────────────────────────────
@@ -173,6 +173,8 @@ export function encodeMavlinkMission(task, dialect) {
   // back to idle_vel after a waypoint that changed it. Without idle_vel there is nothing to go back to.
   const idleVel = params.idle_vel != null ? Number(params.idle_vel) : null;
   let heldSpeed = idleVel;
+  // wp.speed only counts in mode_speed 1 (WAYPOINT); else the whole route flies at idle_vel.
+  const useWpSpeed = usesWaypointSpeed(params);
 
   waypoints.forEach((wp, i) => {
     const action = wp.action ?? {};
@@ -186,7 +188,7 @@ export function encodeMavlinkMission(task, dialect) {
     const hold = has('stay') ? Number(action.stay) : 0;
 
     if (i > 0) {
-      if (wp.speed != null) {
+      if (useWpSpeed && wp.speed != null) {
         heldSpeed = Number(wp.speed);
         items.push(changeSpeed(heldSpeed));
       } else if (idleVel != null && heldSpeed !== idleVel) {

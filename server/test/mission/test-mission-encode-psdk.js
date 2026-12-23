@@ -152,9 +152,9 @@ describe('MissionToPsdkV2 — mode_speed y wp.speed', () => {
     assert.equal(mission[1].auto_flight_speed, 7);
   });
 
-  test('mode_speed=2 usa la speed del wp (use_local_cruise_vel 0) cuando difiere de idle_vel', () => {
+  test('mode_speed=1 usa la speed del wp (use_local_cruise_vel 0) cuando difiere de idle_vel', () => {
     const mission = encodeMission(
-      { ...ATTRS, mode_speed: 2 },
+      { ...ATTRS, mode_speed: 1 },
       [
         { pos: [38.0, -3.0, 10], speed: null },
         { pos: [38.1, -3.1, 10], speed: 4 },
@@ -164,5 +164,13 @@ describe('MissionToPsdkV2 — mode_speed y wp.speed', () => {
     assert.equal(mission[0].auto_flight_speed, 7);
     assert.equal(mission[1].config.use_local_cruise_vel, 0);
     assert.equal(mission[1].auto_flight_speed, 4);
+  });
+
+  test('sin mode_speed (ausente = IDLE) o con el 2 viejo ignora la speed del wp', () => {
+    for (const params of [ATTRS, { ...ATTRS, mode_speed: 2 }]) {
+      const mission = encodeMission(params, [{ pos: [38.0, -3.0, 10] }, { pos: [38.1, -3.1, 10], speed: 4 }]);
+      assert.equal(mission[1].config.use_local_cruise_vel, 1);
+      assert.equal(mission[1].auto_flight_speed, 7);
+    }
   });
 });
