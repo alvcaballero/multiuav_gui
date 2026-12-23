@@ -130,14 +130,14 @@ params:
     id: 'mode_landing'
     type: 'select'
     default: 2
-    description: 'What the aircraft does after reaching the last waypoint'
+    description: 'What the vehicle does after reaching the last waypoint'
     options:
-      - { value: 0, key: MISSION_FINISHED_NO_ACTION, name: 'Hover', description: 'hover at last waypoint' }
-      - { value: 1, key: MISSION_FINISHED_GO_HOME, name: 'Return to home', description: 'fly back to takeoff home and land' }
-      - { value: 2, key: MISSION_FINISHED_AUTO_LANDING, name: 'Auto landing', description: 'land at last waypoint' }
-      - { value: 3, key: MISSION_FINISHED_GO_TO_FIRST_WAYPOINT, name: 'Return to point 0', description: 'fly back to first waypoint and hover' }
+      - { value: 0, key: MISSION_FINISHED_NO_ACTION, name: 'Hover / Hold', description: 'hold position at last waypoint' }
+      - { value: 1, key: MISSION_FINISHED_GO_HOME, name: 'Return to home', description: 'return to home / launch point' }
+      - { value: 2, key: MISSION_FINISHED_AUTO_LANDING, name: 'Auto landing', description: 'land at last waypoint', vehicleTypes: [multirotor, fixed_wing, vtol, flapping_wing] }
+      - { value: 3, key: MISSION_FINISHED_GO_TO_FIRST_WAYPOINT, name: 'Return to point 0', description: 'return to first waypoint and hold' }
       - { value: 4, key: MISSION_FINISHED_CONTINUE_UNTIL_STOP, name: 'Infinite mode', description: 'stay in mission mode until manually stopped' }
-      - { value: 5, key: MISSION_FINISHED_VISUAL_LANDING, name: 'Visual landing', description: 'visual-marker landing at last waypoint' }
+      - { value: 5, key: MISSION_FINISHED_VISUAL_LANDING, name: 'Visual landing', description: 'visual-marker landing at last waypoint', vehicleTypes: [multirotor, fixed_wing, vtol, flapping_wing] }
   mode_goto_first:
     Name: 'Go to first waypoint'
     id: 'mode_goto_first'
@@ -145,8 +145,8 @@ params:
     default: 0
     description: 'How the aircraft travels from its current position to the first waypoint'
     options:
-      - { value: 0, key: GOTO_FIRST_WAYPOINT_MODE_SAFELY, name: 'Safely (climb first)', description: 'climb to first waypoint altitude before moving horizontally' }
-      - { value: 1, key: GOTO_FIRST_WAYPOINT_MODE_POINT_TO_POINT, name: 'Direct (point to point)', description: 'fly in a straight 3D line directly to the first waypoint' }
+      - { value: 0, key: GOTO_FIRST_WAYPOINT_MODE_SAFELY, name: 'Safely (climb first)', description: 'climb to first waypoint altitude before moving horizontally', vehicleTypes: [multirotor, fixed_wing, vtol, flapping_wing] }
+      - { value: 1, key: GOTO_FIRST_WAYPOINT_MODE_POINT_TO_POINT, name: 'Direct (point to point)', description: 'go in a straight line directly to the first waypoint' }
   mode_gimbal:
     Name: 'Gimbal mode'
     id: 'mode_gimbal'
@@ -264,3 +264,10 @@ profiles:
     # mode_gimbal: only GIMBAL_MODE_FREE (PSDK_SYMBOLS), what WaypointV2 does
     params: [mode_yaw, mode_trace, mode_landing, mode_goto_first, mode_gimbal, idle_vel, max_vel, mode_speed]
     waypoint_params: [mode_turn, gimbal, speed, yaw]
+
+  # Optional profile for surface / ground vehicles (USV, UGV): omits aerial flight-path and yaw modes.
+  # Equipment-dependent actions/params (camera, gimbal) remain gated by capabilities.yaml.
+  surface:
+    actions: [stay, photo, video_start, video_stop, yaw, gimbal]
+    params: [mode_landing, idle_vel, max_vel, mode_speed]
+    waypoint_params: [gimbal, speed]

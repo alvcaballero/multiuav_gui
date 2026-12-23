@@ -36,6 +36,7 @@ import { applyUavTypeDefaults } from '../../store/mission';
 import { useAsyncTask } from '../../reactHelper';
 import { TASK_ACTION_SUGGESTIONS, missionCatalogUrl } from './missionDefaults';
 import { routeMaxSpeed, speedViolation } from '../../common/util/speedProfile';
+import { isSurfaceVehicleType } from '../devices/deviceIdentity';
 
 const useStyles = makeStyles()((theme) => ({
   list: {
@@ -157,10 +158,10 @@ const AttributeField = ({
 };
 
 // Task-graph fields + route metadata in a compact 2-column grid:
-// Row 1: Route Name + Action, Row 2: UAV ID + UAV Type, Row 3: Depends on.
-// Graph rules (cycles, two unordered tasks on one UAV) are validated by the server on
+// Row 1: Route Name + Action, Row 2: Device Name + UAV Type, Row 3: Depends on.
+// Graph rules (cycles, two unordered tasks on one device) are validated by the server on
 // load; here the UI only offers the OTHER routes, so a task can't depend on itself.
-const RouteFields = ({ route, taskOptions, onChange, disabled }) => {
+const RouteFields = ({ route, taskOptions, deviceNames, onChange, disabled }) => {
   const { classes } = useStyles();
   const others = taskOptions.filter((o) => o.id !== route.task_id);
   const labelOf = (id) => others.find((o) => o.id === id)?.label ?? id;
@@ -188,15 +189,23 @@ const RouteFields = ({ route, taskOptions, onChange, disabled }) => {
           <TextField {...params} label="Action" variant="outlined" size="small" />
         )}
       />
-      <TextField
-        required
-        fullWidth
+      <Autocomplete
+        freeSolo
         size="small"
-        variant="outlined"
         disabled={disabled}
-        label="UAV ID"
-        value={route.uav || 'uav_'}
-        onChange={(e) => onChange('uav', e.target.value)}
+        options={deviceNames}
+        inputValue={route.uav ?? ''}
+        onInputChange={(_, value) => onChange('uav', value)}
+        renderInput={(params) => (
+          <TextField
+            {...params}
+            required
+            label="Device Name"
+            variant="outlined"
+            size="small"
+            placeholder="Select or type device"
+          />
+        )}
       />
       <SelectField
         emptyValue={null}
@@ -367,8 +376,23 @@ const RouteRoutesList = ({
   // map reference every WS_STATE_INTERVAL_MS regardless of these fields.
   const matchedDevice = useSelector((state) => {
     const found = Object.values(state.devices.items).find((device) => device.name === route.uav);
-    return found ? { id: found.id, name: found.name, category: found.category } : null;
+    return found
+      ? {
+          id: found.id,
+          name: found.name,
+          category: found.category,
+          vehicleType: found.platform?.vehicleType ?? null,
+        }
+      : null;
   }, shallowEqual);
+  const deviceNames = useSelector(
+    (state) =>
+      Object.values(state.devices.items)
+        .map((d) => d.name)
+        .filter(Boolean)
+        .sort(),
+    shallowEqual,
+  );
   // Whether the device has a gimbal: a recorded waypoint only carries a gimbal action then, or the
   // server would refuse the mission (capabilities.yaml gimbal → mission).
   const hasGimbal = useSelector((state) =>
@@ -389,6 +413,7 @@ const RouteRoutesList = ({
   const routeUAV = matchedDevice ? matchedDevice.id : null;
   const matchedCategory = matchedDevice?.category;
   const matchedName = matchedDevice?.name;
+  const isSurface = isSurfaceVehicleType(matchedDevice?.vehicleType);
   const effectiveUavType = matchedCategory || route.uav_type;
 
   useEffect(() => {
@@ -415,7 +440,7 @@ const RouteRoutesList = ({
     const origin = store.getState().session.scene3d.origin;
     const useMapCenter = map?.getContainer()?.isConnected;
     const center = useMapCenter ? map.getCenter() : origin;
-    const mywp = { pos: [center.lat, center.lng, 5], action: {} };
+    const mywp = { pos: [center.lat, center.lng, isSurface ? 0 : 5], action: {} };
     dispatch(
       missionActions.addWaypoint({ routeIndex: index_route, waypoint: mywp, insertAt: index_wp }),
     );
@@ -424,9 +449,12 @@ const RouteRoutesList = ({
   const handleRecordWp = (index_route) => {
     const positions = store.getState().session.positions;
     if (positions[routeUAV]) {
-      let altitude = positions[routeUAV].altitude;
-      if (positions[routeUAV].attributes?.home) {
-        altitude = altitude - positions[routeUAV].attributes.home[2];
+      let altitude = 0;
+      if (!isSurface) {
+        altitude = positions[routeUAV].altitude;
+        if (positions[routeUAV].attributes?.home) {
+          altitude = altitude - positions[routeUAV].attributes.home[2];
+        }
       }
 
       const mywp = {
@@ -552,6 +580,7 @@ const RouteRoutesList = ({
             <RouteFields
               route={route}
               taskOptions={taskOptions}
+              deviceNames={deviceNames}
               onChange={handleRouteFieldChange}
               disabled={NoEdit}
             />
@@ -584,6 +613,7 @@ const RouteRoutesList = ({
                   onAddWaypoint={handleAddWaypoint}
                   NoEdit={NoEdit}
                   coordMode={coordMode}
+                  isSurface={isSurface}
                 />
               ))}
             </Stack>

@@ -207,7 +207,11 @@ function restrictProfile(profile, restrict) {
       if (!restrict.allows(kind, key) || !forVehicleType(def, restrict.vehicleType)) continue;
       let next = def;
       const options = def.options?.filter((o) => forVehicleType(o, restrict.vehicleType));
-      if (options) next = { ...next, options };
+      if (options) {
+        // A default removed by vehicleTypes would be refused by the validator: fall back to the first kept option.
+        const defaultKept = options.length === 0 || options.some((o) => o.value === next.default);
+        next = defaultKept ? { ...next, options } : { ...next, options, default: options[0].value };
+      }
       if (maxSpeed != null && SPEED_PARAM_KEYS.has(key) && next.max != null && maxSpeed < next.max) {
         next = { ...next, max: maxSpeed };
       }

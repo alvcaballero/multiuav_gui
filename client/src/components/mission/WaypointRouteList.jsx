@@ -59,6 +59,11 @@ const useStyles = makeStyles()((theme) => ({
     gridTemplateColumns: '1fr 1fr 0.75fr',
     gap: theme.spacing(1),
   },
+  positionGrid2D: {
+    display: 'grid',
+    gridTemplateColumns: '1fr 1fr',
+    gap: theme.spacing(1),
+  },
   paramsGrid: {
     display: 'grid',
     gridTemplateColumns: '1fr 1fr',
@@ -281,6 +286,7 @@ const WaypointRouteList = ({
   onAddWaypoint,
   NoEdit = false,
   coordMode = 'latlon',
+  isSurface = false,
 }) => {
   const { classes } = useStyles();
   const origin = useSelector((state) => state.session.scene3d.origin);
@@ -354,16 +360,16 @@ const WaypointRouteList = ({
   };
 
   const handlePositionCommit = () => {
-    updatePos([+posInput.lat, +posInput.lon, +posInput.alt]);
+    updatePos([+posInput.lat, +posInput.lon, isSurface ? 0 : +posInput.alt]);
   };
 
   const handleXyzCommit = () => {
     const x = Number(xyzInput.x);
     const y = Number(xyzInput.y);
-    const z = Number(xyzInput.z);
+    const z = isSurface ? 0 : Number(xyzInput.z);
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
     const geo = xyzToLatLon(origin, x, y, z);
-    updatePos([geo.lat, geo.lng, geo.alt]);
+    updatePos([geo.lat, geo.lng, isSurface ? 0 : geo.alt]);
   };
 
   const handleMenuAction = (action) => {
@@ -398,7 +404,7 @@ const WaypointRouteList = ({
             />
           </Tooltip>
         )}
-        {!xyz && Number.isFinite(Number(wpAlt)) && (
+        {!isSurface && !xyz && Number.isFinite(Number(wpAlt)) && (
           <Chip
             size="small"
             variant="outlined"
@@ -557,7 +563,10 @@ const WaypointRouteList = ({
                 anchorEl={typeMenuAnchorEl}
                 onClose={() => setTypeMenuAnchorEl(null)}
               >
-                {WAYPOINT_TYPES.map((t) => (
+                {(isSurface
+                  ? WAYPOINT_TYPES.filter((t) => t.value !== 'takeoff' && t.value !== 'landing')
+                  : WAYPOINT_TYPES
+                ).map((t) => (
                   <MenuItem
                     key={t.value}
                     dense
@@ -613,7 +622,7 @@ const WaypointRouteList = ({
                   : 'Position'}
               </Typography>
               {coordMode === 'xyz' ? (
-                <Box className={classes.positionGrid}>
+                <Box className={isSurface ? classes.positionGrid2D : classes.positionGrid}>
                   <TextField
                     required
                     fullWidth
@@ -642,23 +651,25 @@ const WaypointRouteList = ({
                     onBlur={handleXyzCommit}
                     onKeyDown={(e) => e.key === 'Enter' && handleXyzCommit()}
                   />
-                  <TextField
-                    required
-                    fullWidth
-                    size="small"
-                    disabled={NoEdit}
-                    label="Z (Alt) m"
-                    type="number"
-                    variant="outlined"
-                    slotProps={{ htmlInput: { step: 0.5 } }}
-                    value={xyzInput.z}
-                    onChange={(e) => setXyzInput((p) => ({ ...p, z: e.target.value }))}
-                    onBlur={handleXyzCommit}
-                    onKeyDown={(e) => e.key === 'Enter' && handleXyzCommit()}
-                  />
+                  {!isSurface && (
+                    <TextField
+                      required
+                      fullWidth
+                      size="small"
+                      disabled={NoEdit}
+                      label="Z (Alt) m"
+                      type="number"
+                      variant="outlined"
+                      slotProps={{ htmlInput: { step: 0.5 } }}
+                      value={xyzInput.z}
+                      onChange={(e) => setXyzInput((p) => ({ ...p, z: e.target.value }))}
+                      onBlur={handleXyzCommit}
+                      onKeyDown={(e) => e.key === 'Enter' && handleXyzCommit()}
+                    />
+                  )}
                 </Box>
               ) : (
-                <Box className={classes.positionGrid}>
+                <Box className={isSurface ? classes.positionGrid2D : classes.positionGrid}>
                   <TextField
                     required
                     fullWidth
@@ -687,22 +698,24 @@ const WaypointRouteList = ({
                     onBlur={handlePositionCommit}
                     onKeyDown={(e) => e.key === 'Enter' && handlePositionCommit()}
                   />
-                  <TextField
-                    required
-                    fullWidth
-                    size="small"
-                    disabled={NoEdit}
-                    label="Altitude"
-                    type="number"
-                    variant="outlined"
-                    slotProps={{
-                      input: { endAdornment: <InputAdornment position="end">m</InputAdornment> },
-                    }}
-                    value={posInput.alt}
-                    onChange={(e) => setPosInput((p) => ({ ...p, alt: e.target.value }))}
-                    onBlur={handlePositionCommit}
-                    onKeyDown={(e) => e.key === 'Enter' && handlePositionCommit()}
-                  />
+                  {!isSurface && (
+                    <TextField
+                      required
+                      fullWidth
+                      size="small"
+                      disabled={NoEdit}
+                      label="Altitude"
+                      type="number"
+                      variant="outlined"
+                      slotProps={{
+                        input: { endAdornment: <InputAdornment position="end">m</InputAdornment> },
+                      }}
+                      value={posInput.alt}
+                      onChange={(e) => setPosInput((p) => ({ ...p, alt: e.target.value }))}
+                      onBlur={handlePositionCommit}
+                      onKeyDown={(e) => e.key === 'Enter' && handlePositionCommit()}
+                    />
+                  )}
                 </Box>
               )}
             </Box>

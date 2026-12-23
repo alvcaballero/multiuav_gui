@@ -330,3 +330,43 @@ describe('encoder value-transform — gimbal -90 differs by family', () => {
     assert.ok(!result.commandParameter.data.includes(-900), 'should NOT be ×10 transformed');
   });
 });
+
+describe('surface profile & aerial-only options (USV / UGV)', () => {
+  const usvRestrict = { vehicleType: 'usv', allows: () => true };
+
+  test('usv_ros2 resolves to the surface profile without mode_yaw or mode_trace', () => {
+    const profile = categoryModel.missionProfile('usv_ros2', usvRestrict);
+    assert.ok(!profile.params.mode_yaw, 'surface profile omits mode_yaw');
+    assert.ok(!profile.params.mode_trace, 'surface profile omits mode_trace');
+    assert.ok(profile.params.mode_landing, 'surface profile keeps mode_landing');
+    assert.ok(profile.params.idle_vel, 'surface profile keeps idle_vel');
+    assert.ok(profile.params.mode_speed, 'surface profile keeps mode_speed');
+  });
+
+  test('aerial-only mode_landing options are filtered out for USV/UGV and default falls back to 0', () => {
+    for (const vehicleType of ['usv', 'ugv']) {
+      const restrict = { vehicleType, allows: () => true };
+      const options = categoryModel.getAtributesParam({ type: 'usv_ros2', param: 'mode_landing' }, restrict);
+      const ids = options.map((o) => o.id);
+      assert.ok(!ids.includes(2), `${vehicleType} should not offer Auto landing (2)`);
+      assert.ok(!ids.includes(5), `${vehicleType} should not offer Visual landing (5)`);
+      assert.ok(ids.includes(0) && ids.includes(1), `${vehicleType} keeps Hold (0) and Return to home (1)`);
+      const defaults = categoryModel.getAttributesDefaults('usv_ros2', restrict);
+      assert.equal(defaults.mode_landing, 0, `${vehicleType} default mode_landing should fall back to 0`);
+    }
+  });
+
+  test('LoadMission encodes a usv_ros2 task without yaw_mode/trace_mode and with finish_action=0', () => {
+    const task = {
+      uav: 'tug_boat',
+      uav_type: 'usv_ros2',
+      vehicle_type: 'usv',
+      params: {},
+      wp: [{ pos: [37.4, -6.0, 0] }],
+    };
+    const msg = encodeMsg('muav_gcs_interfaces/srv/LoadMission', task);
+    assert.ok(!('yaw_mode' in msg.request), 'yaw_mode omitted on surface profile');
+    assert.ok(!('trace_mode' in msg.request), 'trace_mode omitted on surface profile');
+    assert.equal(msg.request.finish_action, 0);
+  });
+});

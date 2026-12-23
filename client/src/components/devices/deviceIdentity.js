@@ -20,6 +20,11 @@ export const VEHICLE_TYPE_LABELS = {
   usv: 'Surface vessel (USV)',
 };
 
+const SURFACE_VEHICLE_TYPES = new Set(['usv', 'ugv']);
+
+/** True when the vehicle moves on water or ground (USV / UGV) and has no flight altitude. */
+export const isSurfaceVehicleType = (vehicleType) => SURFACE_VEHICLE_TYPES.has(vehicleType);
+
 /** The vehicle types that have at least one model (GET /api/device-models), in VEHICLE_TYPE_LABELS order. */
 export function vehicleTypesOf(models) {
   const present = new Set((models ?? []).map((m) => m.vehicleType));

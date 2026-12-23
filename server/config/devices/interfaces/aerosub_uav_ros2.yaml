@@ -2,3 +2,4 @@
 extends: usv_ros2
 vehicleTypes: [ multirotor ]
 defaultModel: x500_aerosub
+mission: v2

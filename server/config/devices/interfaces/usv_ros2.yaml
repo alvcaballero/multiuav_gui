@@ -2,6 +2,7 @@ firmwares: [ custom ]
 vehicleTypes: [ usv ]
 control: companion
 defaultModel: usv_aerosub
+mission: surface
 # Surface vessels of usv_aerosub (vessel_system): the device id is the ROS namespace
 # (nautilus, tug_boat), so every name below is built as /<deviceId><name>.
 subscribers:

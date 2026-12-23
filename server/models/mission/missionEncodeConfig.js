@@ -26,8 +26,9 @@ function configParamFromValue(group, value) {
 
 // Defaults come from the mission_schema YAML, resolved per robot category (SSOT).
 // task.params overrides any default the user explicitly set.
-function extractRouteAttributes(routeAttributes, uavType) {
-  const defaults = categoryModel.getAttributesDefaults(uavType);
+function extractRouteAttributes(routeAttributes, uavType, vehicleType = null) {
+  const restrict = vehicleType ? { vehicleType, allows: () => true } : null;
+  const defaults = categoryModel.getAttributesDefaults(uavType, restrict);
   return { ...defaults, ...routeAttributes };
 }
 
@@ -95,7 +96,8 @@ function transformWaypoints(waypoints, idle_vel, useWpSpeed, categoryActions) {
 export function decodeMissionTask(task) {
   const { idle_vel, max_vel, mode_yaw, mode_gimbal, mode_trace, mode_landing, mode_speed } = extractRouteAttributes(
     task.params ?? {},
-    task.uav_type
+    task.uav_type,
+    task.vehicle_type
   );
 
   // categoryModel.getActions is synchronous — reads from in-memory YAML
@@ -116,9 +118,10 @@ export function decodeMissionTask(task) {
     speed: speed_pos,
     gimbalPitch: gimbal_pos,
     // Modes resolved wire number → catalog symbol → ConfigMission firmware number.
-    yawMode: configParamFromValue('mode_yaw', mode_yaw),
-    traceMode: configParamFromValue('mode_trace', mode_trace),
-    finishAction: configParamFromValue('mode_landing', mode_landing),
+    // Omitted when the profile does not expose that param (e.g. surface profile omits mode_yaw / mode_trace).
+    yawMode: mode_yaw != null ? configParamFromValue('mode_yaw', mode_yaw) : undefined,
+    traceMode: mode_trace != null ? configParamFromValue('mode_trace', mode_trace) : undefined,
+    finishAction: mode_landing != null ? configParamFromValue('mode_landing', mode_landing) : undefined,
     // mode_gimbal has its own scheme (GIMBAL_MODE_*); passed raw until mapped.
     gimbalPitchMode: mode_gimbal,
     commandList: action_matrix,

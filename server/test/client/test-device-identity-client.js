@@ -6,6 +6,7 @@ import {
   companionIpError,
   hasCapability,
   isDeviceIdentityValid,
+  isSurfaceVehicleType,
   protocolsFor,
   radioIpError,
   radioMacError,
@@ -57,6 +58,16 @@ describe('device identity (client)', () => {
   test('a new protocol drops the attributes of the old one (mavlink systemId)', () => {
     assert.deepEqual(withProtocol(x500OnMavlink, 'ros').attributes, {});
     assert.deepEqual(withProtocol(x500OnMavlink, 'mavlink').attributes, { systemId: 1 });
+  });
+
+  test('isSurfaceVehicleType identifies USV and UGV as surface vehicles (no flight altitude)', () => {
+    assert.equal(isSurfaceVehicleType('usv'), true);
+    assert.equal(isSurfaceVehicleType('ugv'), true);
+    assert.equal(isSurfaceVehicleType('multirotor'), false);
+    assert.equal(isSurfaceVehicleType('vtol'), false);
+    assert.equal(isSurfaceVehicleType('fixed_wing'), false);
+    assert.equal(isSurfaceVehicleType(null), false);
+    assert.equal(isSurfaceVehicleType(undefined), false);
   });
 
   test('only the protocols that carry the format are offered', () => {

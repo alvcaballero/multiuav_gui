@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import {
   Dialog,
@@ -32,6 +32,7 @@ import {
   routeMaxSpeed,
   WAYPOINT_TYPES,
 } from '../../common/util/speedProfile';
+import { isSurfaceVehicleType } from '../devices/deviceIdentity';
 
 const SPEED_OPERATIONS = [
   {
@@ -168,6 +169,7 @@ const ALTITUDE_OPERATIONS = [
 const MissionTransformDialog = ({ open, onClose }) => {
   const dispatch = useDispatch();
   const routes = useSelector((state) => state.mission.route);
+  const devices = useSelector((state) => state.devices.items);
   const elevProfile = useSelector((state) => state.mission.elevation.profile);
   const routeSpeedMeta = useSelector((state) => state.mission.routeSpeedMeta);
   const origin = useSelector((state) => state.session.scene3d.origin);
@@ -175,6 +177,20 @@ const MissionTransformDialog = ({ open, onClose }) => {
   const [mode, setMode] = useState('rotate'); // 'rotate' | 'translate' | 'altitude' | 'speed'
   const [translateUnit, setTranslateUnit] = useState('meters'); // 'meters' | 'degrees'
   const [routeIndex, setRouteIndex] = useState(-1);
+
+  const allSelectedSurface = useMemo(() => {
+    const targetRoutes = routeIndex >= 0 && routes[routeIndex] ? [routes[routeIndex]] : routes;
+    if (targetRoutes.length === 0) return false;
+    const deviceList = Object.values(devices ?? {});
+    return targetRoutes.every((r) => {
+      const dev = deviceList.find((d) => d.name === r.uav);
+      return isSurfaceVehicleType(dev?.platform?.vehicleType);
+    });
+  }, [routes, routeIndex, devices]);
+
+  useEffect(() => {
+    if (allSelectedSurface && mode === 'altitude') setMode('rotate');
+  }, [allSelectedSurface, mode]);
 
   // Rotate state
   const [angleDeg, setAngleDeg] = useState('');
@@ -375,7 +391,7 @@ const MissionTransformDialog = ({ open, onClose }) => {
               <OpenWithIcon sx={{ mr: 0.5 }} fontSize="small" />
               Translate
             </ToggleButton>
-            <ToggleButton value="altitude">
+            <ToggleButton value="altitude" disabled={allSelectedSurface}>
               <HeightIcon sx={{ mr: 0.5 }} fontSize="small" />
               Altitude
             </ToggleButton>

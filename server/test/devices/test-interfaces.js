@@ -55,9 +55,12 @@ describe('the real interface files', () => {
   test('the profile overrides that lived in missionSymbols.js are now `mission:` of each file', () => {
     const missionOf = Object.fromEntries(Object.entries(catalog).filter(([, def]) => def.mission).map(([key, def]) => [key, def.mission]));
     assert.deepEqual(missionOf, {
+      aerosub_uav_ros2: 'v2',
       dji_M210_noetic: 'v1',
       dji_M210_melodic: 'v1',
       px4_mavros: 'v1',
+      usv_ros2: 'surface',
+      usv_ros2_gps: 'surface',
     });
   });
 });
