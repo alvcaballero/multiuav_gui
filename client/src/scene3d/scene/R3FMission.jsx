@@ -7,7 +7,11 @@ import { Line } from '@react-three/drei';
 
 import NumberedSphere from '../primitives/NumberedSphere';
 import { LatLon2XYZ, LatLon2XYZObj } from '../core/conversion';
-import { useTerrainHeight } from '../core/terrainHeight';
+import {
+  deviceSceneAltitude,
+  getTerrainOriginElevAmsl,
+  useTerrainHeight,
+} from '../core/terrainHeight';
 
 const HIDE_RADIUS = 3; // meters: hide waypoint sphere when a device is within this distance
 
@@ -68,14 +72,59 @@ function routesToLines(routes) {
   });
 }
 
-function routesToXYZ(origin, routes) {
-  let routesXYZ = routes.map((rt) => {
-    const position = rt.wp.map((wp) => {
-      return { lng: wp['pos'][1], lat: wp['pos'][0], alt: wp['pos'][2] };
-    });
+// Resolves the 3D scene Y baseline for each route so waypoints match both the terrain DEM
+// and the elevation profile:
+// - AMSL routes: y = wp.alt - originElevAmsl (or wp.alt on flat maps)
+// - Relative routes with an assigned vehicle that has telemetry: terrain height at vehicle home
+//   (or current GPS position), matching `deviceSceneAltitude`
+// - Relative routes without an assigned vehicle: terrain height at WP 0 of the takeoff route
+function resolveRouteBaseY(routes, devices, positions, getTerrainHeight, originElevAmsl) {
+  const devicesByName = new Map();
+  Object.values(devices || {}).forEach((dev) => {
+    if (dev?.name) devicesByName.set(dev.name, dev);
+  });
+
+  // First route per UAV acts as its takeoff route when the vehicle has no live telemetry
+  const firstRouteByUav = new Map();
+  routes.forEach((rt, idx) => {
+    if (rt?.uav && !firstRouteByUav.has(rt.uav) && rt.wp?.length > 0) {
+      firstRouteByUav.set(rt.uav, idx);
+    }
+  });
+
+  return routes.map((rt, idx) => {
+    if (rt?.altitude_ref === 'amsl') {
+      return originElevAmsl !== null ? -originElevAmsl : 0;
+    }
+
+    if (rt?.uav) {
+      const dev = devicesByName.get(rt.uav);
+      const pos = dev ? positions?.[dev.id] : null;
+      const home = pos?.attributes?.home;
+      if (Array.isArray(home) && Number.isFinite(home[0]) && Number.isFinite(home[1])) {
+        return getTerrainHeight(home[0], home[1]);
+      }
+      if (Number.isFinite(pos?.latitude) && Number.isFinite(pos?.longitude)) {
+        return getTerrainHeight(pos.latitude, pos.longitude);
+      }
+    }
+
+    const homeIdx = rt?.uav && firstRouteByUav.has(rt.uav) ? firstRouteByUav.get(rt.uav) : idx;
+    const wp0 = routes[homeIdx]?.wp?.[0]?.pos ?? rt?.wp?.[0]?.pos;
+    return wp0 ? getTerrainHeight(wp0[0], wp0[1]) : 0;
+  });
+}
+
+function routesToXYZ(origin, routes, routeBaseY) {
+  return routes.map((rt, idx) => {
+    const baseY = routeBaseY[idx] ?? 0;
+    const position = rt.wp.map((wp) => ({
+      lng: wp.pos[1],
+      lat: wp.pos[0],
+      alt: baseY + Number(wp.pos[2] ?? 0),
+    }));
     return LatLon2XYZ(origin, position);
   });
-  return routesXYZ;
 }
 
 const EMPTY_ROUTES = [];
@@ -83,21 +132,29 @@ const EMPTY_ROUTES = [];
 const R3FMission = ({ routes = EMPTY_ROUTES }) => {
   const origin3d = useSelector((state) => state.session.scene3d.origin);
   const positions = useSelector((state) => state.session.positions);
+  const devices = useSelector((state) => state.devices.items);
   const getTerrainHeight = useTerrainHeight();
 
   const devicePositionsXYZ = useMemo(() => {
-    const pos = Object.values(positions).map((item) => ({
-      ...item,
-      lng: item.hasOwnProperty('longitude') ? item.longitude : origin3d.lng,
-      lat: item.hasOwnProperty('latitude') ? item.latitude : origin3d.lat,
-      alt: item.attributes?.home ? item.altitude - item.attributes.home[2] : (item.altitude ?? 0),
-    }));
+    const pos = Object.values(positions).map((item) => {
+      const lng = item.hasOwnProperty('longitude') ? item.longitude : origin3d.lng;
+      const lat = item.hasOwnProperty('latitude') ? item.latitude : origin3d.lat;
+      return {
+        ...item,
+        lng,
+        lat,
+        alt: deviceSceneAltitude(item, lat, lng, getTerrainHeight),
+      };
+    });
     return LatLon2XYZObj(origin3d, pos, 1000);
-  }, [positions, origin3d]);
+  }, [positions, origin3d, getTerrainHeight]);
 
   const routesXYZ = useMemo(() => {
-    return routes.length > 0 ? routesToXYZ(origin3d, routes) : [];
-  }, [routes, origin3d]);
+    if (routes.length === 0) return [];
+    const originElevAmsl = getTerrainOriginElevAmsl();
+    const baseY = resolveRouteBaseY(routes, devices, positions, getTerrainHeight, originElevAmsl);
+    return routesToXYZ(origin3d, routes, baseY);
+  }, [routes, origin3d, devices, positions, getTerrainHeight]);
 
   const routeWP = useMemo(() => {
     return routesXYZ.length > 0 ? routesTowaypoints(routesXYZ, routes, getTerrainHeight) : [];

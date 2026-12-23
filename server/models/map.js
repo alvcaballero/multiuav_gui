@@ -176,8 +176,9 @@ export class mapModel {
 
     for (let routeIndex = 0; routeIndex < altitudeDataByRoute.length; routeIndex++) {
       const routeData = altitudeDataByRoute[routeIndex];
-      const { homeRoute, altitudeRef } = routeInfo[routeIndex];
-      const homeElevation = elevations[starts[homeRoute]] ?? null;
+      const { homeRoute, altitudeRef, homeElevationOverride } = routeInfo[routeIndex];
+      const homeElevation =
+        homeElevationOverride !== undefined ? homeElevationOverride : (elevations[starts[homeRoute]] ?? null);
       // con esto y `h` de cada punto el cliente rehace la altura absoluta sin volver a pedir el terreno
       summaries.push({ altitudeRef, homeElevation: homeElevation === null ? null : Number(Number(homeElevation).toFixed(1)) });
       let waypointCounter = 0;
@@ -275,31 +276,47 @@ export class mapModel {
 
     logger.debug(`Total waypoint coords: ${allWaypointCoords.length}, Routes processed: ${altitudeDataByRoute.length}`);
 
-    // Paso 2: Obtener elevación del terreno para todos los puntos, directo del proveedor (sin el 0 de ApiElevation)
-    const points = allWaypointCoords.map(([lat, lng]) => ({ lat, lng }));
-    let elevations;
+    // Paso 2: Obtener elevación del terreno para todos los puntos (más los homePos de vehículos asignados si los hay)
+    const routePoints = allWaypointCoords.map(([lat, lng]) => ({ lat, lng }));
+    const extraHomePoints = [];
+    const extraHomeIndexByRoute = new Map();
+    for (let i = 0; i < routes.length; i++) {
+      const hp = info[i]?.homePos;
+      if (Array.isArray(hp) && Number.isFinite(hp[0]) && Number.isFinite(hp[1])) {
+        extraHomeIndexByRoute.set(i, routePoints.length + extraHomePoints.length);
+        extraHomePoints.push({ lat: hp[0], lng: hp[1] });
+      }
+    }
+    const allQueryPoints = [...routePoints, ...extraHomePoints];
+    let allElevations;
     let reason = null;
     try {
-      ({ elevations, reason } = await terrainProvider().elevations(points));
+      ({ elevations: allElevations, reason } = await terrainProvider().elevations(allQueryPoints));
     } catch (error) {
       logger.error(`Elevation provider failed: ${error.message}`);
-      elevations = points.map(() => null);
+      allElevations = allQueryPoints.map(() => null);
       reason = error.message;
     }
+    const elevations = allElevations.slice(0, routePoints.length);
     const unknown = elevations.filter((e) => e === null || e === undefined).length;
     const warning =
-      unknown === 0 ? null : `terrain data missing for ${unknown} of ${points.length} points${reason ? `: ${reason}` : ''}`;
+      unknown === 0 ? null : `terrain data missing for ${unknown} of ${routePoints.length} points${reason ? `: ${reason}` : ''}`;
     if (warning) logger.warn(`Elevation data incomplete: ${warning}`);
 
     // Paso 3: Enriquecer datos con elevación del terreno
     try {
       const homes = this.homeRoutes(routes.length, info);
-      const routeInfo = routes.map((_, i) => ({
-        homeRoute: altitudeDataByRoute[homes[i]]?.length > 0 ? homes[i] : i,
-        altitudeRef: info[i]?.altitude_ref ?? ALTITUDE_REF.RELATIVE,
-      }));
+      const routeInfo = routes.map((_, i) => {
+        const extraIdx = extraHomeIndexByRoute.get(i);
+        const homeElevationOverride = extraIdx !== undefined ? (allElevations[extraIdx] ?? null) : undefined;
+        return {
+          homeRoute: altitudeDataByRoute[homes[i]]?.length > 0 ? homes[i] : i,
+          altitudeRef: info[i]?.altitude_ref ?? ALTITUDE_REF.RELATIVE,
+          ...(homeElevationOverride !== undefined ? { homeElevationOverride } : {}),
+        };
+      });
       const summaries = [];
-      const enrichedData = this.enrichWithElevationData(altitudeDataByRoute, points, elevations, routeInfo, summaries);
+      const enrichedData = this.enrichWithElevationData(altitudeDataByRoute, routePoints, elevations, routeInfo, summaries);
       logger.info(`Elevation calculation successful, returning ${enrichedData.length} routes`);
       // `routes` and `minClearance` let the client mark the legs the validator would refuse (flight height - ground
       // under `minClearance`) and redo them when a waypoint height changes, with no new terrain request

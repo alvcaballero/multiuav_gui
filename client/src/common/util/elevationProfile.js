@@ -13,15 +13,22 @@ export const MAX_ALTITUDE_AGL_M = 120;
 
 // What makes the ground of a route's takeoff point (and so its absolute heights) differ: when it changes the profile
 // has to be asked again even if no waypoint moved.
-export const routeMetaKey = ({ task_id, depends_on, uav, altitude_ref }) =>
-  JSON.stringify([task_id ?? null, depends_on ?? [], uav ?? null, altitude_ref ?? null]);
+export const routeMetaKey = ({ task_id, depends_on, uav, altitude_ref }, homePos = null) =>
+  JSON.stringify([
+    task_id ?? null,
+    depends_on ?? [],
+    uav ?? null,
+    altitude_ref ?? null,
+    homePos ?? null,
+  ]);
 
 // What the server needs per route to place its takeoff point and read its heights
-export const routeMeta = ({ task_id, depends_on, uav, altitude_ref }) => ({
+export const routeMeta = ({ task_id, depends_on, uav, altitude_ref }, homePos = null) => ({
   task_id,
   depends_on,
   device: uav,
   altitude_ref,
+  ...(homePos ? { homePos } : {}),
 });
 
 // The route's heights, one per waypoint, from the editor's route (`wp[].pos[2]`)

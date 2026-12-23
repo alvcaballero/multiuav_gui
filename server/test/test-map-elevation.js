@@ -95,6 +95,17 @@ describe('calcElevation › height', () => {
     const { elevation } = await mapModel.calcElevation([LEG(37.4, 30), LEG(37.41, 30)], meta);
     assert.equal(elevation[1].find((p) => p.wp === 0).uavheight, '130.0'); // home of the first route
   });
+
+  test('an assigned device homePos overrides WP 0 as the relative takeoff ground', async () => {
+    setTerrainProvider(fakeProvider((lat) => (lat < 37.405 ? 100 : 250)));
+    // Route starts at lat 37.41 (ground 250 m), but the assigned vehicle is at homePos lat 37.4 (ground 100 m)
+    const { elevation, routes } = await mapModel.calcElevation(
+      [LEG(37.41, 30)],
+      [{ task_id: 'T1', device: 'uav_1', homePos: [37.4, -6.0] }],
+    );
+    assert.equal(routes[0].homeElevation, 100);
+    assert.equal(elevation[0].find((p) => p.wp === 0).uavheight, '130.0');
+  });
 });
 
 describe('calcElevation › ground that is not known', () => {

@@ -240,9 +240,35 @@ const MissionElevation = memo(({ active = true }) => {
   const missionRoute = useSelector((state) => state.mission.route);
   const elevProfile = useSelector((state) => state.mission.elevation.profile);
 
+  // Primitive string selector: only changes when an assigned vehicle's home/takeoff position
+  // actually changes (never causes 500ms position-tick re-renders).
+  const deviceHomesJson = useSelector((state) => {
+    const devices = Object.values(state.devices.items || {});
+    const positions = state.session.positions || {};
+    return JSON.stringify(
+      state.mission.route.map((rt) => {
+        if (!rt?.uav) return null;
+        const dev = devices.find((d) => d?.name === rt.uav);
+        const pos = dev ? positions[dev.id] : null;
+        const home = pos?.attributes?.home;
+        if (Array.isArray(home) && Number.isFinite(home[0]) && Number.isFinite(home[1])) {
+          return [Number(home[0].toFixed(5)), Number(home[1].toFixed(5))];
+        }
+        if (Number.isFinite(pos?.latitude) && Number.isFinite(pos?.longitude)) {
+          return [Number(pos.latitude.toFixed(4)), Number(pos.longitude.toFixed(4))];
+        }
+        return null;
+      }),
+    );
+  });
+  const deviceHomes = useMemo(() => JSON.parse(deviceHomesJson), [deviceHomesJson]);
+
   const missionGeometry = useMemo(() => getWpListFromRoute(missionRoute), [missionRoute]);
-  // what moves the takeoff ground of a route besides its waypoints (device, dependencies, height reference)
-  const metaKeys = useMemo(() => missionRoute.map(routeMetaKey), [missionRoute]);
+  // what moves the takeoff ground of a route besides its waypoints (device, dependencies, height reference, vehicle home)
+  const metaKeys = useMemo(
+    () => missionRoute.map((rt, idx) => routeMetaKey(rt, deviceHomes[idx] ?? null)),
+    [missionRoute, deviceHomes],
+  );
   const metaSignature = metaKeys.join('|');
   const lowPoints = useMemo(() => lowClearancePoints(elevProfile), [elevProfile]);
   const highPoints = useMemo(() => highAltitudePoints(elevProfile), [elevProfile]);
@@ -355,7 +381,7 @@ const MissionElevation = memo(({ active = true }) => {
           headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
           body: JSON.stringify({
             routes: currentWaypoints,
-            routeMeta: missionRoute.map(routeMeta),
+            routeMeta: missionRoute.map((rt, idx) => routeMeta(rt, deviceHomes[idx] ?? null)),
           }),
           signal,
         });
