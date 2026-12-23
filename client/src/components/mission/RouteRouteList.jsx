@@ -284,22 +284,28 @@ const RouteRoutesList = ({
   const idleVel = useSelector((state) => state.mission.route[index]?.attributes?.idle_vel);
   const routeUAV = matchedDevice ? matchedDevice.id : null;
   const matchedCategory = matchedDevice?.category;
+  const matchedName = matchedDevice?.name;
 
   useEffect(() => {
-    if (NoEdit) return;
-    if (!matchedCategory || route.uav_type === matchedCategory) return;
+    if (NoEdit || !matchedCategory || route.uav_type === matchedCategory) return;
     dispatch(missionActions.updateRoute({ index, field: 'uav_type', value: matchedCategory }));
-    // uav_type is derived, never persisted, so it's always unset right after a route
-    // loads (LLM push, saved plan, file import). Only a genuinely new route (no
-    // attributes yet) needs server defaults fetched - a loaded route already has
-    // real attribute values that must not be treated as "nothing assigned yet".
-    const hasAttributes = Object.keys(route.attributes || {}).length > 0;
-    if (!hasAttributes) {
-      dispatch(
-        applyUavTypeDefaults({ routeIndex: index, uavType: matchedCategory, deviceId: routeUAV }),
-      );
-    }
-  }, [NoEdit, matchedCategory, routeUAV, index, route.uav_type, route.attributes, dispatch]);
+  }, [NoEdit, matchedCategory, index, route.uav_type, dispatch]);
+
+  useEffect(() => {
+    if (NoEdit || !matchedCategory) return;
+    // Sync against the matched device's allowed route attributes: populates defaults for a new
+    // route (no attributes yet), and strips unsupported attributes (e.g. mode_gimbal on a UAV
+    // without gimbal) when a mission is loaded or reassigned between devices — even within the
+    // same category (e.g. two px4_ros2 UAVs with different optional capabilities).
+    dispatch(
+      applyUavTypeDefaults({
+        routeIndex: index,
+        uavType: matchedCategory,
+        deviceId: routeUAV,
+        uav: matchedName,
+      }),
+    );
+  }, [NoEdit, matchedCategory, routeUAV, matchedName, index, dispatch]);
 
   const handleAddWaypoint = (index_route, index_wp) => {
     const origin = store.getState().session.scene3d.origin;

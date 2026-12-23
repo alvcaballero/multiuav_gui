@@ -3,14 +3,20 @@ import { RuteConvert, nextTaskId } from '../common/util/missionConvert';
 
 export const applyUavTypeDefaults = createAsyncThunk(
   'mission/applyUavTypeDefaults',
-  async ({ routeIndex, uavType, deviceId }) => {
-    // With its device, the defaults of what THAT vehicle can carry (components/mission/missionDefaults.js
-    // missionCatalogUrl: same URL, not imported so the store stays free of components/).
+  async ({ routeIndex, uavType, deviceId, uav }) => {
+    // With its device, the allowed route attributes & defaults of what THAT vehicle can carry
+    // (components/mission/missionDefaults.js missionCatalogUrl: same URL, not imported so the
+    // store stays free of components/).
     const query = deviceId != null ? `?deviceId=${deviceId}` : '';
-    const response = await fetch(`/api/category/attributesdefaults/${uavType}${query}`);
+    const response = await fetch(`/api/category/attributeslist/${uavType}${query}`);
     if (!response.ok) throw new Error('Failed to fetch attribute defaults');
-    const defaults = await response.json();
-    return { routeIndex, defaults };
+    const attrDefs = await response.json();
+    const allowedKeys = attrDefs.map((attr) => attr.id);
+    const defaults = attrDefs.reduce((acc, attr) => {
+      if (attr.default !== undefined) acc[attr.id] = attr.default;
+      return acc;
+    }, {});
+    return { routeIndex, uav, allowedKeys, defaults };
   },
 );
 
@@ -372,9 +378,29 @@ const { reducer: missionReducerBase, actions } = createSlice({
   },
   extraReducers: (builder) => {
     builder.addCase(applyUavTypeDefaults.fulfilled, (state, action) => {
-      const { routeIndex, defaults } = action.payload;
-      if (state.route[routeIndex]) {
-        state.route[routeIndex].attributes = { ...defaults, ...state.route[routeIndex].attributes };
+      const { routeIndex, uav, allowedKeys, defaults } = action.payload;
+      const route = state.route[routeIndex];
+      if (!route) return;
+      // Ignore stale responses if the user switched UAVs while the request was in flight.
+      if (uav !== undefined && route.uav !== uav) return;
+
+      const current = route.attributes || {};
+      const currentKeys = Object.keys(current);
+      if (currentKeys.length === 0) {
+        route.attributes = { ...defaults };
+        return;
+      }
+
+      // Keep valid attributes on loaded/reassigned routes, but strip any attribute that this
+      // device cannot carry (e.g. mode_gimbal on a UAV without gimbal) — otherwise it stays
+      // hidden from RouteOptions and the server rejects the mission on load.
+      const allowed = new Set(allowedKeys);
+      if (currentKeys.some((key) => !allowed.has(key))) {
+        const filtered = {};
+        for (const key of currentKeys) {
+          if (allowed.has(key)) filtered[key] = current[key];
+        }
+        route.attributes = filtered;
       }
     });
   },
