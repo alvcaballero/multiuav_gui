@@ -15,12 +15,12 @@ import { LLMRequestTimeoutMs } from '../../../../config/config.js';
 // models: gpt-4.1, gpt-4o, o4-mini, gpt-5, gpt-5-mini,, gpt-5-nano gpt-5.2,etc.
 class OpenAIHandler extends BaseLLMHandler {
   static CAPABILITY_MAP = {
-    low: { model: 'gpt-5-mini-2025-08-07', reasoning: { effort: 'low' } },
-    medium: { model: 'gpt-5-mini-2025-08-07', reasoning: { effort: 'medium' } },
-    high: { model: 'gpt-5-2025-08-07', reasoning: { effort: 'high' } },
+    low: { model: 'gpt-5-nano', reasoning: { effort: 'low' } },
+    medium: { model: 'gpt-5.1', reasoning: { effort: 'medium' } },
+    high: { model: 'gpt-5.1', reasoning: { effort: 'high' } },
   };
 
-  constructor(apiKey, model = 'gpt-5', systemPrompt = SystemPrompts.openai) {
+  constructor(apiKey, model = 'gpt-5.1', systemPrompt = SystemPrompts.openai) {
     //logger.info(`Apikey in handler ${apiKey}, ${model}`);
     super(apiKey, model, systemPrompt);
     if (!apiKey) {
