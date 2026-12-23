@@ -3,7 +3,7 @@ import { useSelector } from 'react-redux';
 import * as THREE from 'three';
 import { useThree } from '@react-three/fiber';
 import * as maplibregl from 'maplibre-gl';
-import { calculateDistanceMercatorToMeters } from './convertion';
+import { calculateDistanceMercatorToMeters } from './conversion';
 import { activeTerrainGroupRef, setActiveTerrainSampler } from './terrainHeight';
 
 const DEFAULT_ZOOM = 16;

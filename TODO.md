@@ -446,7 +446,7 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
 
 - [ ] **Consolidar la conversión geo↔XYZ**
   - Helpers inversos locales en `client/src/pages/Scene3DEditorPage.jsx:50-75` y `:619-622` → a
-    `client/src/scene3d/core/convertion.js`. Revisar los `MercatorCoordinate` directos de `MapMissions3D.js` y
+    `client/src/scene3d/core/conversion.js`. Revisar los `MercatorCoordinate` directos de `MapMissions3D.js` y
     `MapMarkers3D.js` (ojo: unos usan Z relativa y otros absoluta)
 
 - [ ] **Modelos 3D propios para los genéricos de cada tipo** (Client + Server)

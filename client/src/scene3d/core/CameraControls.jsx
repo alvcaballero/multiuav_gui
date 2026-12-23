@@ -3,7 +3,7 @@ import { useThree, useFrame, invalidate as r3fInvalidate } from '@react-three/fi
 import { OrbitControls } from '@react-three/drei';
 import { useDispatch, useSelector } from 'react-redux';
 import * as THREE from 'three';
-import { LatLon2XYZ, XYZ2LatLon } from './convertion';
+import { LatLon2XYZ, XYZ2LatLon } from './conversion';
 import { deviceObjectName } from '../scene/R3FDevices';
 import { sessionActions } from '../../store';
 import SpeedStreaks from './SpeedStreaks';

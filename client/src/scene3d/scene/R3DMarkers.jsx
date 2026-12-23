@@ -4,7 +4,7 @@ import { useModelLoader } from '../models/ModelLoader.jsx';
 import { applyJoints } from '../models/applyJoints.js';
 import GeometryWireframe, { FALLBACK_GEOMETRY } from '../models/GeometryWireframe.jsx';
 import { useSelector } from 'react-redux';
-import { LatLon2XYZ } from '../core/convertion';
+import { LatLon2XYZ } from '../core/conversion';
 import { useTerrainHeight } from '../core/terrainHeight';
 import { useMarkerTypes } from '../../common/util/useMarkerTypes';
 

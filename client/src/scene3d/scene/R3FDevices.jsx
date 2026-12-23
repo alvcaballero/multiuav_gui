@@ -3,7 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useSelector } from 'react-redux';
 import * as THREE from 'three';
 import { getModelPath } from '../models/ModelLoader.jsx';
-import { LatLon2XYZ, LatLon2XYZObj } from '../core/convertion';
+import { LatLon2XYZ, LatLon2XYZObj } from '../core/conversion';
 import { useGLTF, useHelper } from '@react-three/drei';
 import R3FLidarCloud from '../lidar/R3FLidarCloud';
 

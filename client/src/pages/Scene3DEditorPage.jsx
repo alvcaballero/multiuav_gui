@@ -47,7 +47,7 @@ import { sessionActions, missionActions } from '../store';
 import { useCatch } from '../reactHelper';
 
 // ---------------------------------------------------------------------------
-// Helpers — mirrors convertion.js but inverse: XYZ (meters) → lat/lon
+// Helpers — mirrors conversion.js but inverse: XYZ (meters) → lat/lon
 // ---------------------------------------------------------------------------
 
 /** Local XYZ (East, North, Up in metres) relative to origin → { lat, lng, alt } */

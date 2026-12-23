@@ -3,7 +3,7 @@ import { useSelector } from 'react-redux';
 import * as THREE from 'three';
 import { useThree } from '@react-three/fiber';
 import * as maplibregl from 'maplibre-gl';
-import { calculateDistanceMercatorToMeters } from './convertion';
+import { calculateDistanceMercatorToMeters } from './conversion';
 
 const DEFAULT_ZOOM = 17;
 const GRID = 7; // 7x7 tiles centered on origin (~5.3 km at lat 37°)

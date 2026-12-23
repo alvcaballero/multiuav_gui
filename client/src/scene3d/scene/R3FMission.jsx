@@ -6,7 +6,7 @@ import { routeColor, routeColorKey } from '../../common/util/styles/routeColors'
 import { Line } from '@react-three/drei';
 
 import NumberedSphere from '../primitives/NumberedSphere';
-import { LatLon2XYZ, LatLon2XYZObj } from '../core/convertion';
+import { LatLon2XYZ, LatLon2XYZObj } from '../core/conversion';
 import { useTerrainHeight } from '../core/terrainHeight';
 
 const HIDE_RADIUS = 3; // meters: hide waypoint sphere when a device is within this distance

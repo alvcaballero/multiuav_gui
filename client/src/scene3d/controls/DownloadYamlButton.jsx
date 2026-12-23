@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import DownloadIcon from '@mui/icons-material/Download';
 import { useSelector } from 'react-redux';
-import { LatLon2XYZ } from '../core/convertion';
+import { LatLon2XYZ } from '../core/conversion';
 import { getTerrainElevationAmsl } from '../core/terrainHeight';
 import { useMarkerTypes } from '../../common/util/useMarkerTypes';
 import Scene3DControl from './registry/Scene3DControl';

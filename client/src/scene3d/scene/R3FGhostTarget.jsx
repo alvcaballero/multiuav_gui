@@ -1,7 +1,7 @@
 import { useSelector } from 'react-redux';
 import { useTheme } from '@mui/material';
 import { Billboard, Line, Text } from '@react-three/drei';
-import { LatLon2XYZ } from '../core/convertion';
+import { LatLon2XYZ } from '../core/conversion';
 
 const HEADING_TICK_M = 6; // length of the arrow drawn from the target toward its heading
 const TARGET_RADIUS_M = 1.5;

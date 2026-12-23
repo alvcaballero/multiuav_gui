@@ -7,7 +7,7 @@ import Scene3DControl from './registry/Scene3DControl';
 import { controlSurfaceStyle } from './controlStyles';
 import { activeGeoPlayRef } from '../core/geoPlayRef';
 import { activeTerrainGroupRef, getTerrainElevationAmsl } from '../core/terrainHeight';
-import { XYZ2LatLon } from '../core/convertion';
+import { XYZ2LatLon } from '../core/conversion';
 
 const LAYER_LABELS = {
   building: 'Building',
