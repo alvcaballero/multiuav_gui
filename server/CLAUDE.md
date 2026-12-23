@@ -253,6 +253,9 @@ validation (pure functions, tested in `test/test-task-graph.js`).
       mode_landing: 0-4       // MISSION_FINISHED_* (0=No action,1=Home,2=Land,3=First WP,4=Infinite)
     },
     uav_type, name,           // optional
+    min_battery: 80,          // optional, %: what this task needs to take off (a later flight of the same device, after
+                              // a battery change). The scheduler WAITS for it; the launch check refuses below it
+                              // (MissionTask.minBattery). Absent/null = only the device's takeoff minimum
     altitude_ref: 'relative', // what a GEODETIC wp.pos[2] means (ALTITUDE_REF, taskGraph.js): 'relative' (absent:
                               // height over the takeoff; the editor and convertMissionXYZToLatLong, whose
                               // origin has alt 0) | 'amsl' (nothing produces it today). A typo is a 400
@@ -338,6 +341,12 @@ its dependents are skipped instead of waiting forever.
   mission. Dependencies are satisfied at the last waypoint, but the device may still be
   running its end-of-mission action (RTL/land) until its machine ends — this is what stops
   two consecutive tasks of one device from overlapping.
+- **A task with `minBattery` waits for it** (a planner splits a route that does not fit one battery into flights
+  T1 → T2 of the same device): ready and with its device free, it is NOT dispatched while the device reports less;
+  it stays `init` with `errorMessage` `Esperando batería: necesita X% …` and is looked at again on every
+  `POSITION_UPDATED` of that device (`_batteryWaits`, in memory), then dispatched and the message cleared. Without it
+  the next flight took off with whatever the first one left (above the takeoff minimum) or was refused and skipped
+  its downstream. No reading never holds it (fail-open, like `batteryProblems`). Test: `test-task-scheduler.js`.
 - A failed/cancelled/skipped task skips its whole downstream (transitively, `init` only).
 - **A device event contains, it does not re-plan.** On `EVENT_CREATED` of type `connection_lost` or `battery_low`
   (`_onDeviceEvent`), the task the device flies (`missionSMModel.holdDeviceTask`: the actor in `RunningMission`) closes
@@ -529,8 +538,14 @@ strict zod schema (`schemas/zod/deviceModel.js`), `extends` (objects merged key 
 (required), the **`interfaces` a device of it can use, written out** (required, may be `[]`: the
 form offers exactly these, so x500 never sees `catec`, which is mavros with CATEC's own topics), the
 `firmware` it runs (a list; NOT declared = not known), `label`, `icon` (client key) / `model3d` (see below), and
-what a planner needs: `physics` / `battery` (field names are Smart-Flies-MUAVPlanner's), `speeds`
-(`mission`, `navigation`, `fixed_wing`), `limits` (`min_turn_radius`, `min_fixed_wing_altitude`), `vtol`
+what a planner needs: `physics` / `battery` (field names are Smart-Flies-MUAVPlanner's, plus our `flight_time_min`:
+nominal minutes on a full battery, which the planner_sandbox budgets each flight with; absent = its default, 40. `POST
+/missions/convert/geodetic-to-xyz` refuses, with a 400 that NAMES each one, a device farther than 10 km from every
+target (`MAX_MISSION_SPAN_M`) or one that cannot fly to its nearest target and back on the battery it reports now
+(`models/mission/flightBudget.js`, the same model and constants as the sandbox's `lib/energy.py`: keep them in step;
+test `test-coordinate-converter.js`). It refuses, never drops: the operator may have named that drone), `speeds`
+(`max`: the operating ceiling, none of the others above it; `navigation`: transit, the reach check's speed;
+`mission`: only a DEFAULT inspection speed, a request's own wins; `fixed_wing`), `limits` (`min_turn_radius`, `min_fixed_wing_altitude`), `vtol`
 (`transition_airspeed`, `front_transition_duration`, `back_transition_deceleration`), `obstacle_sensor`; the
 mission validator's wing geometry reads them. Every vehicle type has a `generic_<type>` model (boot
 problem otherwise), listing only the GENERIC interfaces of its type. The hand-written list is checked
@@ -1398,7 +1413,7 @@ que todavía use el estado dentro de una expresión sigue funcionando en la vist
 - `WS_PING_INTERVAL_MS` / `WS_POSITIONS_INTERVAL_MS` / `WS_STATE_INTERVAL_MS`: client WS timers (heartbeat, position-batch flush, server-state broadcast)
 - `DEVICE_CHECK_INTERVAL_MS` / `DEVICE_UPDATE_INTERVAL_MS` / `DEVICE_TIMEOUT_MS`: device health-check cadence and OFFLINE threshold
 - `BATTERY_LOW_PERCENT` (default 20) / `BATTERY_LOW_RESET_MARGIN` (5): a `battery_low` Event fires once when a device's battery drops below the limit (reducer in `positionReducers.js`) and re-arms after climbing back to limit + margin. `connection_lost` fires once when a device goes ONLINE → OFFLINE (`DeviceHealthMonitor`: position timeout or the transport's last will). Both are Event types of their own, not a severity: the client maps them (`eventSeverity`, `eventStyle.js`)
-- `BATTERY_MIN_TAKEOFF_PERCENT` (default 30): the lowest battery a task may take off with; a device model's `min_takeoff_battery` (%) wins. `missionValidator.batteryProblems` is a LAUNCH rule: an ERROR when the task is loaded on the vehicle (`commandsModel.sendToDevice`, so every dispatched task is checked again with the battery of that moment), only a WARNING while planning (`missionProblems`: Validate, preview, `initMission`). A vehicle already in the air is not checked, and **no reading is not checked either: it fails open** so devices without battery telemetry still fly. "No reading" is `attributes.batteryLevel` null (what the position cache holds until the first sample), absent or not a number; **a 0 IS a reading** and is refused, so a source that always reports 0 % does not take off (the operator's override below is the way out; the automatic flow has none). The operator can take off anyway only through `POST /missions/load?allowLowBattery=true` (the QUERY, never the body: the body is the mission, which a planner or the LLM writes), which `loadMissionManual` passes as the SECOND argument of `sendCommand` (`POST /commands/send` hands `req.body` over as the first one, so no body can carry it). It covers the roots loaded by that request; the automatic flow has no override
+- `BATTERY_MIN_TAKEOFF_PERCENT` (default 30): the lowest battery a task may take off with; a device model's `min_takeoff_battery` (%) wins, and a task's `min_battery` raises it for that task. `missionValidator.batteryProblems` is a LAUNCH rule: an ERROR when the task is loaded on the vehicle (`commandsModel.sendToDevice`, so every dispatched task is checked again with the battery of that moment), only a WARNING while planning (`missionProblems`: Validate, preview, `initMission`). A vehicle already in the air is not checked, and **no reading is not checked either: it fails open** so devices without battery telemetry still fly. "No reading" is `attributes.batteryLevel` null (what the position cache holds until the first sample), absent or not a number; **a 0 IS a reading** and is refused, so a source that always reports 0 % does not take off (the operator's override below is the way out; the automatic flow has none). The operator can take off anyway only through `POST /missions/load?allowLowBattery=true` (the QUERY, never the body: the body is the mission, which a planner or the LLM writes), which `loadMissionManual` passes as the SECOND argument of `sendCommand` (`POST /commands/send` hands `req.body` over as the first one, so no body can carry it). It covers the roots loaded by that request; the automatic flow has no override
 - `WP_ACCEPTANCE_RADIUS_M`: how close (m) to a waypoint counts as reached in `missionWpTracking` (default 2). A device model's `wp_acceptance_radius` wins: a fixed wing cannot pass within 2 m of a waypoint
 - `TELEMETRY_CHECK_INTERVAL_MS` / `TELEMETRY_SLOT_TIMEOUT_MS`: per-slot telemetry watchdog tick (default 2s) and silence threshold (default 5s; per slot: `timeout_s`)
 - `RADIO_AP_HOST`: IP of the GCS's Ubiquiti access point, polled over SNMP for each drone's SNR. **Empty (default) = off**. `RADIO_AP_COMMUNITY` (default `public`), `RADIO_SNMP_VERSION` (`1` default, `2c`: the 2018 AirOS 8 answers v1 only), `RADIO_POLL_INTERVAL_MS` (3000), `RADIO_SNMP_TIMEOUT_MS` (2000). See Radio link quality
@@ -1451,7 +1466,7 @@ How to run the server with its dependencies (Docker, ROS bridge, planner, MCP): 
 8. **Git Submodules**: Remember to initialize/update submodules after cloning (`git submodule update --init --recursive`)
 9. **MCP Server**: When developing MCP tools, the server auto-restarts may cause temporary disconnections (auto-reconnection handles this)
 10. **Controller statics share one namespace**: controllers mix HTTP handlers (`(req, res)`) and facade methods for other models as `static` fields of the same class. A second `static` with the same name silently replaces the first — a facade `getMission(missionId)` once overrode the `GET /api/missions` handler and broke the mission list with no error. Give facades distinct names (`getMissionById`), and grep for the name before adding one.
-11. **Tests and the real database**: always run tests through `pnpm test` (it sets `DB=false DB_STORAGE=:memory: LOG_FILES=false TERRAIN_PROVIDER=none`). A plain `node --test` of any file that imports `common/sequelize.js` opens — and runs startup migrations on — `data/sequelize.sqlite`, and anything that logs writes into `logs/`. `--test-force-exit` is there because importing `models/devices.js` starts the `DeviceHealthMonitor` timers at import time, which would keep a test process alive.
+11. **Tests and the real database**: always run tests through `pnpm test` (it sets `DB=false DB_STORAGE=:memory: LOG_FILES=false TERRAIN_PROVIDER=none`). A plain `node --test` of any file that imports `common/sequelize.js` opens — and runs startup migrations on — `data/sequelize.sqlite`, and anything that logs writes into `logs/`. Background intervals that start at import time (e.g. `DeviceHealthMonitor`, `RosConnection`) must call `.unref()` so tests exit cleanly without `--test-force-exit` (which in Node 20 can silently drop trailing subtests before stdout drains).
 12. **`positionsModel.getByDeviceId` is synchronous on purpose**: it only reads the in-memory cache, and `missionSignals` / `events.js` call it without `await`. While it was `async` they read a Promise, so the mission anomalies, `wp_reached` and the event position silently never worked. Keep it synchronous (`test/test-mission-signals.js`).
 13. **Node 20 APIs only**: the server runs on Node 20 (`.nvmrc` v20.19, `pnpm test` uses it), so no
     `Map.groupBy` / `Object.groupBy`, `Set.prototype.union`/`intersection`, `Promise.withResolvers` or

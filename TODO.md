@@ -26,6 +26,14 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 
 ## ALTO — Cabos sueltos de la planificación por vehículo
 
+- [ ] **Cargar `battery.flight_time_min` real en cada modelo de device**
+  - El campo existe (`schemas/zod/deviceModel.js`) y el planner_sandbox lo usa para su presupuesto de vuelo
+    (`llm_planner_gcs/docs/insem/temas-abiertos.md` › T18, T19). Hecho: `dji_M300` (55 min, ficha de DJI sin carga
+    útil). Faltan los demás, que vuelan con los 40 min por defecto. Hay que sacarlo de la ficha del fabricante
+    (`dji_M210`, `dji_M600`, `x500`, los VTOL y los demás aéreos)
+  - Probar en SITL una misión con `min_battery`: el `taskScheduler` tiene que dejar la tarea en
+    `Esperando batería` y despacharla sola cuando la telemetría llegue al % pedido
+
 - [ ] **Commitear los punteros de los submódulos en `llm_planner_gcs`**
   - `planners/Smart-Flies-MUAVPlanner` (`96e7733`), `mcp_server` (`d5c9f7d`, ya en su `main`, sin push: 14 commits
     adelante de `origin/main`) y `multiuav_gcs` están modificados en el repo raíz sin commitear
@@ -514,7 +522,8 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
 
 - [ ] **Verificar los datos físicos de los device models**
   - `config/devices/device_models/_dji_rotorcraft.yaml` (y `dji_M600`): masa, rotores, coeficientes, batería,
-    velocidades y sensores copiados TAL CUAL del viejo `devices.yaml` (todos 7.2 kg, rotor 0.226 m…). Los usa el
+    y sensores copiados TAL CUAL del viejo `devices.yaml` (todos 7.2 kg, rotor 0.226 m…). Las velocidades ya no:
+    `max` 15 / `navigation` 12 / `mission` 5 son valores de operación elegidos por el equipo (2026-12-21). Los usa el
     modelo de energía de Smart-Flies: un dato falso planifica mal sin avisar. Contrastar con las fichas de DJI
   - Mientras tanto los devices están en modelos genéricos: el planner no gana nada hasta cargar los reales
 
