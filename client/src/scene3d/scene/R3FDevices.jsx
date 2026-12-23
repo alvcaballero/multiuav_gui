@@ -16,6 +16,9 @@ import R3FLidarCloud from '../lidar/R3FLidarCloud';
 const RING_HEIGHT_OFFSET = 1; // meters above drone
 const MAX_TRAIL_POINTS = 150;
 const MIN_TRAIL_STEP_SQ = 0.25; // record a new trail sample every 0.5 m moved
+// Surface/underwater vessels sit partially or fully below the waterline (y = 0) by design,
+// so landing-gear footOffset must NOT lift their hull above the surface.
+const MARINE_VEHICLE_TYPES = new Set(['usv', 'uuv', 'rov', 'auv']);
 
 // Positions arrive in batches (server WS_POSITIONS_INTERVAL_MS, 2 Hz by default). Each new sample is
 // reached at CONSTANT speed (snapshot interpolation): the drone is drawn about one interval behind, but
@@ -59,7 +62,7 @@ const _qPitch = new THREE.Quaternion();
 const _axisY = new THREE.Vector3(0, 1, 0);
 const _axisX = new THREE.Vector3(1, 0, 0);
 
-const Device = ({ id, loc, isSelected, model3d, origin3d, showTrail = true }) => {
+const Device = ({ id, loc, isSelected, model3d, vehicleType, origin3d, showTrail = true }) => {
   const meshRef = useRef();
   const camRef = useRef();
   const dropLineRef = useRef();
@@ -201,14 +204,15 @@ const Device = ({ id, loc, isSelected, model3d, origin3d, showTrail = true }) =>
   }, [model]);
 
   // Scene axes: x east, y up, z = -north.
-  // When landed near the ground, lift center-origin models (like X500) by `footOffset` so their
-  // landing gear rests on the surface without affecting in-flight altitude or submerged vehicles.
+  // When landed near the ground, lift center-origin aerial/ground models (like X500) by `footOffset`
+  // so their landing gear rests on the surface; marine vessels (USV/UUV) keep their waterline draft.
+  const effectiveFootOffset = MARINE_VEHICLE_TYPES.has(vehicleType) ? 0 : footOffset;
   const x = loc.pos[0];
   const rawY = loc.pos[2];
   const locGroundY = loc.groundY ?? 0;
   const y =
-    footOffset > 0 && rawY >= locGroundY - 0.3 && rawY < locGroundY + footOffset
-      ? locGroundY + footOffset
+    effectiveFootOffset > 0 && rawY >= locGroundY - 0.3 && rawY < locGroundY + effectiveFootOffset
+      ? locGroundY + effectiveFootOffset
       : rawY;
   const z = -loc.pos[1];
   const { course, gimbalPitch, gimbalYaw } = loc;
@@ -314,7 +318,7 @@ const Device = ({ id, loc, isSelected, model3d, origin3d, showTrail = true }) =>
         const ll = XYZ2LatLon(originRef.current, px, pz);
         groundY = getTerrainHeightAtLatLng(ll.lat, ll.lng);
       }
-      const clearance = py - footOffset - groundY;
+      const clearance = py - effectiveFootOffset - groundY;
       const isSubmerged = py - groundY < -0.3;
       const showDrop = isSubmerged || clearance > 0.3;
       const dropColor = isSubmerged ? '#00e5c8' : accentColor;
@@ -453,6 +457,7 @@ const R3FDevices = ({ showTrails = true, filteredPositions }) => {
           loc={item}
           isSelected={String(selectedDeviceId) === String(item.deviceId)}
           model3d={devices[item.deviceId]?.platform?.model3d}
+          vehicleType={devices[item.deviceId]?.platform?.vehicleType}
           origin3d={origin3d}
           showTrail={showTrails}
         />
