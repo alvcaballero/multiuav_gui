@@ -820,21 +820,39 @@ describe('missionEncodeMavlink', () => {
       C.NAV_WAYPOINT,
       C.DO_GIMBAL_MANAGER_PITCHYAW,
       C.IMAGE_START_CAPTURE,
+      C.DO_CHANGE_SPEED, // wp 2 has no speed: back to idle_vel (DO_CHANGE_SPEED is sticky)
       C.NAV_WAYPOINT,
       C.NAV_LAND, // default mode_landing: AUTO_LANDING
     ]);
-    assert.deepEqual(m.wpSeqs, [0, 3, 6], 'the extra items do not count as waypoints');
+    assert.deepEqual(m.wpSeqs, [0, 3, 7], 'the extra items do not count as waypoints');
     assert.equal(m.finish, MISSION_FINISH.LAND);
     assert.equal(m.items[3].params[0], 5, 'stay → hold time');
-    assert.ok(Number.isNaN(m.items[6].params[3]), 'yaw AUTO: the autopilot faces the next waypoint');
-    assert.deepEqual([m.items[7].lat, m.items[7].lon], [43.4728, -8.1785], 'lands at the last waypoint');
+    assert.ok(Number.isNaN(m.items[7].params[3]), 'yaw AUTO: the autopilot faces the next waypoint');
+    assert.deepEqual([m.items[8].lat, m.items[8].lon], [43.4728, -8.1785], 'lands at the last waypoint');
+  });
+
+  // GCS rule: wp.speed is the speed of the leg ARRIVING at that waypoint only; DO_CHANGE_SPEED is sticky on the
+  // vehicle, so a waypoint without speed after one with speed must set idle_vel back.
+  test('wp.speed does not carry over: back to idle_vel only when the held speed differs', () => {
+    const wps = [
+      { type: 'takeoff', pos: [43.4726, -8.1788, 110] },
+      { type: 'inspection', pos: [43.4727, -8.1788, 110], speed: 10 },
+      { type: 'inspection', pos: [43.4728, -8.1788, 110] },
+      { type: 'inspection', pos: [43.4729, -8.1788, 110] },
+    ];
+    const m = encodeMavlinkMission(task('px4_mavlink', { idle_vel: 4 }, wps), MAVLINK_MISSION.PX4);
+    const speeds = m.items.filter((it) => it.command === C.DO_CHANGE_SPEED).map((it) => it.params[1]);
+    assert.deepEqual(speeds, [4, 10, 4], 'idle after takeoff, 10 into wp 1, idle into wp 2, nothing into wp 3');
+    const beforeWp2 = m.items[m.wpSeqs[2] - 1];
+    assert.equal(beforeWp2.command, C.DO_CHANGE_SPEED);
+    assert.equal(beforeWp2.params[1], 4);
   });
 
   test('ArduPilot: seq 0 is the home placeholder, so every waypoint seq moves by one', () => {
     const m = encodeMavlinkMission(task('ardupilot_mavlink'), MAVLINK_MISSION.ARDUPILOT);
     assert.equal(m.items[0].command, C.NAV_WAYPOINT);
     assert.equal(m.items[1].command, C.NAV_TAKEOFF);
-    assert.deepEqual(m.wpSeqs, [1, 4, 7]);
+    assert.deepEqual(m.wpSeqs, [1, 4, 8]);
   });
 
   // AP_Mission::sanity_check_params: NaN only in param4 of NAV_WAYPOINT / TAKEOFF / LAND (and a few
@@ -1033,7 +1051,7 @@ describe('MavlinkServer: mission upload and progress', () => {
     const r = await upload();
     assert.equal(r.state, 'success');
     assert.deepEqual(itemsSent(link), mission.items.map((_, i) => i));
-    assert.deepEqual(server.getVehicle(1).mission.wpSeqs, [0, 3, 6]);
+    assert.deepEqual(server.getVehicle(1).mission.wpSeqs, [0, 3, 7]);
   });
 
   test('a rejection carries MAV_MISSION_RESULT and the STATUSTEXT, and loads nothing', async () => {
@@ -1074,13 +1092,13 @@ describe('MavlinkServer: mission upload and progress', () => {
   test('PX4 reports the end of the waypoint group: any seq in [wp, next wp) is that waypoint', async () => {
     const { upload, feed, updates, finished, server } = vehicle();
     await upload();
-    assert.deepEqual(server.getVehicle(1).mission.wpSeqs, [0, 3, 6]);
+    assert.deepEqual(server.getVehicle(1).mission.wpSeqs, [0, 3, 7]);
     updates.length = 0;
     feed(missionItemReached(1), 1); // takeoff, then its speed item
     feed(missionItemReached(1), 1); // PX4 repeats it every second
     feed(missionItemReached(5), 1); // waypoint 1, then gimbal, photo, speed
     feed(heartbeat({ baseMode: 29 | 128 }), 1);
-    feed(missionItemReached(7), 1); // last waypoint, then the RTL
+    feed(missionItemReached(8), 1); // last waypoint, then the land
     assert.deepEqual(updates.map((u) => u.wp_reached), [1, 2, 3]);
     feed(heartbeat({ baseMode: 29 }), 1);
     assert.equal(finished.length, 1);
@@ -1090,7 +1108,7 @@ describe('MavlinkServer: mission upload and progress', () => {
     const { upload, feed, finished } = vehicle();
     await upload();
     feed(heartbeat({ baseMode: 29 | 128 }), 1);
-    feed(missionItemReached(6), 1); // last waypoint, the NAV_LAND follows
+    feed(missionItemReached(7), 1); // last waypoint, the NAV_LAND follows
     feed(heartbeat({ baseMode: 29 | 128 }), 1);
     assert.equal(finished.length, 0, 'still armed: landing');
     feed(heartbeat({ baseMode: 29 }), 1);
@@ -1103,7 +1121,7 @@ describe('MavlinkServer: mission upload and progress', () => {
     const ctx = vehicle();
     ctx.mission.finish = MISSION_FINISH.HOVER;
     await ctx.upload();
-    ctx.feed(missionItemReached(6), 1);
+    ctx.feed(missionItemReached(7), 1);
     assert.equal(ctx.finished.length, 1);
   });
 

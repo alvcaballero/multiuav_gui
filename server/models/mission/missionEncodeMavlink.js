@@ -168,6 +168,12 @@ export function encodeMavlinkMission(task, dialect) {
   // ArduPilot overwrites seq 0 with the home: whatever goes there never flies.
   if (isArdupilot) items.push({ command: MAV_CMD_MISSION.NAV_WAYPOINT, params: [0, 0, 0, 0], ...at(waypoints[0].pos) });
 
+  // DO_CHANGE_SPEED is sticky on the vehicle, but the GCS rule is that wp.speed is the speed of the leg ARRIVING
+  // there only, and a waypoint without one flies it at idle_vel. So the speed the vehicle holds is tracked and set
+  // back to idle_vel after a waypoint that changed it. Without idle_vel there is nothing to go back to.
+  const idleVel = params.idle_vel != null ? Number(params.idle_vel) : null;
+  let heldSpeed = idleVel;
+
   waypoints.forEach((wp, i) => {
     const action = wp.action ?? {};
     for (const name of Object.keys(action)) {
@@ -179,7 +185,15 @@ export function encodeMavlinkMission(task, dialect) {
     const yaw = has('yaw') ? Number(action.yaw) : yawMode === 'HEADING_MODE_WAYPOINT_CUSTOM' && wp.yaw != null ? Number(wp.yaw) : null;
     const hold = has('stay') ? Number(action.stay) : 0;
 
-    if (wp.speed != null && i > 0) items.push(changeSpeed(Number(wp.speed)));
+    if (i > 0) {
+      if (wp.speed != null) {
+        heldSpeed = Number(wp.speed);
+        items.push(changeSpeed(heldSpeed));
+      } else if (idleVel != null && heldSpeed !== idleVel) {
+        heldSpeed = idleVel;
+        items.push(changeSpeed(idleVel));
+      }
+    }
 
     if (i === 0 && wp.type === 'takeoff') {
       wpSeqs.push(items.length);
