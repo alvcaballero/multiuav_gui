@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import {
   Dialog,
@@ -18,15 +18,86 @@ import {
 } from '@mui/material';
 import RotateRightIcon from '@mui/icons-material/RotateRight';
 import OpenWithIcon from '@mui/icons-material/OpenWith';
+import HeightIcon from '@mui/icons-material/Height';
 import { missionActions } from '../../store';
 import { metersOffsetToDeltaLatLng } from '../../common/util/missionGeo';
+import {
+  computeAltitudeTransform,
+  MAX_ALTITUDE_AGL_M,
+  supportsSlopeLimit,
+} from '../../common/util/elevationProfile';
+
+const ALTITUDE_OPERATIONS = [
+  {
+    value: 'min',
+    label: 'Min altitude (clamp floor)',
+    inputLabel: 'Min altitude (m)',
+    placeholder: 'e.g. 15',
+    description: 'Raises waypoints whose stored altitude is below this value.',
+  },
+  {
+    value: 'max',
+    label: 'Max altitude (clamp ceiling)',
+    inputLabel: 'Max altitude (m)',
+    placeholder: 'e.g. 100',
+    description: 'Lowers waypoints whose stored altitude is above this value.',
+  },
+  {
+    value: 'minAgl',
+    label: 'Min altitude AGL (ground clearance)',
+    inputLabel: 'Min height above ground (m)',
+    placeholder: 'e.g. 10',
+    description:
+      'Raises waypoints whose height above ground (AGL) is below this value using the terrain profile.',
+  },
+  {
+    value: 'maxAgl',
+    label: `Max altitude AGL (e.g. ${MAX_ALTITUDE_AGL_M} m limit)`,
+    inputLabel: 'Max height above ground (m)',
+    placeholder: `e.g. ${MAX_ALTITUDE_AGL_M}`,
+    description:
+      'Lowers waypoints whose height above ground (AGL) exceeds this value using the terrain profile.',
+  },
+  {
+    value: 'set',
+    label: 'Set fixed altitude (all WPs)',
+    inputLabel: 'Target altitude (m)',
+    placeholder: 'e.g. 30',
+    description: 'Sets every waypoint in the selected route(s) to this exact altitude.',
+  },
+  {
+    value: 'setAgl',
+    label: 'Terrain follow — fixed AGL (all WPs)',
+    inputLabel: 'Height above ground (m)',
+    placeholder: 'e.g. 30',
+    description:
+      'Sets every waypoint to a constant height above ground level (AGL). Optionally limits climb/descent slope for fixed-wing aircraft.',
+  },
+  {
+    value: 'insertTerrainWps',
+    label: 'Clear terrain — insert intermediate WPs',
+    inputLabel: 'Min height above ground (m)',
+    placeholder: 'e.g. 15',
+    description:
+      'Inserts minimal intermediate waypoints along long legs where terrain rises into the flight path, keeping clearance above the ground.',
+  },
+  {
+    value: 'offset',
+    label: 'Offset altitude (ΔZ)',
+    inputLabel: 'Altitude offset ΔZ (m)',
+    placeholder: 'e.g. 10 or -5',
+    description:
+      'Shifts all waypoints up or down by ΔZ metres while preserving the vertical profile.',
+  },
+];
 
 const MissionTransformDialog = ({ open, onClose }) => {
   const dispatch = useDispatch();
   const routes = useSelector((state) => state.mission.route);
+  const elevProfile = useSelector((state) => state.mission.elevation.profile);
   const origin = useSelector((state) => state.session.scene3d.origin);
 
-  const [mode, setMode] = useState('rotate'); // 'rotate' | 'translate'
+  const [mode, setMode] = useState('rotate'); // 'rotate' | 'translate' | 'altitude'
   const [translateUnit, setTranslateUnit] = useState('meters'); // 'meters' | 'degrees'
   const [routeIndex, setRouteIndex] = useState(-1);
 
@@ -39,12 +110,58 @@ const MissionTransformDialog = ({ open, onClose }) => {
   const [deltaLat, setDeltaLat] = useState('');
   const [deltaLng, setDeltaLng] = useState('');
 
+  // Altitude state
+  const [altitudeOp, setAltitudeOp] = useState('minAgl');
+  const [altitudeVal, setAltitudeVal] = useState('');
+  const [maxSlopeVal, setMaxSlopeVal] = useState('');
+
+  const selectedAltOp =
+    ALTITUDE_OPERATIONS.find((op) => op.value === altitudeOp) ?? ALTITUDE_OPERATIONS[0];
+  const showSlopeInput = supportsSlopeLimit(altitudeOp);
+
+  const parsedAltitude = parseFloat(altitudeVal);
+  const parsedMaxSlope = maxSlopeVal === '' ? null : parseFloat(maxSlopeVal);
+  const isSlopeInvalid =
+    showSlopeInput &&
+    maxSlopeVal !== '' &&
+    (!Number.isFinite(parsedMaxSlope) || parsedMaxSlope <= 0 || parsedMaxSlope >= 90);
+
+  const altitudePreview = useMemo(() => {
+    if (
+      mode !== 'altitude' ||
+      altitudeVal === '' ||
+      !Number.isFinite(parsedAltitude) ||
+      isSlopeInvalid
+    ) {
+      return null;
+    }
+    return computeAltitudeTransform(routes, elevProfile, {
+      operation: altitudeOp,
+      value: parsedAltitude,
+      routeIndex,
+      maxSlopeDeg: showSlopeInput ? parsedMaxSlope : null,
+    });
+  }, [
+    mode,
+    altitudeVal,
+    parsedAltitude,
+    isSlopeInvalid,
+    routes,
+    elevProfile,
+    altitudeOp,
+    routeIndex,
+    showSlopeInput,
+    parsedMaxSlope,
+  ]);
+
   const handleClose = () => {
     setAngleDeg('');
     setDx('');
     setDy('');
     setDeltaLat('');
     setDeltaLng('');
+    setAltitudeVal('');
+    setMaxSlopeVal('');
     onClose();
   };
 
@@ -53,6 +170,13 @@ const MissionTransformDialog = ({ open, onClose }) => {
       const angle = parseFloat(angleDeg);
       if (isNaN(angle)) return;
       dispatch(missionActions.rotateMission({ angleDeg: angle, routeIndex }));
+    } else if (mode === 'altitude') {
+      if (!altitudePreview || altitudePreview.affectedCount === 0) return;
+      if (altitudePreview.routeWaypoints.length > 0) {
+        dispatch(missionActions.applyRouteWaypoints(altitudePreview.routeWaypoints));
+      } else {
+        dispatch(missionActions.applyAltitudeUpdates(altitudePreview.updates));
+      }
     } else if (translateUnit === 'meters') {
       const east = parseFloat(dx);
       const north = parseFloat(dy);
@@ -70,6 +194,9 @@ const MissionTransformDialog = ({ open, onClose }) => {
 
   const isApplyDisabled = () => {
     if (mode === 'rotate') return angleDeg === '' || isNaN(parseFloat(angleDeg));
+    if (mode === 'altitude') {
+      return !altitudePreview || altitudePreview.affectedCount === 0;
+    }
     if (translateUnit === 'meters') {
       return dx === '' || dy === '' || isNaN(parseFloat(dx)) || isNaN(parseFloat(dy));
     }
@@ -95,12 +222,16 @@ const MissionTransformDialog = ({ open, onClose }) => {
             size="small"
           >
             <ToggleButton value="rotate">
-              <RotateRightIcon sx={{ mr: 1 }} />
+              <RotateRightIcon sx={{ mr: 0.75 }} fontSize="small" />
               Rotate
             </ToggleButton>
             <ToggleButton value="translate">
-              <OpenWithIcon sx={{ mr: 1 }} />
+              <OpenWithIcon sx={{ mr: 0.75 }} fontSize="small" />
               Translate
+            </ToggleButton>
+            <ToggleButton value="altitude">
+              <HeightIcon sx={{ mr: 0.75 }} fontSize="small" />
+              Altitude
             </ToggleButton>
           </ToggleButtonGroup>
 
@@ -201,6 +332,85 @@ const MissionTransformDialog = ({ open, onClose }) => {
                     fullWidth
                   />
                 </>
+              )}
+            </>
+          )}
+
+          {/* Altitude inputs */}
+          {mode === 'altitude' && (
+            <>
+              <FormControl size="small" fullWidth>
+                <InputLabel>Operation</InputLabel>
+                <Select
+                  value={altitudeOp}
+                  label="Operation"
+                  onChange={(e) => setAltitudeOp(e.target.value)}
+                >
+                  {ALTITUDE_OPERATIONS.map((op) => (
+                    <MenuItem key={op.value} value={op.value}>
+                      {op.label}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+
+              <Typography variant="caption" color="text.secondary">
+                {selectedAltOp.description}
+              </Typography>
+
+              <TextField
+                label={selectedAltOp.inputLabel}
+                placeholder={selectedAltOp.placeholder}
+                type="number"
+                size="small"
+                value={altitudeVal}
+                onChange={(e) => setAltitudeVal(e.target.value)}
+                slotProps={{ htmlInput: { step: 1 } }}
+                fullWidth
+              />
+
+              {showSlopeInput && (
+                <TextField
+                  label="Max climb / descent slope (°) — optional"
+                  placeholder="e.g. 15 (empty = no limit)"
+                  type="number"
+                  size="small"
+                  value={maxSlopeVal}
+                  onChange={(e) => setMaxSlopeVal(e.target.value)}
+                  error={isSlopeInvalid}
+                  helperText={
+                    isSlopeInvalid
+                      ? 'Enter an angle strictly between 0° and 90°.'
+                      : 'Prevents steep dives or climbs over cliffs (essential for fixed-wing UAVs).'
+                  }
+                  slotProps={{ htmlInput: { step: 1, min: 1, max: 89 } }}
+                  fullWidth
+                />
+              )}
+
+              {altitudePreview && (
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                  <Typography
+                    variant="caption"
+                    color={altitudePreview.affectedCount > 0 ? 'primary' : 'text.secondary'}
+                    sx={{ fontWeight: 500 }}
+                  >
+                    {altitudePreview.insertedCount > 0
+                      ? `${altitudePreview.insertedCount} new waypoint(s) will be inserted${
+                          altitudePreview.modifiedCount > 0
+                            ? ` and ${altitudePreview.modifiedCount} existing waypoint(s) adjusted`
+                            : ''
+                        }.`
+                      : altitudePreview.modifiedCount > 0
+                        ? `${altitudePreview.modifiedCount} of ${altitudePreview.totalWaypoints} waypoints will be updated.`
+                        : `No waypoints need changes (${altitudePreview.totalWaypoints} checked).`}
+                  </Typography>
+                  {altitudePreview.skippedNoTerrain > 0 && (
+                    <Typography variant="caption" color="warning.main">
+                      {`Terrain data unavailable for ${altitudePreview.skippedNoTerrain} waypoint(s) — they will be skipped.`}
+                    </Typography>
+                  )}
+                </Box>
               )}
             </>
           )}

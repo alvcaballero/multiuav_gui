@@ -1,9 +1,14 @@
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  MAX_ALTITUDE_AGL_M,
   altitudesOf,
+  buildElevationYAxis,
+  computeAltitudeTransform,
   deriveRoute,
   hasMetaChanged,
+  highAltitudeCount,
+  highAltitudePoints,
   inRange,
   lowClearanceCount,
   lowClearancePoints,
@@ -204,5 +209,196 @@ describe('when the profile has to be asked again', () => {
 
   it('reads the heights of the editor route', () => {
     assert.deepEqual(altitudesOf({ wp: [{ pos: [1, 2, 30] }, { pos: [1, 2, 40] }] }), [30, 40]);
+  });
+});
+
+describe('high altitude (> 120 m AGL) flagging', () => {
+  it('flags samples strictly above 120 m over the ground, highest first, and not at exactly 120 m', async () => {
+    setTerrainProvider(provider(() => 100));
+    const atLimit = await profileOf([[[37.4, -6.0, MAX_ALTITUDE_AGL_M], [37.402, -6.0, MAX_ALTITUDE_AGL_M]]]);
+    assert.equal(highAltitudeCount(atLimit), 0);
+    assert.deepEqual(highAltitudePoints(atLimit), []);
+
+    const overLimit = await profileOf([[[37.4, -6.0, 125], [37.402, -6.0, 140]]]);
+    assert.equal(highAltitudeCount(overLimit), overLimit[0].data.length);
+    const points = highAltitudePoints(overLimit);
+    assert.equal(points.length, highAltitudeCount(overLimit));
+    assert.ok(points.every((p, i) => i === 0 || points[i - 1].clearance >= p.clearance));
+    assert.equal(points[0].where, 'wp 2');
+    assert.equal(points[0].clearance, 140);
+    assert.match(points[0].text, /^R0 · wp 2 · a \d+(\.\d)? m: 140\.0 m sobre el terreno$/);
+  });
+
+  it('flags a valley drop where the flight exceeds 120 m AGL even if waypoints are <= 120 m', async () => {
+    const valley = (lat) => (lat > 37.4008 && lat < 37.4012 ? 50 : 100); // 50 m drop in the middle
+    setTerrainProvider(provider(valley));
+    // 100 m home + 100 m relative = 200 m flight: 100 m AGL at WPs, 150 m AGL over the valley
+    const profile = await profileOf([[[37.4, -6.0, 100], [37.402, -6.0, 100]]]);
+    const points = highAltitudePoints(profile);
+    assert.ok(points.length > 0);
+    assert.ok(points.every((p) => p.where === 'wp 1→2' && p.clearance === 150));
+  });
+
+  it('does not flag when terrain elevation is unknown, and updates on retargetProfile', async () => {
+    setTerrainProvider(provider(() => null));
+    const unknown = await profileOf([[[37.4, -6.0, 200], [37.402, -6.0, 200]]]);
+    assert.equal(highAltitudeCount(unknown), 0);
+
+    setTerrainProvider(provider(() => 100));
+    const low = await profileOf([ROUTE]);
+    assert.equal(highAltitudeCount(low), 0);
+    const raised = retargetProfile(low, [[130, 130]]);
+    assert.equal(highAltitudeCount(raised), raised[0].data.length);
+    const lowered = retargetProfile(raised, [[120, 120]]);
+    assert.equal(highAltitudeCount(lowered), 0);
+  });
+});
+
+describe('batch altitude transforms (computeAltitudeTransform)', () => {
+  const makeRoutes = (coordsList) =>
+    coordsList.map((coords, i) => ({
+      id: i,
+      wp: coords.map((pos) => ({ pos: [...pos] })),
+    }));
+
+  it('clamps min/max, sets fixed altitude, and applies ΔZ offset on stored altitudes', () => {
+    const routes = makeRoutes([
+      [
+        [37.4, -6.0, 5],
+        [37.401, -6.0, 40],
+        [37.402, -6.0, 150],
+      ],
+    ]);
+
+    const minRes = computeAltitudeTransform(routes, [], { operation: 'min', value: 20 });
+    assert.deepEqual(minRes.updates, [{ routeIndex: 0, wpIndex: 0, altitude: 20 }]);
+
+    const maxRes = computeAltitudeTransform(routes, [], { operation: 'max', value: 100 });
+    assert.deepEqual(maxRes.updates, [{ routeIndex: 0, wpIndex: 2, altitude: 100 }]);
+
+    const setRes = computeAltitudeTransform(routes, [], { operation: 'set', value: 40 });
+    assert.deepEqual(setRes.updates, [
+      { routeIndex: 0, wpIndex: 0, altitude: 40 },
+      { routeIndex: 0, wpIndex: 2, altitude: 40 },
+    ]);
+
+    const offRes = computeAltitudeTransform(routes, [], { operation: 'offset', value: -5 });
+    assert.deepEqual(offRes.updates, [
+      { routeIndex: 0, wpIndex: 0, altitude: 0 },
+      { routeIndex: 0, wpIndex: 1, altitude: 35 },
+      { routeIndex: 0, wpIndex: 2, altitude: 145 },
+    ]);
+  });
+
+  it('clamps min/max AGL and sets constant AGL (terrain follow) using ground elevation', async () => {
+    // Home at lat 37.4 has ground 100 m; lat 37.401 has hill 130 m; lat 37.402 has valley 50 m
+    const groundAt = (lat) => (lat > 37.4015 ? 50 : lat > 37.4005 ? 130 : 100);
+    setTerrainProvider(provider(groundAt));
+    const coords = [
+      [37.4, -6.0, 30], // flight 130, ground 100 -> 30 m AGL
+      [37.401, -6.0, 35], // flight 135, ground 130 -> 5 m AGL
+      [37.402, -6.0, 90], // flight 190, ground 50  -> 140 m AGL
+    ];
+    const profile = await profileOf([coords]);
+    const routes = makeRoutes([coords]);
+
+    // Raise WPs under 20 m AGL: only wp 1 (5 m AGL) should rise by +15 -> stored altitude 50
+    const minAgl = computeAltitudeTransform(routes, profile, { operation: 'minAgl', value: 20 });
+    assert.deepEqual(minAgl.updates, [{ routeIndex: 0, wpIndex: 1, altitude: 50 }]);
+
+    // Lower WPs above 120 m AGL: only wp 2 (140 m AGL) should drop by -20 -> stored altitude 70
+    const maxAgl = computeAltitudeTransform(routes, profile, { operation: 'maxAgl', value: 120 });
+    assert.deepEqual(maxAgl.updates, [{ routeIndex: 0, wpIndex: 2, altitude: 70 }]);
+
+    // Terrain follow at 30 m AGL: wp 0 already 30 m AGL (no change), wp 1 -> 60, wp 2 -> -20
+    const setAgl = computeAltitudeTransform(routes, profile, { operation: 'setAgl', value: 30 });
+    assert.deepEqual(setAgl.updates, [
+      { routeIndex: 0, wpIndex: 1, altitude: 60 },
+      { routeIndex: 0, wpIndex: 2, altitude: -20 },
+    ]);
+  });
+
+  it('skips waypoints without terrain data and respects routeIndex filter', async () => {
+    setTerrainProvider(provider(() => null));
+    const coords = [
+      [37.4, -6.0, 30],
+      [37.402, -6.0, 30],
+    ];
+    const profile = await profileOf([coords, coords]);
+    const routes = makeRoutes([coords, coords]);
+
+    const aglRes = computeAltitudeTransform(routes, profile, { operation: 'minAgl', value: 50, routeIndex: 1 });
+    assert.equal(aglRes.affectedCount, 0);
+    assert.equal(aglRes.skippedNoTerrain, 2);
+    assert.equal(aglRes.totalWaypoints, 2);
+  });
+
+  it('inserts intermediate waypoints to clear a hill between distant waypoints', async () => {
+    // 222 m leg with a 150 m ridge in the middle (home ground = 100 m, WPs at 30 m relative -> 130 m flight)
+    setTerrainProvider(provider(RIDGE));
+    const profile = await profileOf([ROUTE]);
+    const routes = makeRoutes([ROUTE]);
+
+    const res = computeAltitudeTransform(routes, profile, {
+      operation: 'insertTerrainWps',
+      value: 15,
+    });
+    assert.ok(res.insertedCount >= 1, `expected inserted WPs, got ${res.insertedCount}`);
+    assert.equal(res.routeWaypoints.length, 1);
+
+    // Re-evaluating the new route over the same ridge should have 0 low clearance samples!
+    const newCoords = res.routeWaypoints[0].wp.map((w) => w.pos);
+    const updatedProfile = await profileOf([newCoords]);
+    assert.equal(lowClearanceCount(updatedProfile), 0);
+  });
+
+  it('enforces max climb/descent slope on cliffs during terrain follow (fixed-wing safe)', async () => {
+    // Cliff drop: wp0 at 0 m (ground 200 m), wp1 at ~111 m (ground 100 m -> 100 m drop in 111 m!)
+    const cliff = (lat) => (lat < 37.4005 ? 200 : 100);
+    setTerrainProvider(provider(cliff));
+    const coords = [
+      [37.4, -6.0, 20], // flight 220 m (20 m AGL)
+      [37.401, -6.0, 20], // ~111 m north, ground 100 m
+    ];
+    const profile = await profileOf([coords]);
+    const routes = makeRoutes([coords]);
+
+    // Without slope limit: wp1 drops to 100 + 20 - 200 = -80 m relative (100 m drop in 111 m ≈ 42°)
+    const unlimited = computeAltitudeTransform(routes, profile, {
+      operation: 'setAgl',
+      value: 20,
+    });
+    assert.equal(unlimited.updates[0].altitude, -80);
+
+    // With 15° max slope: over ~111.3 m, max drop is ~29.8 m -> wp1 stays around -9.8 m relative (never dives 100 m!)
+    const limited = computeAltitudeTransform(routes, profile, {
+      operation: 'setAgl',
+      value: 20,
+      maxSlopeDeg: 15,
+    });
+    const wp1Alt = limited.updates.find((u) => u.wpIndex === 1).altitude;
+    assert.ok(wp1Alt > -15 && wp1Alt < -5, `expected gentle slope altitude near -9.8 m, got ${wp1Alt}`);
+  });
+});
+
+describe('Y-axis ticks anchored at WP 0 ground elevation', () => {
+  it('places a grid tick exactly at anchorGround with tight padding around the data', () => {
+    const { domain, ticks } = buildElevationYAxis(168, 237, 69, 190);
+    assert.ok(Array.isArray(ticks) && ticks.length >= 4);
+    assert.ok(ticks.includes(190), `expected ticks ${JSON.stringify(ticks)} to include 190`);
+    // Tight domain (~8% padding) instead of expanding out to an extra grid step
+    assert.ok(domain[0] > 160 && domain[0] < 168);
+    assert.ok(domain[1] > 237 && domain[1] < 245);
+    assert.ok(ticks.every((t) => t >= domain[0] && t <= domain[1]));
+    // Differences from anchorGround should all be clean multiples of the same step (20 m here)
+    const step = ticks[1] - ticks[0];
+    assert.equal(step, 20);
+    assert.ok(ticks.every((t) => Math.abs((t - 190) % step) < 1e-9));
+  });
+
+  it('falls back to unanchored domain when anchorGround is null', () => {
+    const { domain, ticks } = buildElevationYAxis(100, 150, 50, null);
+    assert.equal(ticks, undefined);
+    assert.deepEqual(domain, [96, 154]);
   });
 });

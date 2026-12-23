@@ -9,7 +9,11 @@ import BarChartIcon from '@mui/icons-material/BarChart';
 import MissionElevation from './MissionElevation';
 import MissionStats, { computeMissionStats, formatDistance, formatTime } from './MissionStats';
 import { DOCK_BAR_HEIGHT } from './missionDefaults';
-import { lowClearancePoints } from '../../common/util/elevationProfile';
+import {
+  MAX_ALTITUDE_AGL_M,
+  highAltitudePoints,
+  lowClearancePoints,
+} from '../../common/util/elevationProfile';
 
 const MIN_DOCK_HEIGHT = 180;
 const COLLAPSE_THRESHOLD = 100;
@@ -27,6 +31,7 @@ const MissionBottomDock = memo(
     const elevProfile = useSelector((state) => state.mission.elevation.profile);
 
     const lowCount = useMemo(() => lowClearancePoints(elevProfile).length, [elevProfile]);
+    const highCount = useMemo(() => highAltitudePoints(elevProfile).length, [elevProfile]);
     const stats = useMemo(() => computeMissionStats(missionRoutes), [missionRoutes]);
 
     const statsSummary = useMemo(() => {
@@ -199,6 +204,14 @@ const MissionBottomDock = memo(
                   size="small"
                   color="error"
                   label={`⚠ ${lowCount} low clearance`}
+                  sx={{ height: 22, fontSize: '0.75rem', cursor: 'pointer' }}
+                />
+              )}
+              {highCount > 0 && (
+                <Chip
+                  size="small"
+                  color="warning"
+                  label={`⚠ ${highCount} > ${MAX_ALTITUDE_AGL_M} m AGL`}
                   sx={{ height: 22, fontSize: '0.75rem', cursor: 'pointer' }}
                 />
               )}

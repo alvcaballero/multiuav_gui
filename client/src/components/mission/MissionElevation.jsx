@@ -6,6 +6,7 @@ import {
   ComposedChart,
   Line,
   ReferenceArea,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -31,8 +32,11 @@ import { makeStyles } from 'tss-react/mui';
 import { missionActions } from '../../store';
 import { useAsyncTask } from '../../reactHelper';
 import {
+  MAX_ALTITUDE_AGL_M,
   altitudesOf,
+  buildElevationYAxis,
   hasMetaChanged,
+  highAltitudePoints,
   inRange,
   lowClearancePoints,
   profileItem,
@@ -42,7 +46,7 @@ import {
   zoomRange,
 } from '../../common/util/elevationProfile';
 
-const MAX_LOW_POPOVER = 30;
+const MAX_ALERT_POPOVER = 30;
 
 const formatAxisDistance = (meters) => {
   if (!Number.isFinite(meters)) return '';
@@ -60,24 +64,19 @@ const distanceAt = (event) => {
   return Number.isFinite(distance) ? distance : null;
 };
 
-// A sample under the minimum clearance: a big red dot ringed in dark red, so it shows over the route's own dots
+// A flagged sample: a big dot ringed in its darker shade, so it shows over the route's own dots
 // (white-ringed) and over the ground fill. Colours come from the theme.
-const lowDot =
-  (theme) =>
+const flagDot =
+  (fill, stroke) =>
   ({ cx, cy, key }) =>
     Number.isFinite(cx) && Number.isFinite(cy) ? (
-      <circle
-        key={key}
-        cx={cx}
-        cy={cy}
-        r={6}
-        fill={theme.palette.error.main}
-        stroke={theme.palette.error.dark}
-        strokeWidth={3}
-      />
+      <circle key={key} cx={cx} cy={cy} r={6} fill={fill} stroke={stroke} strokeWidth={3} />
     ) : (
       <g key={key} />
     );
+
+const lowDot = (theme) => flagDot(theme.palette.error.main, theme.palette.error.dark);
+const highDot = (theme) => flagDot(theme.palette.warning.main, theme.palette.warning.dark);
 
 const useStyles = makeStyles()((theme) => ({
   chart: {
@@ -166,6 +165,12 @@ const CustomTooltip = ({ active, payload, label, routeByRt }) => {
               : null;
         const hasClearance = item.clearance !== null && item.clearance !== undefined;
         const isLow = item.low !== null && item.low !== undefined;
+        const isHigh = item.high !== null && item.high !== undefined;
+        const clearanceColor = isLow
+          ? theme.palette.error.main
+          : isHigh
+            ? theme.palette.warning.main
+            : theme.palette.success.main;
 
         return (
           <div key={`tooltip-${item.rt}`} className={classes.tooltipRoute}>
@@ -179,11 +184,11 @@ const CustomTooltip = ({ active, payload, label, routeByRt }) => {
               {hasClearance && (
                 <span
                   style={{
-                    color: isLow ? theme.palette.error.main : theme.palette.success.main,
+                    color: clearanceColor,
                     fontWeight: 600,
                   }}
                 >
-                  {`Clearance: ${item.clearance.toFixed(1)} m`}
+                  {`Clearance: ${item.clearance.toFixed(1)} m${isHigh ? ` (> ${MAX_ALTITUDE_AGL_M} m)` : ''}`}
                 </span>
               )}
             </div>
@@ -230,6 +235,7 @@ const MissionElevation = memo(({ active = true }) => {
   const [zoom, setZoom] = useState(null);
   const [drag, setDrag] = useState(null);
   const [alertsAnchorEl, setAlertsAnchorEl] = useState(null);
+  const [highAlertsAnchorEl, setHighAlertsAnchorEl] = useState(null);
 
   const missionRoute = useSelector((state) => state.mission.route);
   const elevProfile = useSelector((state) => state.mission.elevation.profile);
@@ -239,6 +245,7 @@ const MissionElevation = memo(({ active = true }) => {
   const metaKeys = useMemo(() => missionRoute.map(routeMetaKey), [missionRoute]);
   const metaSignature = metaKeys.join('|');
   const lowPoints = useMemo(() => lowClearancePoints(elevProfile), [elevProfile]);
+  const highPoints = useMemo(() => highAltitudePoints(elevProfile), [elevProfile]);
 
   const routeByRt = useMemo(
     () =>
@@ -266,16 +273,41 @@ const MissionElevation = memo(({ active = true }) => {
       .filter((p) => p.terrain_elevation !== null)
       .map((p) => Number(p.terrain_elevation));
     // the flight height of every sample (not only the waypoints): a window between two waypoints still has a flight
-    const uavHeights = visible.map((p) =>
-      Number.isFinite(p.flight) ? p.flight : p.uavheight ? Number(p.uavheight) : 0,
-    );
+    const uavHeights = visible
+      .map((p) =>
+        Number.isFinite(p.flight) ? p.flight : p.uavheight != null ? Number(p.uavheight) : null,
+      )
+      .filter((v) => Number.isFinite(v));
 
-    const min = terrainElevations.length > 0 ? Math.min(...terrainElevations) : 0;
-    const max = uavHeights.length > 0 ? Math.max(...uavHeights) : 0;
+    const allValues = [...terrainElevations, ...uavHeights];
+    const min = allValues.length > 0 ? Math.min(...allValues) : 0;
+    const max = allValues.length > 0 ? Math.max(...allValues) : 0;
     const span = max - min || 10;
 
     return { minValue: min, maxValue: max, range: span };
   }, [chartData, zoom]);
+
+  // Ground elevation at WP 0 of the first selected route: used to anchor horizontal grid lines,
+  // and (when viewing a single route) as the 0 m origin of the secondary right-hand Y-axis.
+  const wp0Ground = useMemo(() => {
+    const first = selectedItems[0];
+    if (!first) return null;
+    const wp0 = first.data.find((p) => p.wp === 0);
+    const ground = wp0?.terrain_elevation ?? first.homeElevation;
+    return ground !== null && ground !== undefined && Number.isFinite(Number(ground))
+      ? Number(ground)
+      : null;
+  }, [selectedItems]);
+
+  const showRelativeAxis = selectedItems.length === 1 && wp0Ground !== null;
+
+  const yAxisConfig = useMemo(
+    () => buildElevationYAxis(minValue, maxValue, range, wp0Ground),
+    [minValue, maxValue, range, wp0Ground],
+  );
+
+  const showWp0GroundLine =
+    wp0Ground !== null && wp0Ground >= yAxisConfig.domain[0] && wp0Ground <= yAxisConfig.domain[1];
 
   // Drag over the chart to zoom the distance axis. Leaving the plot cancels the selection.
   const startDrag = (event) => {
@@ -427,7 +459,7 @@ const MissionElevation = memo(({ active = true }) => {
                 >
                   {`${lowPoints.length} points below minimum clearance (tightest first)`}
                 </Typography>
-                {lowPoints.slice(0, MAX_LOW_POPOVER).map((point) => (
+                {lowPoints.slice(0, MAX_ALERT_POPOVER).map((point) => (
                   <Typography
                     key={`${point.route}-${point.where}-${point.length}`}
                     variant="caption"
@@ -436,13 +468,63 @@ const MissionElevation = memo(({ active = true }) => {
                     {`· ${point.text}`}
                   </Typography>
                 ))}
-                {lowPoints.length > MAX_LOW_POPOVER && (
+                {lowPoints.length > MAX_ALERT_POPOVER && (
                   <Typography
                     variant="caption"
                     color="text.secondary"
                     sx={{ display: 'block', mt: 0.5 }}
                   >
-                    {`… and ${lowPoints.length - MAX_LOW_POPOVER} more`}
+                    {`… and ${lowPoints.length - MAX_ALERT_POPOVER} more`}
+                  </Typography>
+                )}
+              </Box>
+            </Popover>
+          </>
+        )}
+
+        {highPoints.length > 0 && (
+          <>
+            <MuiTooltip title={`Click to view points above ${MAX_ALTITUDE_AGL_M} m AGL`}>
+              <Chip
+                size="small"
+                color="warning"
+                icon={<WarningAmberIcon />}
+                label={`${highPoints.length} > ${MAX_ALTITUDE_AGL_M} m AGL`}
+                onClick={(e) => setHighAlertsAnchorEl(e.currentTarget)}
+                sx={{ flexShrink: 0, cursor: 'pointer' }}
+              />
+            </MuiTooltip>
+            <Popover
+              open={Boolean(highAlertsAnchorEl)}
+              anchorEl={highAlertsAnchorEl}
+              onClose={() => setHighAlertsAnchorEl(null)}
+              anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+              transformOrigin={{ vertical: 'top', horizontal: 'left' }}
+            >
+              <Box sx={{ p: 1.5, maxWidth: 360, maxHeight: 240, overflowY: 'auto' }}>
+                <Typography
+                  variant="caption"
+                  color="warning.dark"
+                  sx={{ fontWeight: 600, display: 'block', mb: 0.5 }}
+                >
+                  {`${highPoints.length} points above ${MAX_ALTITUDE_AGL_M} m AGL (highest first)`}
+                </Typography>
+                {highPoints.slice(0, MAX_ALERT_POPOVER).map((point) => (
+                  <Typography
+                    key={`${point.route}-${point.where}-${point.length}`}
+                    variant="caption"
+                    sx={{ display: 'block', lineHeight: 1.5 }}
+                  >
+                    {`· ${point.text}`}
+                  </Typography>
+                ))}
+                {highPoints.length > MAX_ALERT_POPOVER && (
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    sx={{ display: 'block', mt: 0.5 }}
+                  >
+                    {`… and ${highPoints.length - MAX_ALERT_POPOVER} more`}
                   </Typography>
                 )}
               </Box>
@@ -490,7 +572,7 @@ const MissionElevation = memo(({ active = true }) => {
           <ResponsiveContainer>
             <ComposedChart
               data={chartData}
-              margin={{ top: 8, right: 24, left: 4, bottom: 8 }}
+              margin={{ top: 8, right: showRelativeAxis ? 8 : 24, left: 4, bottom: 8 }}
               style={{ userSelect: 'none', cursor: 'crosshair' }}
               onMouseDown={startDrag}
               onMouseMove={moveDrag}
@@ -510,10 +592,36 @@ const MissionElevation = memo(({ active = true }) => {
                 type="number"
                 width={56}
                 tickFormatter={(value) => `${Math.round(value)} m`}
-                domain={[minValue - range / 5, maxValue + range / 5]}
+                domain={yAxisConfig.domain}
+                ticks={yAxisConfig.ticks}
+                allowDataOverflow
                 tick={{ fontSize: 12 }}
               />
+              {showRelativeAxis && (
+                <YAxis
+                  yAxisId="rel"
+                  orientation="right"
+                  type="number"
+                  width={56}
+                  domain={yAxisConfig.domain}
+                  ticks={yAxisConfig.ticks}
+                  allowDataOverflow
+                  tickFormatter={(value) => {
+                    const rel = Math.round(value - wp0Ground);
+                    return rel > 0 ? `+${rel} m` : `${rel} m`;
+                  }}
+                  tick={{ fontSize: 12 }}
+                />
+              )}
               <CartesianGrid strokeDasharray="3 3" />
+              {showWp0GroundLine && (
+                <ReferenceLine
+                  y={wp0Ground}
+                  stroke={theme.palette.text.secondary}
+                  strokeDasharray="6 3"
+                  strokeOpacity={0.55}
+                />
+              )}
               <Tooltip content={<CustomTooltip routeByRt={routeByRt} />} />
               {selectedItems.map((item, idx) => (
                 <Fragment key={`route-${idx}`}>
@@ -564,6 +672,18 @@ const MissionElevation = memo(({ active = true }) => {
                     activeDot={false}
                     isAnimationActive={false}
                   />
+                  {/* Where the flight exceeds the maximum AGL altitude (120 m over the ground). */}
+                  <Line
+                    dataKey="high"
+                    data={item.data}
+                    name={`${item.name}-high`}
+                    legendType="none"
+                    stroke={theme.palette.warning.main}
+                    strokeWidth={5}
+                    dot={highDot(theme)}
+                    activeDot={false}
+                    isAnimationActive={false}
+                  />
                 </Fragment>
               ))}
               {drag && (
@@ -583,7 +703,7 @@ const MissionElevation = memo(({ active = true }) => {
               sx={{
                 position: 'absolute',
                 top: 12,
-                right: 32,
+                right: showRelativeAxis ? 72 : 32,
                 display: 'flex',
                 flexWrap: 'wrap',
                 alignItems: 'center',

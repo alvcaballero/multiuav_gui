@@ -347,6 +347,28 @@ const { reducer: missionReducerBase, actions } = createSlice({
         });
       });
     },
+
+    // Batch-update waypoint altitudes (used by MissionTransformDialog altitude transforms)
+    applyAltitudeUpdates(state, action) {
+      const updates = action.payload;
+      if (!Array.isArray(updates)) return;
+      updates.forEach(({ routeIndex, wpIndex, altitude }) => {
+        if (state.route[routeIndex]?.wp[wpIndex]?.pos && Number.isFinite(altitude)) {
+          state.route[routeIndex].wp[wpIndex].pos[2] = altitude;
+        }
+      });
+    },
+
+    // Batch-replace route waypoint lists (used when inserting terrain-clearance waypoints)
+    applyRouteWaypoints(state, action) {
+      const routeUpdates = action.payload;
+      if (!Array.isArray(routeUpdates)) return;
+      routeUpdates.forEach(({ routeIndex, wp }) => {
+        if (state.route[routeIndex] && Array.isArray(wp)) {
+          state.route[routeIndex].wp = wp;
+        }
+      });
+    },
   },
   extraReducers: (builder) => {
     builder.addCase(applyUavTypeDefaults.fulfilled, (state, action) => {
