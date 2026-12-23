@@ -169,24 +169,29 @@ const DownloadYamlButton = () => {
     const originAmsl = elevations[0];
     const originAltOut = originAmsl ?? origin3d.alt ?? 0;
 
+    // World position of something `above` meters over its ground. Without elevations the scene is flat.
+    const toWorld = (point, [east, north], groundAmsl, above = 0) =>
+      groundAmsl != null && originAmsl != null
+        ? latLonToEnu({ ...origin3d, alt: originAmsl }, { ...point, alt: groundAmsl + above })
+        : [east, north, above];
+
     const lines = [`origin: [${origin3d.lat}, ${origin3d.lng}, ${fmtNum(originAltOut)}]`];
 
     filtered.forEach((item, index) => {
       const key = `${item.keyPrefix}_${index}`;
-      const elemAmsl = elevations[1 + index];
-      const z = elemAmsl != null && originAmsl != null ? elemAmsl - originAmsl : 0;
+      const point = { lat: item.latitude, lng: item.longitude };
+      const xyz = toWorld(point, item.pos, elevations[1 + index]);
       const yaw = ((item.azimFront ?? 0) * Math.PI) / 180;
       lines.push(
-        `${key}: {type: object, model: ${item.model}, pose: ${fmtPose([item.pos[0], item.pos[1], z], [0, 0, yaw])}}`,
+        `${key}: {type: object, model: ${item.model}, pose: ${fmtPose(xyz, [0, 0, yaw])}}`,
       );
     });
 
     filteredDevices.forEach((d, i) => {
-      const groundAmsl = elevations[1 + filtered.length + i];
-      const groundZ = groundAmsl != null && originAmsl != null ? groundAmsl - originAmsl : 0;
-      const z = groundZ + d.relAlt;
+      const point = { lat: d.lat, lng: d.lng };
+      const xyz = toWorld(point, d.xy, elevations[1 + filtered.length + i], d.relAlt);
       lines.push(
-        `px4_${i + 1}: {type: drone, ns: ${d.ns}, id: ${i}, pose: ${fmtPose([d.xy[0], d.xy[1], z], [0, 0, d.yaw])}}`,
+        `px4_${i + 1}: {type: drone, ns: ${d.ns}, id: ${i}, pose: ${fmtPose(xyz, [0, 0, d.yaw])}}`,
       );
     });
 
