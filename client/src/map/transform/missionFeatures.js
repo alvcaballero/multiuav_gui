@@ -5,6 +5,7 @@ import {
   routeMaxSpeed,
   speedColor,
 } from '../../common/util/speedProfile';
+import { computeRouteEndpoints } from '../../common/util/missionEndpoints';
 
 const createFeature = (myroute, point) => {
   let myYaw = null;
@@ -274,12 +275,62 @@ function routesToSpeedFeatures(routes, routeSpeedMeta = {}) {
   return features;
 }
 
+/**
+ * Builds dashed GeoJSON line features for estimated autopilot approach (Drone → WP 0)
+ * and finish paths (Return to home / Return to point 0).
+ */
+function routesToEndpointFeatures(routes, telemetryByUav = {}) {
+  const endpoints = computeRouteEndpoints(routes, telemetryByUav);
+  const features = [];
+
+  for (const ep of endpoints) {
+    const route = routes[ep.routeIndex];
+    const color = routeColor(routeColorKey(route, ep.routeIndex));
+
+    if (ep.approach) {
+      const { from, to } = ep.approach;
+      if (Math.abs(from[0] - to[0]) > 1e-6 || Math.abs(from[1] - to[1]) > 1e-6) {
+        features.push({
+          type: 'Feature',
+          geometry: {
+            type: 'LineString',
+            coordinates: [
+              [from[1], from[0]],
+              [to[1], to[0]],
+            ],
+          },
+          properties: { kind: 'endpoint', role: 'approach', color },
+        });
+      }
+    }
+
+    if (ep.finish && (ep.finish.kind === 'rth' || ep.finish.kind === 'return_first')) {
+      const { from, to } = ep.finish;
+      if (Math.abs(from[0] - to[0]) > 1e-6 || Math.abs(from[1] - to[1]) > 1e-6) {
+        features.push({
+          type: 'Feature',
+          geometry: {
+            type: 'LineString',
+            coordinates: [
+              [from[1], from[0]],
+              [to[1], to[0]],
+            ],
+          },
+          properties: { kind: 'endpoint', role: ep.finish.kind, color },
+        });
+      }
+    }
+  }
+  return features;
+}
+
 export {
   createFeature,
   textPopUp,
   routesToFeature,
   routesToLineFeatures,
   routesToSpeedFeatures,
+  routesToEndpointFeatures,
   routeTowaypoints,
   cleanRoute,
 };

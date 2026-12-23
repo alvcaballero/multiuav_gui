@@ -3,13 +3,15 @@
 // example 2
 // https://maplibre.org/maplibre-gl-js/docs/examples/cluster-html/
 //https://docs.maptiler.com/sdk-js/examples/elevation-profile/
-import { useId, useState, useEffect, useRef, useCallback } from 'react';
+import { useId, useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { map } from '../core/mapInstance';
 import { findFonts } from '../core/mapUtil';
 import { missionActions } from '../../store';
+import { collectRouteTelemetry } from '../../common/util/missionEndpoints';
 import {
   createFeature,
+  routesToEndpointFeatures,
   routesToLineFeatures,
   routesToSpeedFeatures,
   routeTowaypoints,
@@ -50,6 +52,12 @@ export const MapMissionsCreate = () => {
   const mapDragMode = useSelector((state) => state.mission.mapDragMode);
   const mapSpeedOverlay = useSelector((state) => state.mission.mapSpeedOverlay);
   const routeSpeedMeta = useSelector((state) => state.mission.routeSpeedMeta);
+  const routeTelemetryJson = useSelector((state) =>
+    JSON.stringify(
+      collectRouteTelemetry(state.mission.route, state.devices.items, state.session.positions),
+    ),
+  );
+  const routeTelemetry = useMemo(() => JSON.parse(routeTelemetryJson), [routeTelemetryJson]);
   const mapCluster = true;
   const iconScale = 0.6;
   const dispatch = useDispatch();
@@ -63,10 +71,12 @@ export const MapMissionsCreate = () => {
 
   const mapSpeedOverlayRef = useRef(mapSpeedOverlay);
   const routeSpeedMetaRef = useRef(routeSpeedMeta);
+  const routeTelemetryRef = useRef(routeTelemetry);
   useEffect(() => {
     mapSpeedOverlayRef.current = mapSpeedOverlay;
     routeSpeedMetaRef.current = routeSpeedMeta;
-  }, [mapSpeedOverlay, routeSpeedMeta]);
+    routeTelemetryRef.current = routeTelemetry;
+  }, [mapSpeedOverlay, routeSpeedMeta, routeTelemetry]);
 
   let canvas = map.getCanvasContainer();
 
@@ -115,9 +125,12 @@ export const MapMissionsCreate = () => {
 
       map.getSource(id).setData({
         type: 'FeatureCollection',
-        features: mapSpeedOverlayRef.current
-          ? routesToSpeedFeatures(auxroute, routeSpeedMetaRef.current)
-          : auxroute.flatMap((route) => routesToLineFeatures(route)),
+        features: [
+          ...(mapSpeedOverlayRef.current
+            ? routesToSpeedFeatures(auxroute, routeSpeedMetaRef.current)
+            : auxroute.flatMap((route) => routesToLineFeatures(route))),
+          ...routesToEndpointFeatures(auxroute, routeTelemetryRef.current),
+        ],
       });
     },
     [canvas, testkeepValue, routePoints, id],
@@ -220,6 +233,18 @@ export const MapMissionsCreate = () => {
     });
     map.addLayer({
       source: id,
+      id: 'mission-line-endpoints',
+      type: 'line',
+      filter: ['==', ['get', 'kind'], 'endpoint'],
+      paint: {
+        'line-color': ['get', 'color'],
+        'line-width': 1.75,
+        'line-opacity': 0.6,
+        'line-dasharray': [1.5, 3],
+      },
+    });
+    map.addLayer({
+      source: id,
       id: 'mission-speed-labels',
       type: 'symbol',
       filter: ['==', ['get', 'kind'], 'speed-label'],
@@ -302,6 +327,9 @@ export const MapMissionsCreate = () => {
       if (map.getLayer('mission-line-transit')) {
         map.removeLayer('mission-line-transit');
       }
+      if (map.getLayer('mission-line-endpoints')) {
+        map.removeLayer('mission-line-endpoints');
+      }
       if (map.getLayer('mission-speed-labels')) {
         map.removeLayer('mission-speed-labels');
       }
@@ -350,11 +378,14 @@ export const MapMissionsCreate = () => {
 
     map.getSource(id).setData({
       type: 'FeatureCollection',
-      features: mapSpeedOverlay
-        ? routesToSpeedFeatures(routes, routeSpeedMeta)
-        : routes.flatMap((route) => routesToLineFeatures(route)),
+      features: [
+        ...(mapSpeedOverlay
+          ? routesToSpeedFeatures(routes, routeSpeedMeta)
+          : routes.flatMap((route) => routesToLineFeatures(route))),
+        ...routesToEndpointFeatures(routes, routeTelemetry),
+      ],
     });
-  }, [routes, mapSpeedOverlay, routeSpeedMeta, testkeepValue, routePoints, id]);
+  }, [routes, mapSpeedOverlay, routeSpeedMeta, routeTelemetry, testkeepValue, routePoints, id]);
 
   return null;
 };

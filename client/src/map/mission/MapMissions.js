@@ -2,15 +2,17 @@
 // https://stackoverflow.com/questions/53257291/how-to-make-a-custom-line-layer-in-mapbox-gl
 // example 2
 // https://maplibre.org/maplibre-gl-js/docs/examples/cluster-html/
-import { useId, useEffect } from 'react';
+import { useId, useEffect, useMemo } from 'react';
 import { useSelector } from 'react-redux';
 import * as maplibregl from 'maplibre-gl';
 
 import { map } from '../core/mapInstance';
 import { findFonts } from '../core/mapUtil';
+import { collectRouteTelemetry } from '../../common/util/missionEndpoints';
 import {
   createFeature,
   textPopUp,
+  routesToEndpointFeatures,
   routesToLineFeatures,
   routeTowaypoints,
   cleanRoute,
@@ -50,6 +52,10 @@ export const MapMissions = ({ filteredDeviceId = -1, routes = EMPTY_ROUTES, laye
   const filteredDeviceName = useSelector((state) =>
     filteredDeviceId >= 0 ? state.devices.items[filteredDeviceId]?.name : null,
   );
+  const routeTelemetryJson = useSelector((state) =>
+    JSON.stringify(collectRouteTelemetry(routes, state.devices.items, state.session.positions)),
+  );
+  const routeTelemetry = useMemo(() => JSON.parse(routeTelemetryJson), [routeTelemetryJson]);
 
   const mapCluster = true;
   const iconScale = 0.6;
@@ -104,6 +110,19 @@ export const MapMissions = ({ filteredDeviceId = -1, routes = EMPTY_ROUTES, laye
         'line-color': ['get', 'color'],
         'line-width': 2,
         'line-dasharray': [2, 2],
+      },
+      metadata,
+    });
+    map.addLayer({
+      source: id,
+      id: 'mission-line-endpoints',
+      type: 'line',
+      filter: ['==', ['get', 'kind'], 'endpoint'],
+      paint: {
+        'line-color': ['get', 'color'],
+        'line-width': 1.75,
+        'line-opacity': 0.6,
+        'line-dasharray': [1.5, 3],
       },
       metadata,
     });
@@ -173,6 +192,9 @@ export const MapMissions = ({ filteredDeviceId = -1, routes = EMPTY_ROUTES, laye
       if (map.getLayer('mission-line-transit')) {
         map.removeLayer('mission-line-transit');
       }
+      if (map.getLayer('mission-line-endpoints')) {
+        map.removeLayer('mission-line-endpoints');
+      }
       if (map.getLayer('mission-title')) {
         map.removeLayer('mission-title');
       }
@@ -218,9 +240,12 @@ export const MapMissions = ({ filteredDeviceId = -1, routes = EMPTY_ROUTES, laye
 
     map.getSource(id).setData({
       type: 'FeatureCollection',
-      features: routerFiltered.flatMap((route) => routesToLineFeatures(route)),
+      features: [
+        ...routerFiltered.flatMap((route) => routesToLineFeatures(route)),
+        ...routesToEndpointFeatures(routerFiltered, routeTelemetry),
+      ],
     });
-  }, [routes, filteredDeviceName, filteredDeviceId, id, routePoints]);
+  }, [routes, filteredDeviceName, filteredDeviceId, routeTelemetry, id, routePoints]);
 
   useEffect(() => {
     console.log('render');

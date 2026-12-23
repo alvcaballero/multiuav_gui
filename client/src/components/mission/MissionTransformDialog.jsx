@@ -49,6 +49,14 @@ const SPEED_OPERATIONS = [
     description: 'Sets per-waypoint speed on all waypoints with the chosen type.',
   },
   {
+    value: 'setByLegDistance',
+    label: 'Set speed by leg distance (long / short legs)',
+    inputLabel: 'Target speed (m/s)',
+    placeholder: 'e.g. 10 for long transit legs, 3 for short legs',
+    description:
+      'Sets per-waypoint speed on legs longer or shorter than a distance threshold (works even between two inspection points on different objects).',
+  },
+  {
     value: 'setRange',
     label: 'Set speed for WP range (legs)',
     inputLabel: 'Target speed (m/s)',
@@ -186,6 +194,8 @@ const MissionTransformDialog = ({ open, onClose }) => {
   const [speedOp, setSpeedOp] = useState('setByType');
   const [speedVal, setSpeedVal] = useState('');
   const [speedWpType, setSpeedWpType] = useState('transit');
+  const [distanceOp, setDistanceOp] = useState('gt');
+  const [thresholdMVal, setThresholdMVal] = useState('30');
   const [fromWpVal, setFromWpVal] = useState('0');
   const [toWpVal, setToWpVal] = useState('');
 
@@ -211,6 +221,10 @@ const MissionTransformDialog = ({ open, onClose }) => {
     if (speedOp === 'setRange' && (Number.isNaN(parsedFrom) || Number.isNaN(parsedTo))) {
       return null;
     }
+    const parsedThresh = parseFloat(thresholdMVal);
+    if (speedOp === 'setByLegDistance' && (!Number.isFinite(parsedThresh) || parsedThresh < 0)) {
+      return null;
+    }
     return computeSpeedTransform(routes, {
       operation: speedOp,
       value: parsedSpeedVal,
@@ -218,6 +232,8 @@ const MissionTransformDialog = ({ open, onClose }) => {
       fromWp: parsedFrom,
       toWp: parsedTo,
       wpType: speedWpType,
+      distanceOp,
+      thresholdM: parsedThresh,
       routeMetaByTask: routeSpeedMeta,
     });
   }, [
@@ -229,6 +245,8 @@ const MissionTransformDialog = ({ open, onClose }) => {
     fromWpVal,
     toWpVal,
     speedWpType,
+    distanceOp,
+    thresholdMVal,
     routes,
     routeIndex,
     routeSpeedMeta,
@@ -608,6 +626,30 @@ const MissionTransformDialog = ({ open, onClose }) => {
                     ))}
                   </Select>
                 </FormControl>
+              )}
+
+              {speedOp === 'setByLegDistance' && (
+                <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1 }}>
+                  <FormControl size="small" fullWidth>
+                    <InputLabel>Condition</InputLabel>
+                    <Select
+                      value={distanceOp}
+                      label="Condition"
+                      onChange={(e) => setDistanceOp(e.target.value)}
+                    >
+                      <MenuItem value="gt">Longer than (&gt;)</MenuItem>
+                      <MenuItem value="lte">Shorter or equal (≤)</MenuItem>
+                    </Select>
+                  </FormControl>
+                  <TextField
+                    label="Threshold (m)"
+                    type="number"
+                    size="small"
+                    value={thresholdMVal}
+                    onChange={(e) => setThresholdMVal(e.target.value)}
+                    slotProps={{ htmlInput: { min: 0, step: 5 } }}
+                  />
+                </Box>
               )}
 
               {speedOp === 'setRange' && (

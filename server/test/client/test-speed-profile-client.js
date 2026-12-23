@@ -229,4 +229,39 @@ describe('client speedProfile: computeSpeedTransform', () => {
     });
     assert.match(tooFast.error, /exceeds max speed/);
   });
+
+  test('setByLegDistance sets speed on long legs (> threshold) even between two inspection points', () => {
+    const routes = [
+      makeRoute({
+        attributes: { idle_vel: 5, max_vel: 12, mode_speed: 0 },
+        wp: [
+          { pos: [37.4, -6.0, 20], type: 'inspection' },
+          { pos: [37.40005, -6.0, 20], type: 'inspection' }, // ~5.5 m (short)
+          { pos: [37.401, -6.0, 20], type: 'inspection' }, // ~105 m (long jump to next object)
+          { pos: [37.40105, -6.0, 20], type: 'inspection' }, // ~5.5 m (short)
+        ],
+      }),
+    ];
+    const longRes = computeSpeedTransform(routes, {
+      operation: 'setByLegDistance',
+      distanceOp: 'gt',
+      thresholdM: 30,
+      value: 10,
+    });
+    assert.equal(longRes.error, null);
+    assert.deepEqual(longRes.wpUpdates, [{ routeIndex: 0, wpIndex: 2, speed: 10 }]);
+    assert.deepEqual(longRes.routeUpdates, [{ routeIndex: 0, attributes: { mode_speed: 2 } }]);
+
+    const shortRes = computeSpeedTransform(routes, {
+      operation: 'setByLegDistance',
+      distanceOp: 'lte',
+      thresholdM: 30,
+      value: 3,
+    });
+    assert.equal(shortRes.error, null);
+    assert.deepEqual(shortRes.wpUpdates, [
+      { routeIndex: 0, wpIndex: 1, speed: 3 },
+      { routeIndex: 0, wpIndex: 3, speed: 3 },
+    ]);
+  });
 });

@@ -294,6 +294,8 @@ export const computeSpeedTransform = (routes, options) => {
     fromWp = 0,
     toWp = Infinity,
     wpType = '',
+    distanceOp = 'gt',
+    thresholdM = 30,
     routeMetaByTask = {},
   } = options ?? {};
 
@@ -365,7 +367,12 @@ export const computeSpeedTransform = (routes, options) => {
     if (!supportsWpSpeed) {
       // Robots that do not support per-waypoint speed cannot receive wp.speed overrides.
       // For clampMax / clampMin / scale, we can still adjust idle_vel safely.
-      if (operation === 'setAll' || operation === 'setRange' || operation === 'setByType') {
+      if (
+        operation === 'setAll' ||
+        operation === 'setRange' ||
+        operation === 'setByType' ||
+        operation === 'setByLegDistance'
+      ) {
         skippedUnsupported += 1;
         continue;
       }
@@ -386,7 +393,12 @@ export const computeSpeedTransform = (routes, options) => {
       continue;
     }
 
-    if (operation === 'setAll' || operation === 'setRange' || operation === 'setByType') {
+    if (
+      operation === 'setAll' ||
+      operation === 'setRange' ||
+      operation === 'setByType' ||
+      operation === 'setByLegDistance'
+    ) {
       if (numVal > maxLimit) {
         return empty(
           `Speed ${numVal} m/s exceeds max speed (${maxLimit} m/s) for ${route.name || route.task_id || `Route ${rIdx + 1}`}.`,
@@ -400,6 +412,27 @@ export const computeSpeedTransform = (routes, options) => {
         let matched = false;
         for (let wpIdx = 0; wpIdx < wps.length; wpIdx += 1) {
           if (wps[wpIdx]?.type === wpType) {
+            matched = true;
+            if (wps[wpIdx]?.speed !== target) {
+              wpUpdates.push({ routeIndex: rIdx, wpIndex: wpIdx, speed: target });
+            }
+          }
+        }
+        if (matched && route?.attributes?.mode_speed != null && route.attributes.mode_speed !== 2) {
+          routeUpdates.push({ routeIndex: rIdx, attributes: { mode_speed: 2 } });
+        }
+        continue;
+      }
+      if (operation === 'setByLegDistance') {
+        const thresh = Number(thresholdM);
+        if (!Number.isFinite(thresh) || thresh < 0) {
+          return empty('Distance threshold must be 0 or greater.');
+        }
+        let matched = false;
+        for (let wpIdx = 1; wpIdx < wps.length; wpIdx += 1) {
+          const dist = haversine3D(wps[wpIdx - 1].pos, wps[wpIdx].pos);
+          const hit = distanceOp === 'lte' ? dist <= thresh : dist > thresh;
+          if (hit) {
             matched = true;
             if (wps[wpIdx]?.speed !== target) {
               wpUpdates.push({ routeIndex: rIdx, wpIndex: wpIdx, speed: target });

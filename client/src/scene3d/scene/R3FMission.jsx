@@ -4,6 +4,7 @@ import * as THREE from 'three';
 
 import { routeColor, routeColorKey } from '../../common/util/styles/routeColors';
 import { Line } from '@react-three/drei';
+import { collectRouteTelemetry, computeRouteEndpoints } from '../../common/util/missionEndpoints';
 
 import NumberedSphere from '../primitives/NumberedSphere';
 import { LatLon2XYZ, LatLon2XYZObj } from '../core/conversion';
@@ -223,11 +224,81 @@ const R3FMission = ({ routes = EMPTY_ROUTES }) => {
     return baseY.map((v) => v.toFixed(2)).join(',');
   });
 
+  // Primitive selector: quantized telemetry for assigned UAVs (approach & RTH dashed paths).
+  const routeTelemetryJson = useSelector((state) => {
+    if (routes.length === 0) return '{}';
+    return JSON.stringify(
+      collectRouteTelemetry(routes, state.devices.items, state.session.positions),
+    );
+  });
+  const routeTelemetry = useMemo(() => JSON.parse(routeTelemetryJson), [routeTelemetryJson]);
+
   const routesXYZ = useMemo(() => {
     if (routes.length === 0) return [];
     const baseY = routeBaseYKey ? routeBaseYKey.split(',').map(Number) : [];
     return routesToXYZ(origin3d, routes, baseY);
   }, [routes, origin3d, routeBaseYKey]);
+
+  const endpointLines = useMemo(() => {
+    if (routes.length === 0 || routesXYZ.length === 0) return [];
+    const baseY = routeBaseYKey ? routeBaseYKey.split(',').map(Number) : [];
+    const endpoints = computeRouteEndpoints(routes, routeTelemetry);
+    const toScene = (pt) => [pt[0], pt[2], -pt[1]];
+    const geoToScene = (lat, lon, alt) =>
+      toScene(LatLon2XYZ(origin3d, [{ lat, lng: lon, alt }])[0]);
+    const lines = [];
+
+    for (const ep of endpoints) {
+      const rtXYZ = routesXYZ[ep.routeIndex];
+      if (!rtXYZ || rtXYZ.length === 0) continue;
+      const color = routeColor(routeColorKey(routes[ep.routeIndex], ep.routeIndex));
+      const firstPt = toScene(rtXYZ[0]);
+      const lastPt = toScene(rtXYZ[rtXYZ.length - 1]);
+
+      if (ep.approach) {
+        const { from, mode, fromPrevTask } = ep.approach;
+        const fromAlt = fromPrevTask
+          ? (baseY[ep.routeIndex] ?? 0) + from[2]
+          : getTerrainHeight(from[0], from[1]) + from[2];
+        const startPt = geoToScene(from[0], from[1], fromAlt);
+        const horizDist = Math.hypot(firstPt[0] - startPt[0], firstPt[2] - startPt[2]);
+        const vertDist = Math.abs(firstPt[1] - startPt[1]);
+
+        if (horizDist > 0.3 || vertDist > 0.3) {
+          const pts =
+            mode === 'safely' && horizDist > 0.5 && firstPt[1] > startPt[1] + 0.5
+              ? [startPt, [startPt[0], firstPt[1], startPt[2]], firstPt]
+              : [startPt, firstPt];
+          lines.push({ key: `approach-${ep.routeIndex}`, points: pts, color });
+        }
+      }
+
+      if (ep.finish) {
+        if (ep.finish.kind === 'rth') {
+          const [homeLat, homeLon] = ep.finish.to;
+          const homeGroundY = getTerrainHeight(homeLat, homeLon);
+          const homePt = geoToScene(homeLat, homeLon, homeGroundY);
+          const horizDist = Math.hypot(homePt[0] - lastPt[0], homePt[2] - lastPt[2]);
+          const cruiseY = Math.max(lastPt[1], homePt[1]);
+          const pts =
+            horizDist > 0.5 ? [lastPt, [homePt[0], cruiseY, homePt[2]], homePt] : [lastPt, homePt];
+          lines.push({ key: `rth-${ep.routeIndex}`, points: pts, color });
+        } else if (ep.finish.kind === 'return_first') {
+          lines.push({ key: `return-first-${ep.routeIndex}`, points: [lastPt, firstPt], color });
+        } else if (ep.finish.kind === 'land') {
+          const groundY = getTerrainHeight(ep.finish.from[0], ep.finish.from[1]);
+          if (lastPt[1] > groundY + 0.3) {
+            lines.push({
+              key: `land-${ep.routeIndex}`,
+              points: [lastPt, [lastPt[0], groundY, lastPt[2]]],
+              color,
+            });
+          }
+        }
+      }
+    }
+    return lines;
+  }, [routes, routesXYZ, routeBaseYKey, routeTelemetry, origin3d, getTerrainHeight]);
 
   const routeWP = useMemo(() => {
     return routesXYZ.length > 0 ? routesTowaypoints(routesXYZ, routes, getTerrainHeight) : [];
@@ -293,6 +364,19 @@ const R3FMission = ({ routes = EMPTY_ROUTES }) => {
             linejoin={'round'}
           />
         </Fragment>
+      ))}
+      {endpointLines.map((seg) => (
+        <Line
+          key={seg.key}
+          points={seg.points}
+          color={seg.color}
+          linewidth={2}
+          dashed
+          dashSize={2}
+          gapSize={2}
+          transparent
+          opacity={0.6}
+        />
       ))}
     </Fragment>
   );
