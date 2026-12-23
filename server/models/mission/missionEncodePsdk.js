@@ -416,7 +416,10 @@ export function MissionToPsdkV2(task, { missionId = 1 } = {}) {
     }
     const wpSpeed =
       allowLocalSpeed && item.speed != null && Number.isFinite(Number(item.speed)) ? Number(item.speed) : null;
-    const useLocalCruiseVel = wpSpeed !== null && wpSpeed !== idle_vel ? 1 : 0;
+    // DJI's flag is inverted: 0 = use THIS waypoint's autoFlightSpeed, 1 = ignore it and fly the mission's
+    // (PSDK dji_waypoint_v2_type.h `T_DjiWaypointV2Config`: "0: set local waypoint's cruise speed, 1: unset";
+    // same in the OSDK header, and our ROS1 M300 node sets 0 to use it). It used to be written the other way round.
+    const useLocalCruiseVel = wpSpeed !== null && wpSpeed !== idle_vel ? 0 : 1;
     return {
       longitude: item.pos[1],
       latitude: item.pos[0],
@@ -424,7 +427,7 @@ export function MissionToPsdkV2(task, { missionId = 1 } = {}) {
       waypoint_type: traceMode,
       heading_mode: headingMode,
       config: {
-        // use per-waypoint speed only when allowed and it differs from idle
+        // per-waypoint speed (0) only when allowed and it differs from idle; else the mission's (1)
         use_local_cruise_vel: useLocalCruiseVel,
         use_local_max_vel: 0,
       },

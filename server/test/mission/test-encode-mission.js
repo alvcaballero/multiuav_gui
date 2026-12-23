@@ -184,8 +184,9 @@ describe('encodeMsg — PSDK (psdk_interfaces/srv/InitWaypointV2Setting)', () =>
     const mission = result.waypoint_v2_init_settings.mission;
     assert.equal(mission[0].auto_flight_speed, 7); // wp[0] sin speed → idle_vel
     assert.equal(mission[1].auto_flight_speed, 5); // wp[1] speed: 5
-    assert.equal(mission[1].config.use_local_cruise_vel, 1);
-    assert.equal(mission[0].config.use_local_cruise_vel, 0);
+    // DJI: 0 = usar la velocidad del waypoint, 1 = la de la misión
+    assert.equal(mission[1].config.use_local_cruise_vel, 0);
+    assert.equal(mission[0].config.use_local_cruise_vel, 1);
   });
 
   test('modos de vuelo de params: finished_action, max_flight_speed', () => {
