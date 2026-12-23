@@ -91,3 +91,41 @@ export const XYZ2LatLon = (origin, xEast, zSouth) => {
   const { lat, lng } = targetMerc.toLngLat();
   return { lat, lng, alt: origin.alt ?? 400 };
 };
+
+// ─── WGS84 → local East-North meters, the frame of a Gazebo world ────────────
+//
+// LatLon2XYZ measures on the Mercator map, which is what the 3D view needs to line up with its map tiles. Gazebo
+// places its GPS on the WGS84 ellipsoid, so exporting Mercator meters leaves an object ~8 m away from its own lat/lng
+// at 4 km from the origin.
+
+const WGS84_A = 6378137.0;
+const WGS84_F = 1 / 298.257223563;
+const WGS84_E2 = WGS84_F * (2 - WGS84_F);
+
+const toRad = (deg) => (deg * Math.PI) / 180;
+
+const toEcef = ({ lat, lng }) => {
+  const phi = toRad(lat);
+  const lambda = toRad(lng);
+  const n = WGS84_A / Math.sqrt(1 - WGS84_E2 * Math.sin(phi) ** 2);
+  return [
+    n * Math.cos(phi) * Math.cos(lambda),
+    n * Math.cos(phi) * Math.sin(lambda),
+    n * (1 - WGS84_E2) * Math.sin(phi),
+  ];
+};
+
+// Returns [east, north] in meters. Heights are left out: they shift the result by centimeters (3 cm per km from the
+// origin at 200 m over the sea).
+export const latLonToEnu = (origin, point) => {
+  const [x0, y0, z0] = toEcef(origin);
+  const [x, y, z] = toEcef(point);
+  const [dx, dy, dz] = [x - x0, y - y0, z - z0];
+  const phi = toRad(origin.lat);
+  const lambda = toRad(origin.lng);
+  const outward = Math.cos(lambda) * dx + Math.sin(lambda) * dy;
+  return [
+    -Math.sin(lambda) * dx + Math.cos(lambda) * dy,
+    -Math.sin(phi) * outward + Math.cos(phi) * dz,
+  ];
+};

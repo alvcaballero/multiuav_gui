@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import DownloadIcon from '@mui/icons-material/Download';
 import { useSelector } from 'react-redux';
-import { LatLon2XYZ } from '../core/conversion';
+import { latLonToEnu } from '../core/conversion';
 import { getTerrainElevationAmsl } from '../core/terrainHeight';
 import { useMarkerTypes } from '../../common/util/useMarkerTypes';
 import Scene3DControl from './registry/Scene3DControl';
@@ -121,17 +121,10 @@ const DownloadYamlButton = () => {
 
     const listelemnts = list2Points(elements);
 
-    const pos = listelemnts.map(({ latitude, longitude }) => ({
-      lng: longitude,
-      lat: latitude,
-      alt: 0,
-    }));
-    const posxyz = LatLon2XYZ(origin3d, pos);
-
     const filtered = listelemnts
-      .map((element, index) => ({
+      .map((element) => ({
         ...element,
-        pos: [posxyz[index][0], posxyz[index][1], posxyz[index][2]],
+        pos: latLonToEnu(origin3d, { lat: element.latitude, lng: element.longitude }),
       }))
       .filter(
         (item) =>
@@ -156,15 +149,8 @@ const DownloadYamlButton = () => {
         };
       });
 
-    const devXYZAll =
-      rawDevices.length > 0
-        ? LatLon2XYZ(
-            origin3d,
-            rawDevices.map(({ lat, lng }) => ({ lat, lng, alt: 0 })),
-          )
-        : [];
     const filteredDevices = rawDevices
-      .map((d, i) => ({ ...d, xy: [devXYZAll[i][0], devXYZAll[i][1]] }))
+      .map((d) => ({ ...d, xy: latLonToEnu(origin3d, d) }))
       .filter(
         (d) =>
           d.xy[0] > -perimeter &&
