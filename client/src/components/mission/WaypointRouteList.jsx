@@ -36,7 +36,7 @@ import NotesIcon from '@mui/icons-material/NotesOutlined';
 import useWaypoint from './useWaypoint';
 import { missionCatalogUrl } from './missionDefaults';
 import { latLonToXyz, xyzToLatLon } from '../../common/util/missionGeo';
-import { speedViolation, WAYPOINT_TYPES } from '../../common/util/speedProfile';
+import { speedViolation, usesWpSpeed, WAYPOINT_TYPES } from '../../common/util/speedProfile';
 
 const useStyles = makeStyles()((theme) => ({
   list: {
@@ -254,13 +254,13 @@ const WaypointParamField = ({
   );
 };
 
-// Evaluates catalog `enabledWhen` (e.g. yaw only when mode_yaw === 3) and the route speed toggle.
-const isWpParamVisible = (def, routeAttributes, perWpSpeedEnabled) => {
-  if (def.id === 'speed' && !perWpSpeedEnabled) return false;
+// Evaluates catalog `enabledWhen` (e.g. yaw only when mode_yaw === 3, speed only when mode_speed === 1).
+// An absent route param is its catalog default (0 for both), which enables nothing.
+const isWpParamVisible = (def, routeAttributes) => {
   if (def.enabledWhen) {
     const { param, values } = def.enabledWhen;
     const current = routeAttributes?.[param];
-    if (current != null && Array.isArray(values) && !values.includes(Number(current))) {
+    if (Array.isArray(values) && (current == null || !values.includes(Number(current)))) {
       return false;
     }
   }
@@ -274,7 +274,6 @@ const WaypointRouteList = ({
   routeAttributes,
   idleVel,
   maxVel = null,
-  perWpSpeedEnabled = false,
   uavType,
   deviceId,
   expanded,
@@ -412,7 +411,7 @@ const WaypointRouteList = ({
             }}
           />
         )}
-        {waypoint.speed != null && (
+        {waypoint.speed != null && usesWpSpeed({ attributes: routeAttributes }) && (
           <Chip
             size="small"
             color={speedViolation(waypoint.speed, maxVel) ? 'error' : 'primary'}
@@ -707,12 +706,12 @@ const WaypointRouteList = ({
                 </Box>
               )}
             </Box>
-            {wpParams.some((p) => isWpParamVisible(p, routeAttributes, perWpSpeedEnabled)) && (
+            {wpParams.some((p) => isWpParamVisible(p, routeAttributes)) && (
               <Box className={classes.paramsGrid}>
                 {/* Per-waypoint params (yaw, speed, gimbal, mode_turn...) from the catalog,
-                    hidden when their catalog `enabledWhen` or per-WP speed toggle does not apply. */}
+                    hidden when their catalog `enabledWhen` does not apply. */}
                 {wpParams
-                  .filter((p) => isWpParamVisible(p, routeAttributes, perWpSpeedEnabled))
+                  .filter((p) => isWpParamVisible(p, routeAttributes))
                   .map((p) => (
                     <WaypointParamField
                       key={p.id}

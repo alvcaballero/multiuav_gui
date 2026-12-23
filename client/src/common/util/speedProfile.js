@@ -67,9 +67,18 @@ export const effectiveWpSpeed = (wp, idleVel) => {
   return idleVel;
 };
 
-/** True when at least one waypoint of the route carries an explicit per-waypoint speed. */
-export const hasPerWpSpeed = (route) =>
-  Array.isArray(route?.wp) && route.wp.some((wp) => wp?.speed != null && wp.speed !== '');
+/**
+ * `mode_speed` values, mirror of the server's `SPEED_MODE` (missionSymbols.js): 0 IDLE (also when absent, the whole
+ * route at `idle_vel`), 1 WAYPOINT (each `wp.speed`).
+ */
+export const SPEED_MODE = Object.freeze({ IDLE: 0, WAYPOINT: 1 });
+
+/** True when the route flies each waypoint speed: `mode_speed` 1 (WAYPOINT). Absent is 0 (IDLE). */
+export const usesWpSpeed = (route) => Number(route?.attributes?.mode_speed) === SPEED_MODE.WAYPOINT;
+
+/** Speed (m/s) a route flies the leg arriving at `wp`: `wp.speed` only counts when the route uses it. */
+export const legSpeedOf = (route, wp, idleVel = routeIdleSpeed(route)) =>
+  usesWpSpeed(route) ? effectiveWpSpeed(wp, idleVel) : idleVel;
 
 /**
  * Checks whether a speed value is invalid: non-finite, <= 0, or above `maxLimit`.
@@ -103,7 +112,7 @@ export const estimateRouteFlightTime = (route) => {
 
   for (let i = 1; i < wps.length; i += 1) {
     const legDist = haversine3D(wps[i - 1].pos, wps[i].pos);
-    const legSpeed = safeSpeed(effectiveWpSpeed(wps[i], idleVel));
+    const legSpeed = safeSpeed(legSpeedOf(route, wps[i], idleVel));
     totalTime += legDist / legSpeed;
   }
   return totalTime;
@@ -146,8 +155,8 @@ export const buildSpeedProfile = (routes, routeMetaByTask = {}) => {
         legDist = haversine2D(wps[i - 1].pos[0], wps[i - 1].pos[1], wp.pos[0], wp.pos[1]);
         cumDist += legDist;
       }
-      const isOverride = wp?.speed != null && wp.speed !== '';
-      const speed = effectiveWpSpeed(wp, idleVel);
+      const isOverride = usesWpSpeed(route) && wp?.speed != null && wp.speed !== '';
+      const speed = legSpeedOf(route, wp, idleVel);
       const reason = speedViolation(speed, maxLimit);
       const isInvalid = reason !== null;
 
@@ -358,8 +367,10 @@ export const computeSpeedTransform = (routes, options) => {
           wpUpdates.push({ routeIndex: rIdx, wpIndex: wpIdx, speed: null });
         }
       });
-      if (route?.attributes?.mode_speed != null && route.attributes.mode_speed !== 0) {
-        routeUpdates.push({ routeIndex: rIdx, attributes: { mode_speed: 0 } });
+      // A route without per-WP speed support gets no mode_speed it did not have: the server would refuse it.
+      const current = route?.attributes?.mode_speed;
+      if ((supportsWpSpeed || current != null) && current !== SPEED_MODE.IDLE) {
+        routeUpdates.push({ routeIndex: rIdx, attributes: { mode_speed: SPEED_MODE.IDLE } });
       }
       continue;
     }
@@ -418,8 +429,8 @@ export const computeSpeedTransform = (routes, options) => {
             }
           }
         }
-        if (matched && route?.attributes?.mode_speed != null && route.attributes.mode_speed !== 2) {
-          routeUpdates.push({ routeIndex: rIdx, attributes: { mode_speed: 2 } });
+        if (matched && route?.attributes?.mode_speed !== SPEED_MODE.WAYPOINT) {
+          routeUpdates.push({ routeIndex: rIdx, attributes: { mode_speed: SPEED_MODE.WAYPOINT } });
         }
         continue;
       }
@@ -439,8 +450,8 @@ export const computeSpeedTransform = (routes, options) => {
             }
           }
         }
-        if (matched && route?.attributes?.mode_speed != null && route.attributes.mode_speed !== 2) {
-          routeUpdates.push({ routeIndex: rIdx, attributes: { mode_speed: 2 } });
+        if (matched && route?.attributes?.mode_speed !== SPEED_MODE.WAYPOINT) {
+          routeUpdates.push({ routeIndex: rIdx, attributes: { mode_speed: SPEED_MODE.WAYPOINT } });
         }
         continue;
       }
@@ -452,8 +463,8 @@ export const computeSpeedTransform = (routes, options) => {
           wpUpdates.push({ routeIndex: rIdx, wpIndex: wpIdx, speed: target });
         }
       }
-      if (route?.attributes?.mode_speed != null && route.attributes.mode_speed !== 2) {
-        routeUpdates.push({ routeIndex: rIdx, attributes: { mode_speed: 2 } });
+      if (start <= end && route?.attributes?.mode_speed !== SPEED_MODE.WAYPOINT) {
+        routeUpdates.push({ routeIndex: rIdx, attributes: { mode_speed: SPEED_MODE.WAYPOINT } });
       }
       continue;
     }

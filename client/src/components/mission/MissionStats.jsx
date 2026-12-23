@@ -20,8 +20,8 @@ import PlaceIcon from '@mui/icons-material/Place';
 import HeightIcon from '@mui/icons-material/Height';
 import { routeColor, routeColorKey } from '../../common/util/styles/routeColors';
 import {
-  effectiveWpSpeed,
   estimateRouteFlightTime,
+  legSpeedOf,
   routeIdleSpeed,
 } from '../../common/util/speedProfile';
 
@@ -117,7 +117,7 @@ export const computeMissionStats = (missionRoutes) => {
     const idleVel = routeIdleSpeed(route);
     const time = estimateRouteFlightTime(route);
     const legSpeeds = (route.wp ?? [])
-      .map((wp) => effectiveWpSpeed(wp, idleVel))
+      .map((wp) => legSpeedOf(route, wp, idleVel))
       .filter((s) => Number.isFinite(s));
     const minSpeed = legSpeeds.length > 0 ? Math.min(...legSpeeds) : idleVel;
     const maxSpeed = legSpeeds.length > 0 ? Math.max(...legSpeeds) : idleVel;

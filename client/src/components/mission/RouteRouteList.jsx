@@ -6,9 +6,7 @@ import {
   Autocomplete,
   Box,
   Button,
-  Checkbox,
   Chip,
-  FormControlLabel,
   IconButton,
   Stack,
   TextField,
@@ -37,7 +35,7 @@ import { missionActions } from '../../store';
 import { applyUavTypeDefaults } from '../../store/mission';
 import { useAsyncTask } from '../../reactHelper';
 import { TASK_ACTION_SUGGESTIONS, missionCatalogUrl } from './missionDefaults';
-import { hasPerWpSpeed, routeMaxSpeed, speedViolation } from '../../common/util/speedProfile';
+import { routeMaxSpeed, speedViolation } from '../../common/util/speedProfile';
 
 const useStyles = makeStyles()((theme) => ({
   list: {
@@ -265,15 +263,7 @@ const AttributeTooltipContent = ({ attrDef, value, maxOverride }) => {
   );
 };
 
-const RouteOptions = ({
-  index,
-  route,
-  uavType,
-  deviceId,
-  supportsWpSpeed,
-  perWpSpeedEnabled,
-  NoEdit = false,
-}) => {
+const RouteOptions = ({ index, route, uavType, deviceId, NoEdit = false }) => {
   const { classes } = useStyles();
   const dispatch = useDispatch();
   const [expand, setExpand] = useState(false);
@@ -286,28 +276,12 @@ const RouteOptions = ({
 
   const handleAttributeChange = (attrId, value) => {
     dispatch(missionActions.updateRouteAttribute({ index, attribute: attrId, value }));
-    // Keep the per-WP speed checkbox in sync when mode_speed is changed directly on PSDK
-    if (attrId === 'mode_speed' && supportsWpSpeed) {
-      dispatch(
-        missionActions.setPerWpSpeedEnabled({ routeIndex: index, enabled: Number(value) === 2 }),
-      );
-    }
-  };
-
-  const handlePerWpSpeedToggle = (e) => {
-    dispatch(missionActions.setPerWpSpeedEnabled({ routeIndex: index, enabled: e.target.checked }));
   };
 
   const routeMaxVel =
     route.attributes?.max_vel != null && Number.isFinite(Number(route.attributes.max_vel))
       ? Number(route.attributes.max_vel)
       : null;
-
-  const wpSpeedTooltip = !supportsWpSpeed
-    ? 'Not supported by this robot/interface (flies at cruising speed only)'
-    : perWpSpeedEnabled
-      ? 'Waypoints can override cruising speed per leg. Uncheck to clear per-WP speeds.'
-      : 'Enable to set custom speeds on individual waypoints/legs.';
 
   return (
     <Accordion
@@ -372,37 +346,6 @@ const RouteOptions = ({
               </Box>
             );
           })}
-        <Divider sx={{ my: 0.25 }} />
-        <Tooltip title={wpSpeedTooltip} placement="top-start">
-          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <FormControlLabel
-              control={
-                <Checkbox
-                  size="small"
-                  checked={supportsWpSpeed && perWpSpeedEnabled}
-                  disabled={NoEdit || !supportsWpSpeed}
-                  onChange={handlePerWpSpeedToggle}
-                />
-              }
-              label={
-                <Typography
-                  variant="body2"
-                  color={supportsWpSpeed ? 'text.primary' : 'text.disabled'}
-                >
-                  Per-waypoint speed
-                </Typography>
-              }
-            />
-            {!supportsWpSpeed && (
-              <Chip
-                size="small"
-                variant="outlined"
-                label="Not supported"
-                sx={{ height: 20, fontSize: '0.68rem', color: 'text.disabled' }}
-              />
-            )}
-          </Box>
-        </Tooltip>
       </AccordionDetails>
     </Accordion>
   );
@@ -442,10 +385,6 @@ const RouteRoutesList = ({
   const [menuAnchorEl, setMenuAnchorEl] = useState(null);
   const idleVel = useSelector((state) => state.mission.route[index]?.attributes?.idle_vel);
   const speedMeta = useSelector((state) => state.mission.routeSpeedMeta[route.task_id]);
-  const perWpSpeedStored = useSelector((state) => state.mission.perWpSpeedByTask[route.task_id]);
-  const supportsWpSpeed = speedMeta ? speedMeta.supportsWpSpeed : Boolean(route.uav_type);
-  const perWpSpeedEnabled =
-    supportsWpSpeed && (perWpSpeedStored !== undefined ? perWpSpeedStored : hasPerWpSpeed(route));
   const maxVel = routeMaxSpeed(route, speedMeta?.maxSpeed ?? null);
   const routeUAV = matchedDevice ? matchedDevice.id : null;
   const matchedCategory = matchedDevice?.category;
@@ -622,8 +561,6 @@ const RouteRoutesList = ({
               route={route}
               uavType={route.uav_type}
               deviceId={routeUAV}
-              supportsWpSpeed={supportsWpSpeed}
-              perWpSpeedEnabled={perWpSpeedEnabled}
               NoEdit={NoEdit}
             />
 
@@ -640,7 +577,6 @@ const RouteRoutesList = ({
                   routeAttributes={route.attributes}
                   idleVel={idleVel}
                   maxVel={maxVel}
-                  perWpSpeedEnabled={perWpSpeedEnabled}
                   uavType={route.uav_type}
                   deviceId={routeUAV}
                   expanded={expanded}

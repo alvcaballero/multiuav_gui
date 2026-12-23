@@ -5,11 +5,18 @@ import {
   computeSpeedTransform,
   effectiveWpSpeed,
   estimateRouteFlightTime,
-  hasPerWpSpeed,
+  legSpeedOf,
   routeMaxSpeed,
   speedColor,
   speedViolation,
+  usesWpSpeed,
+  SPEED_MODE,
 } from '../../../client/src/common/util/speedProfile.js';
+import { SPEED_MODE as SERVER_SPEED_MODE } from '../../models/mission/missionSymbols.js';
+
+test('the client SPEED_MODE mirrors the server one (missionSymbols.js)', () => {
+  assert.deepEqual(SPEED_MODE, SERVER_SPEED_MODE);
+});
 
 const makeRoute = (overrides = {}) => ({
   id: 0,
@@ -48,24 +55,29 @@ describe('client speedProfile: helpers and violations', () => {
     assert.equal(speedViolation(12, 12), null);
   });
 
-  test('hasPerWpSpeed detects explicit wp.speed', () => {
-    assert.equal(hasPerWpSpeed(makeRoute()), true);
-    assert.equal(
-      hasPerWpSpeed(makeRoute({ wp: [{ pos: [37.4, -6.0, 20] }, { pos: [37.401, -6.0, 20] }] })),
-      false,
-    );
+  test('wp.speed counts only with mode_speed 1: absent or anything else (the old 2 included) flies at idle_vel', () => {
+    const wp = { pos: [0, 0, 10], speed: 3 };
+    for (const attributes of [{ idle_vel: 5 }, { idle_vel: 5, mode_speed: 0 }, { idle_vel: 5, mode_speed: 2 }]) {
+      assert.equal(usesWpSpeed({ attributes }), false);
+      assert.equal(legSpeedOf({ attributes }, wp), 5);
+    }
+    assert.equal(legSpeedOf({ attributes: { idle_vel: 5, mode_speed: 1 } }, wp), 3);
+
+    const off = buildSpeedProfile([makeRoute()]);
+    assert.equal(off.hasVariableSpeed, false);
+    assert.deepEqual(off.routes[0].data.map((d) => d.speed), [5, 5, 5, 5]);
   });
 
   test('estimateRouteFlightTime uses per-waypoint speeds instead of flat idle_vel', () => {
     const slowRoute = makeRoute({
-      attributes: { idle_vel: 5 },
+      attributes: { idle_vel: 5, mode_speed: 1 },
       wp: [
         { pos: [37.4, -6.0, 0] },
         { pos: [37.401, -6.0, 0], speed: 2 },
       ],
     });
     const fastRoute = makeRoute({
-      attributes: { idle_vel: 5 },
+      attributes: { idle_vel: 5, mode_speed: 1 },
       wp: [
         { pos: [37.4, -6.0, 0] },
         { pos: [37.401, -6.0, 0], speed: 10 },
@@ -80,7 +92,7 @@ describe('client speedProfile: helpers and violations', () => {
 describe('client speedProfile: buildSpeedProfile & speedColor', () => {
   test('builds distance-indexed speed steps and flags invalid speeds (0 and > max_vel)', () => {
     const route = makeRoute({
-      attributes: { idle_vel: 5, max_vel: 10 },
+      attributes: { idle_vel: 5, max_vel: 10, mode_speed: 1 },
       wp: [
         { pos: [37.4, -6.0, 20] },
         { pos: [37.401, -6.0, 20], speed: 0 },
@@ -187,8 +199,20 @@ describe('client speedProfile: computeSpeedTransform', () => {
     assert.deepEqual(maxRes.wpUpdates, [{ routeIndex: 0, wpIndex: 1, speed: 10 }]);
   });
 
+  test('setting waypoint speeds sets mode_speed 1 even when the route has none; never on an unsupported one', () => {
+    const res = computeSpeedTransform([makeRoute()], { operation: 'setAll', value: 6 });
+    assert.deepEqual(res.routeUpdates, [{ routeIndex: 0, attributes: { mode_speed: 1 } }]);
+    const cleared = computeSpeedTransform([makeRoute()], { operation: 'clearWpSpeeds' });
+    assert.deepEqual(cleared.routeUpdates, [{ routeIndex: 0, attributes: { mode_speed: 0 } }]);
+    const unsupported = computeSpeedTransform([makeRoute()], {
+      operation: 'clearWpSpeeds',
+      routeMetaByTask: { T1: { supportsWpSpeed: false } },
+    });
+    assert.deepEqual(unsupported.routeUpdates, []);
+  });
+
   test('clearWpSpeeds removes all wp.speed overrides and resets mode_speed to 0 if present', () => {
-    const routes = [makeRoute({ attributes: { idle_vel: 5, max_vel: 12, mode_speed: 2 } })];
+    const routes = [makeRoute({ attributes: { idle_vel: 5, max_vel: 12, mode_speed: 1 } })];
     const res = computeSpeedTransform(routes, { operation: 'clearWpSpeeds' });
     assert.equal(res.error, null);
     assert.deepEqual(res.wpUpdates, [
@@ -220,7 +244,7 @@ describe('client speedProfile: computeSpeedTransform', () => {
       { routeIndex: 0, wpIndex: 1, speed: 10 },
       { routeIndex: 0, wpIndex: 3, speed: 10 },
     ]);
-    assert.deepEqual(res.routeUpdates, [{ routeIndex: 0, attributes: { mode_speed: 2 } }]);
+    assert.deepEqual(res.routeUpdates, [{ routeIndex: 0, attributes: { mode_speed: 1 } }]);
 
     const tooFast = computeSpeedTransform(routes, {
       operation: 'setByType',
@@ -250,7 +274,7 @@ describe('client speedProfile: computeSpeedTransform', () => {
     });
     assert.equal(longRes.error, null);
     assert.deepEqual(longRes.wpUpdates, [{ routeIndex: 0, wpIndex: 2, speed: 10 }]);
-    assert.deepEqual(longRes.routeUpdates, [{ routeIndex: 0, attributes: { mode_speed: 2 } }]);
+    assert.deepEqual(longRes.routeUpdates, [{ routeIndex: 0, attributes: { mode_speed: 1 } }]);
 
     const shortRes = computeSpeedTransform(routes, {
       operation: 'setByLegDistance',

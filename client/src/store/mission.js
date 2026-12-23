@@ -1,6 +1,6 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import { RuteConvert, nextTaskId } from '../common/util/missionConvert';
-import { hasPerWpSpeed } from '../common/util/speedProfile';
+import { SPEED_MODE } from '../common/util/speedProfile';
 
 export const applyUavTypeDefaults = createAsyncThunk(
   'mission/applyUavTypeDefaults',
@@ -48,8 +48,6 @@ const { reducer: missionReducerBase, actions } = createSlice({
     mapDragMode: 'locked',
     // 2D map speed color overlay toggle
     mapSpeedOverlay: false,
-    // Per-route UI toggle for per-waypoint speed editing, keyed by route.task_id
-    perWpSpeedByTask: {},
     // Per-route speed capability metadata from catalog/device model, keyed by route.task_id
     routeSpeedMeta: {},
     // Elevation profile cache
@@ -81,13 +79,7 @@ const { reducer: missionReducerBase, actions } = createSlice({
       state.description = action.payload.description || '';
 
       state.route = RuteConvert(action.payload);
-      state.perWpSpeedByTask = {};
       state.routeSpeedMeta = {};
-      for (const route of state.route) {
-        if (route.task_id && (hasPerWpSpeed(route) || route.attributes?.mode_speed === 2)) {
-          state.perWpSpeedByTask[route.task_id] = true;
-        }
-      }
 
       if (state.route.length > 0) {
         state.home = state.route[0].wp[0].pos;
@@ -99,7 +91,6 @@ const { reducer: missionReducerBase, actions } = createSlice({
       state.route = [];
       state.attributes = {};
       state.selectpoint = { id: -1 };
-      state.perWpSpeedByTask = {};
       state.routeSpeedMeta = {};
       // Clear elevation cache
       state.elevation.profile = [];
@@ -126,22 +117,6 @@ const { reducer: missionReducerBase, actions } = createSlice({
     setMapSpeedOverlay(state, action) {
       state.mapSpeedOverlay = Boolean(action.payload);
     },
-    setPerWpSpeedEnabled(state, action) {
-      const { routeIndex, enabled } = action.payload;
-      const route = state.route[routeIndex];
-      if (!route?.task_id) return;
-      state.perWpSpeedByTask[route.task_id] = Boolean(enabled);
-      if (!enabled) {
-        route.wp.forEach((wp) => {
-          delete wp.speed;
-        });
-        if (route.attributes && 'mode_speed' in route.attributes) {
-          route.attributes.mode_speed = 0;
-        }
-      } else if (route.attributes && 'mode_speed' in route.attributes) {
-        route.attributes.mode_speed = 2;
-      }
-    },
     applySpeedUpdates(state, action) {
       const { routeUpdates = [], wpUpdates = [] } = action.payload ?? {};
       routeUpdates.forEach(({ routeIndex, attributes }) => {
@@ -150,21 +125,13 @@ const { reducer: missionReducerBase, actions } = createSlice({
         if (!route.attributes) route.attributes = {};
         Object.assign(route.attributes, attributes);
       });
-      const touchedRoutes = new Set();
       wpUpdates.forEach(({ routeIndex, wpIndex, speed }) => {
         const wp = state.route[routeIndex]?.wp[wpIndex];
         if (!wp) return;
-        touchedRoutes.add(routeIndex);
         if (speed == null) {
           delete wp.speed;
         } else {
           wp.speed = speed;
-        }
-      });
-      touchedRoutes.forEach((routeIndex) => {
-        const route = state.route[routeIndex];
-        if (route?.task_id) {
-          state.perWpSpeedByTask[route.task_id] = hasPerWpSpeed(route);
         }
       });
     },
@@ -220,6 +187,12 @@ const { reducer: missionReducerBase, actions } = createSlice({
       const { index, attribute, value } = action.payload;
       if (state.route[index]?.attributes) {
         state.route[index].attributes[attribute] = value;
+        // mode_speed is the switch of per-waypoint speed: any other mode than 1 (WAYPOINT) drops them.
+        if (attribute === 'mode_speed' && Number(value) !== SPEED_MODE.WAYPOINT) {
+          state.route[index].wp?.forEach((wp) => {
+            delete wp.speed;
+          });
+        }
       }
     },
     addWaypoint(state, action) {
@@ -477,9 +450,6 @@ const { reducer: missionReducerBase, actions } = createSlice({
               delete wp[key];
             }
           }
-        }
-        if (route.task_id && !allowedWp.has('speed')) {
-          state.perWpSpeedByTask[route.task_id] = false;
         }
       }
 

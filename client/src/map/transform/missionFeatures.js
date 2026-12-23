@@ -1,9 +1,10 @@
 import { routeColor, routeColorKey } from '../../common/util/styles/routeColors';
 import {
-  effectiveWpSpeed,
+  legSpeedOf,
   routeIdleSpeed,
   routeMaxSpeed,
   speedColor,
+  usesWpSpeed,
 } from '../../common/util/speedProfile';
 import { computeRouteEndpoints } from '../../common/util/missionEndpoints';
 
@@ -18,7 +19,10 @@ const createFeature = (myroute, point) => {
   } else if (myroute[point.routeid].wp[point.id].hasOwnProperty('yaw')) {
     myYaw = myroute[point.routeid].wp[point.id].yaw;
   }
-  if (myroute[point.routeid].wp[point.id].hasOwnProperty('speed')) {
+  if (
+    usesWpSpeed(myroute[point.routeid]) &&
+    myroute[point.routeid].wp[point.id].hasOwnProperty('speed')
+  ) {
     mySpeed = myroute[point.routeid].wp[point.id].speed;
   } else if (
     myroute[point.routeid].attributes &&
@@ -224,7 +228,7 @@ function routesToSpeedFeatures(routes, routeSpeedMeta = {}) {
     const idleVel = routeIdleSpeed(route);
     const wps = route.wp ?? [];
     for (let i = 1; i < wps.length; i += 1) {
-      const s = effectiveWpSpeed(wps[i], idleVel);
+      const s = legSpeedOf(route, wps[i], idleVel);
       if (Number.isFinite(s)) allSpeeds.push(s);
     }
   }
@@ -242,7 +246,7 @@ function routesToSpeedFeatures(routes, routeSpeedMeta = {}) {
     for (let i = 1; i < wps.length; i += 1) {
       const from = [wps[i - 1].pos[1], wps[i - 1].pos[0]];
       const to = [wps[i].pos[1], wps[i].pos[0]];
-      const speed = effectiveWpSpeed(wps[i], idleVel);
+      const speed = legSpeedOf(route, wps[i], idleVel);
       const color = speedColor(speed, minSpeed, maxSpeed, maxLimit);
       features.push({
         type: 'Feature',
