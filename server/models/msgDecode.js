@@ -140,14 +140,34 @@ register('local_position', 'geometry_msgs/PointStamped', ({ msg, deviceId }) => 
   localposition: { x: msg.point.x, y: msg.point.y, z: msg.point.z },
 }));
 
-register('local_position', 'px4_msgs/msg/VehicleLocalPosition', ({ msg, deviceId }) => ({
-  id: 0,
-  deviceId,
-  localposition: { x: msg.x, y: msg.y, z: msg.z },
-  course: msg.heading * 57.2958, // radians to degrees
-  speed: round(norm3({ x: msg.vx, y: msg.vy, z: msg.vz }), 1),
-  deviceTime: getDatetime(),
-}));
+register('local_position', 'px4_msgs/msg/VehicleLocalPosition', ({ msg, deviceId }) => {
+  const patch = {
+    id: 0,
+    deviceId,
+    localposition: { x: msg.x, y: msg.y, z: msg.z },
+    course: msg.heading * 57.2958, // radians to degrees
+    speed: round(norm3({ x: msg.vx, y: msg.vy, z: msg.vz }), 1),
+    deviceTime: getDatetime(),
+  };
+  if (
+    msg.xy_global &&
+    msg.z_global &&
+    Number.isFinite(msg.ref_lat) &&
+    Number.isFinite(msg.ref_lon) &&
+    Number.isFinite(msg.ref_alt)
+  ) {
+    patch.homeFallback = [msg.ref_lat, msg.ref_lon, round(msg.ref_alt, 1)];
+  }
+  return patch;
+});
+
+register('home_position', 'px4_msgs/msg/HomePosition', ({ msg, deviceId }) => {
+  if (!msg.valid_hpos || !msg.valid_alt) return null;
+  return {
+    deviceId,
+    home: [msg.lat, msg.lon, round(msg.alt, 1)],
+  };
+});
 
 // ─── px4 status ────────────────────────────────────────────────────────────────
 

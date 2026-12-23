@@ -111,7 +111,7 @@ const MainPage3D = () => {
     <div className={classes.root}>
       <Navbar setAddDeviceOpen={setAddDeviceOpen} setconfirmMission={setConfirmMission} />
       <Menu />
-      <Scene3DCanvas className={classes.canvas} />
+      <Scene3DCanvas className={classes.canvas} filteredPositions={filteredPositions} />
 
       <div className={classes.sidebar}>
         <Paper square elevation={3} className={classes.header}>

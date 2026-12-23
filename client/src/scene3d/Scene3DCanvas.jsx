@@ -18,7 +18,7 @@ import useSceneLayer from './layers/useSceneLayer';
 // Registers each scene group as a togglable layer (Scene3DLayerSwitcher lists
 // them automatically) — must run inside <Scene3DLayerProvider>.
 // `children` are extra scene objects a page adds inside the canvas (e.g. DevicePage's ghost target).
-const Scene3DSceneContent = ({ routes, sessionMarkers, children }) => {
+const Scene3DSceneContent = ({ routes, sessionMarkers, filteredPositions, children }) => {
   const { activeGroundStyle } = useScene3DLayerContext();
   // 'Devices' is the 2D map's title for the same layer (MissionPage's MapPositions)
   const missionVisible = useSceneLayer('Mission');
@@ -44,7 +44,9 @@ const Scene3DSceneContent = ({ routes, sessionMarkers, children }) => {
         {markersVisible && (
           <R3DMarkers elements={sessionMarkers} showBoundingBoxes={boundingBoxesVisible} />
         )}
-        {devicesVisible && <R3FDevices showTrails={trailsVisible} />}
+        {devicesVisible && (
+          <R3FDevices showTrails={trailsVisible} filteredPositions={filteredPositions} />
+        )}
         <SelectDevice3D />
         <Scene3DMapPicker />
         <SceneScreenshot />
@@ -59,7 +61,7 @@ const Scene3DSceneContent = ({ routes, sessionMarkers, children }) => {
   );
 };
 
-const Scene3DCanvas = ({ className, style, children }) => {
+const Scene3DCanvas = ({ className, style, filteredPositions, children }) => {
   const routes = useSelector((state) => state.mission.route);
   const sessionMarkers = useSelector((state) => state.session.markers);
 
@@ -76,7 +78,11 @@ const Scene3DCanvas = ({ className, style, children }) => {
     >
       <Scene3DControlProvider>
         <Scene3DLayerProvider>
-          <Scene3DSceneContent routes={routes} sessionMarkers={sessionMarkers}>
+          <Scene3DSceneContent
+            routes={routes}
+            sessionMarkers={sessionMarkers}
+            filteredPositions={filteredPositions}
+          >
             {children}
           </Scene3DSceneContent>
         </Scene3DLayerProvider>

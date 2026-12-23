@@ -391,11 +391,15 @@ const MapTerrainGround = ({ tileUrl = defaultTextureUrl, zoom = DEFAULT_ZOOM }) 
       const f = lngLatToTileFloat(lng, lat, DEM_ZOOM);
       return sampleDemGlobal(f.x, f.y, demMap);
     };
-    setActiveTerrainSampler((lat, lng) => {
-      const elev = sampleAmsl(lat, lng);
-      return elev != null ? elev - originElev : 0;
-    }, sampleAmsl);
-    return () => setActiveTerrainSampler(null, null);
+    setActiveTerrainSampler(
+      (lat, lng) => {
+        const elev = sampleAmsl(lat, lng);
+        return elev != null ? elev - originElev : 0;
+      },
+      sampleAmsl,
+      originElev,
+    );
+    return () => setActiveTerrainSampler(null, null, null);
   }, [demState]);
 
   return (

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { sessionActions } from '../../store';
+import { deviceSceneAltitude } from '../core/terrainHeight';
 
 // Equirectangular distance in meters; plenty for "is it inside the 3D ground".
 const metersBetween = (a, b) =>
@@ -27,9 +28,7 @@ const SelectDevice3D = () => {
   // Recenter and focus camera when switching to another selected device.
   useEffect(() => {
     if (selectedDeviceId !== previousDeviceIdRef.current && latitude != null && longitude != null) {
-      const alt = position?.attributes?.home
-        ? position.altitude - position.attributes.home[2]
-        : (position?.altitude ?? 0);
+      const alt = deviceSceneAltitude(position, latitude, longitude);
       window.dispatchEvent(
         new CustomEvent('camera-focus-device', {
           detail: { deviceId: selectedDeviceId, lat: latitude, lng: longitude, alt },

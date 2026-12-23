@@ -3,7 +3,13 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useSelector } from 'react-redux';
 import * as THREE from 'three';
 import { getModelPath } from '../models/ModelLoader.jsx';
-import { LatLon2XYZ, LatLon2XYZObj } from '../core/conversion';
+import { LatLon2XYZ, LatLon2XYZObj, XYZ2LatLon } from '../core/conversion';
+import {
+  deviceSceneAltitude,
+  getTerrainHeightAtLatLng,
+  isTerrainActive,
+  useTerrainHeight,
+} from '../core/terrainHeight';
 import { useGLTF, useHelper } from '@react-three/drei';
 import R3FLidarCloud from '../lidar/R3FLidarCloud';
 
@@ -146,7 +152,33 @@ const Device = ({ id, loc, isSelected, model3d, origin3d, showTrail = true }) =>
   // Already resolved by the server: its own file, else the generic's (a private model this installation lacks).
   const model = useGLTF(getModelPath(model3d));
   // Cloned once per model: a new clone on every render swapped the whole scene graph on each tick.
-  const modelScene = useMemo(() => model.scene.clone(), [model]);
+  // Also measure landing-gear offset (`footOffset`) and camera mount point (`camPos`) from the GLB.
+  const { modelScene, footOffset, camPos } = useMemo(() => {
+    const clone = model.scene.clone();
+    clone.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(clone);
+    const offset = Number.isFinite(box.min.y) && box.min.y < 0 ? -box.min.y : 0;
+
+    // Prefer an explicit gimbal/camera node inside the GLB (e.g. M300_Gimbal); otherwise
+    // place the camera under the front belly of the model's bounding box (e.g. X500).
+    let gimbalNode = null;
+    clone.traverse((child) => {
+      if (!gimbalNode && /gimbal|camera/i.test(child.name)) gimbalNode = child;
+    });
+    let computedCamPos = [0, 0.15, -0.15];
+    if (gimbalNode) {
+      const gBox = new THREE.Box3().setFromObject(gimbalNode);
+      const gCenter = gBox.isEmpty()
+        ? gimbalNode.getWorldPosition(new THREE.Vector3())
+        : gBox.getCenter(new THREE.Vector3());
+      computedCamPos = [gCenter.x, gCenter.y, gCenter.z];
+    } else if (!box.isEmpty()) {
+      const sizeY = box.max.y - box.min.y;
+      computedCamPos = [0, box.min.y + sizeY * 0.55, box.min.z * 0.55];
+    }
+
+    return { modelScene: clone, footOffset: offset, camPos: computedCamPos };
+  }, [model]);
 
   useHelper(camRef, THREE.CameraHelper);
 
@@ -169,8 +201,15 @@ const Device = ({ id, loc, isSelected, model3d, origin3d, showTrail = true }) =>
   }, [model]);
 
   // Scene axes: x east, y up, z = -north.
+  // When landed near the ground, lift center-origin models (like X500) by `footOffset` so their
+  // landing gear rests on the surface without affecting in-flight altitude or submerged vehicles.
   const x = loc.pos[0];
-  const y = loc.pos[2];
+  const rawY = loc.pos[2];
+  const locGroundY = loc.groundY ?? 0;
+  const y =
+    footOffset > 0 && rawY >= locGroundY - 0.3 && rawY < locGroundY + footOffset
+      ? locGroundY + footOffset
+      : rawY;
   const z = -loc.pos[1];
   const { course, gimbalPitch, gimbalYaw } = loc;
 
@@ -269,9 +308,15 @@ const Device = ({ id, loc, isSelected, model3d, origin3d, showTrail = true }) =>
       const pz = mesh.position.z;
 
       // Update vertical drop line & surface/ground ring directly in useFrame.
-      // Works both above ground (UAVs -> y = 0) and underwater (ROVs/AUVs -> water surface y = 0).
-      const isSubmerged = py < -0.3;
-      const showDrop = Math.abs(py) > 0.3;
+      // Works both above ground/terrain and underwater (ROVs/AUVs -> water surface y = 0).
+      let groundY = 0;
+      if (originRef.current && isTerrainActive()) {
+        const ll = XYZ2LatLon(originRef.current, px, pz);
+        groundY = getTerrainHeightAtLatLng(ll.lat, ll.lng);
+      }
+      const clearance = py - footOffset - groundY;
+      const isSubmerged = py - groundY < -0.3;
+      const showDrop = isSubmerged || clearance > 0.3;
       const dropColor = isSubmerged ? '#00e5c8' : accentColor;
       if (dropLineRef.current) {
         dropLineRef.current.visible = showDrop;
@@ -279,7 +324,7 @@ const Device = ({ id, loc, isSelected, model3d, origin3d, showTrail = true }) =>
           dropLineRef.current.material.color.set(dropColor);
           const posAttr = dropLineRef.current.geometry.attributes.position;
           posAttr.setXYZ(0, px, py, pz);
-          posAttr.setXYZ(1, px, 0.08, pz);
+          posAttr.setXYZ(1, px, groundY + 0.08, pz);
           posAttr.needsUpdate = true;
         }
       }
@@ -287,7 +332,7 @@ const Device = ({ id, loc, isSelected, model3d, origin3d, showTrail = true }) =>
         dropRingRef.current.visible = showDrop;
         if (showDrop) {
           dropRingRef.current.material.color.set(dropColor);
-          dropRingRef.current.position.set(px, 0.12, pz);
+          dropRingRef.current.position.set(px, groundY + 0.12, pz);
         }
       }
 
@@ -342,7 +387,7 @@ const Device = ({ id, loc, isSelected, model3d, origin3d, showTrail = true }) =>
   return (
     <>
       <group ref={meshRef} name={deviceObjectName(id)}>
-        <perspectiveCamera ref={camRef} fov={60} near={1} far={4} position={[0, 0.15, -0.15]} />
+        <perspectiveCamera ref={camRef} fov={60} near={0.3} far={3.5} position={camPos} />
         <primitive object={modelScene} scale={[1, 1, 1]} />
         {/* Its lidar point cloud, only while the device page has the viewer on for this device */}
         <R3FLidarCloud deviceId={id} />
@@ -370,20 +415,23 @@ const Device = ({ id, loc, isSelected, model3d, origin3d, showTrail = true }) =>
   );
 };
 
-const R3FDevices = ({ showTrails = true }) => {
+const R3FDevices = ({ showTrails = true, filteredPositions }) => {
   const devices = useSelector((state) => state.devices.items);
   const positions = useSelector((state) => state.session.positions);
   const selectedDeviceId = useSelector((state) => state.devices.selectedId);
   const origin3d = useSelector((state) => state.session.scene3d.origin);
   const range = useSelector((state) => state.session.scene3d.range);
+  const getTerrainHeight = useTerrainHeight();
 
   const positionxyz = useMemo(() => {
-    const pos = Object.values(positions).map((item) => ({
-      ...item,
-      lng: item.hasOwnProperty('longitude') ? item.longitude : origin3d.lng,
-      lat: item.hasOwnProperty('latitude') ? item.latitude : origin3d.lat,
-      alt: item.attributes?.home ? item.altitude - item.attributes.home[2] : (item.altitude ?? 0),
-    }));
+    const sourcePositions = filteredPositions ?? Object.values(positions);
+    const pos = sourcePositions.map((item) => {
+      const lng = item.hasOwnProperty('longitude') ? item.longitude : origin3d.lng;
+      const lat = item.hasOwnProperty('latitude') ? item.latitude : origin3d.lat;
+      const groundY = getTerrainHeight(lat, lng);
+      const alt = deviceSceneAltitude(item, lat, lng, getTerrainHeight);
+      return { ...item, lng, lat, alt, groundY };
+    });
     // Match R3DMarkers spawn radius (beyond CAMERA_FAR + recenter threshold) to avoid pop-in.
     const spawnRange = Math.max(range, 2600);
     const posxyz = LatLon2XYZObj(origin3d, pos, spawnRange);
@@ -394,7 +442,7 @@ const R3FDevices = ({ showTrails = true }) => {
       gimbalPitch: positions[item.deviceId]?.attributes?.gimbal?.[0] ?? 0,
       gimbalYaw: positions[item.deviceId]?.attributes?.gimbal?.[2] ?? 0,
     }));
-  }, [origin3d, range, positions, devices]);
+  }, [origin3d, range, positions, filteredPositions, devices, getTerrainHeight]);
 
   return (
     <>
