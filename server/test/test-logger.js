@@ -9,15 +9,22 @@ import { join } from 'node:path';
 // en un directorio temporal, para no escribir nunca en los logs/ reales del server.
 const LOGGER = new URL('../common/logger.js', import.meta.url).href;
 
-/** Importa el logger con `env`, corre `body` y espera a que los archivos de `waitFor` tengan contenido. */
-const runLogger = (env, body, waitFor = []) => {
+/** Importa el logger con `env`, corre `body` y espera a que los archivos de `waitFor` tengan al menos las líneas esperadas. */
+const runLogger = (env, body, waitFor = {}) => {
+  const expected = Array.isArray(waitFor) ? Object.fromEntries(waitFor.map((f) => [f, 1])) : waitFor;
   const dir = mkdtempSync(join(tmpdir(), 'muav-logger-'));
   const script = `
     import fs from 'node:fs';
     import * as L from '${LOGGER}';
     ${body}
     const dir = process.env.LOG_DIR;
-    const ready = () => ${JSON.stringify(waitFor)}.every((f) => fs.existsSync(dir + '/' + f) && fs.statSync(dir + '/' + f).size > 0);
+    const expected = ${JSON.stringify(expected)};
+    const ready = () => Object.entries(expected).every(([f, minLines]) => {
+      const p = dir + '/' + f;
+      if (!fs.existsSync(p)) return false;
+      const lines = fs.readFileSync(p, 'utf8').split('\\n').filter(Boolean);
+      return lines.length >= minLines;
+    });
     for (const t0 = Date.now(); !ready() && Date.now() - t0 < 3000; ) await new Promise((r) => setTimeout(r, 20));
     process.exit(0);
   `;
@@ -40,7 +47,7 @@ test('por defecto: combined recibe todo, error solo los errores, cada módulo su
   const { files } = runLogger(
     {},
     `L.logger.info('info-line'); L.logger.error('error-line'); L.missionLogger.info('mission-line');`,
-    ['combined.log', 'error.log', 'mission.log']
+    { 'combined.log': 3, 'error.log': 1, 'mission.log': 1 }
   );
   assert.match(files['combined.log'], /info-line/);
   assert.match(files['combined.log'], /error-line/);

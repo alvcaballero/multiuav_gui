@@ -82,8 +82,9 @@ test('onDisconnect corre una vez por conexión perdida, no en cada reintento fal
     await sleep(200);
     assert.equal(calls.disconnected, 2, 'a second connection lost notifies again');
   } finally {
-    c._stopReconnect();
+    c.ros?.removeAllListeners();
     c.ros?.close();
+    c._stopReconnect();
     await new Promise((resolve) => (wss ? wss.close(resolve) : resolve()));
   }
 });
@@ -104,6 +105,8 @@ test('un intento reemplazado por un reintento no deja un socket huérfano abiert
     const open = [...wss.clients].filter((client) => client.readyState === 1).length;
     assert.equal(open, 0, `${open} orphan socket(s) left open on the server`);
   } finally {
+    c.ros?.removeAllListeners();
+    c.ros?.close();
     c._stopReconnect();
     wss.clients.forEach((client) => client.terminate());
     await new Promise((resolve) => wss.close(resolve));

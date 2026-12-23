@@ -138,7 +138,12 @@ describe('mavlink UdpLink (real sockets on loopback)', () => {
     const link = new UdpLink({ kind: 'udp', host: '127.0.0.1', port: 0, id: 'udp:test' });
     await link.start();
     const got = [];
-    link.on('packet', (p, remote) => got.push({ sysid: p.header.sysid, remote }));
+    let bothArrived;
+    const twoPackets = new Promise((resolve) => (bothArrived = resolve));
+    link.on('packet', (p, remote) => {
+      got.push({ sysid: p.header.sysid, remote });
+      if (got.length >= 2) bothArrived();
+    });
 
     const px4 = dgram.createSocket('udp4');
     const ardu = dgram.createSocket('udp4');
@@ -147,7 +152,11 @@ describe('mavlink UdpLink (real sockets on loopback)', () => {
 
     px4.send(frame(heartbeat(), 1), link.port, '127.0.0.1');
     ardu.send(frame(heartbeat({ autopilot: minimal.MavAutopilot.ARDUPILOTMEGA }), 2), link.port, '127.0.0.1');
-    await new Promise((r) => setTimeout(r, 50));
+    let timer;
+    await Promise.race([
+      twoPackets,
+      new Promise((_, reject) => (timer = setTimeout(() => reject(new Error('timed out waiting for 2 UDP packets')), 2000))),
+    ]).finally(() => clearTimeout(timer));
 
     const bySysid = Object.fromEntries(got.map((g) => [g.sysid, g.remote.port]));
     assert.equal(bySysid[1], px4.address().port);
@@ -680,7 +689,7 @@ describe('commandRegistry: the mavlink categories', () => {
 describe('MavlinkServer: commands', () => {
   const PX4_ENDPOINT = { block: 'publishers', key: 'vehicle_command', msgType: MAVLINK_COMMAND.PX4 };
   const ARM = { kind: 'long', command: MAV_CMD.COMPONENT_ARM_DISARM, params: [1] };
-  const fast = { commandAttemptMs: 40, statustextGraceMs: 10, gcsLinkWaitPolls: 0 };
+  const fast = { commandAttemptMs: 120, statustextGraceMs: 10, gcsLinkWaitPolls: 0 };
 
   // A PX4 vehicle that has heard the GCS long enough to take commands.
   function ready({ autopilot = minimal.MavAutopilot.PX4, serverOpts = fast } = {}) {
@@ -983,8 +992,9 @@ describe('missionEncodeMavlink', () => {
 describe('MavlinkServer: mission upload and progress', () => {
   const ENDPOINT = { block: 'services', key: 'configure_mission', msgType: MAVLINK_MISSION.PX4 };
   // missionVerdictPolls: 0 = do not wait for PX4's verdict (the tests of the verdict set their own).
-  const fast = { commandAttemptMs: 40, statustextGraceMs: 10, gcsLinkWaitPolls: 0, uploadStepMs: 20, missionVerdictPolls: 0 };
-  const waitsVerdict = { ...fast, missionVerdictPolls: 12, missionVerdictPollMs: 5 };
+  const fast = { commandAttemptMs: 120, statustextGraceMs: 10, gcsLinkWaitPolls: 0, uploadStepMs: 200, missionVerdictPolls: 0 };
+  const fastTimeout = { ...fast, uploadStepMs: 40 };
+  const waitsVerdict = { ...fast, missionVerdictPolls: 12, missionVerdictPollMs: 15 };
   const MS = common.MissionState;
 
   // `verdict`: the mission_state PX4 answers to each REQUEST_MESSAGE of MISSION_CURRENT, in order (the
@@ -1035,7 +1045,7 @@ describe('MavlinkServer: mission upload and progress', () => {
   });
 
   test('no answer: the COUNT is resent, then an error (never a silent success)', async () => {
-    const { upload, link } = vehicle({ answer: false });
+    const { upload, link } = vehicle({ answer: false, serverOpts: fastTimeout });
     const r = await upload();
     assert.equal(r.state, 'error');
     assert.match(r.msg, /no MISSION_REQUEST after MISSION_COUNT/);
@@ -1150,7 +1160,7 @@ describe('MavlinkServer: mission upload and progress', () => {
   });
 
   test('a new upload supersedes the one in progress', async () => {
-    const { upload } = vehicle({ answer: false });
+    const { upload } = vehicle({ answer: false, serverOpts: fastTimeout });
     const first = upload();
     const second = upload();
     assert.match((await first).msg, /superseded/);

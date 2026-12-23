@@ -54,7 +54,7 @@ export class RosConnection {
 
   _startReconnect() {
     if (!this._reconnectTimer) {
-      this._reconnectTimer = setInterval(() => this._tryReconnect(), ROS_RECONNECT_INTERVAL_MS);
+      this._reconnectTimer = setInterval(() => this._tryReconnect(), ROS_RECONNECT_INTERVAL_MS).unref();
     }
   }
 

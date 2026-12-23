@@ -60,8 +60,8 @@ export function mayMarkOnline(update, offlineSince) {
 class DeviceHealthMonitor {
   constructor() {
     this._offlineSince = new Map(); // deviceId -> ms: the transport said it is gone (setPresence)
-    this._updateTimer = setInterval(() => this._updateDeviceTime(), DEVICE_UPDATE_INTERVAL_MS);
-    this._checkTimer = setInterval(() => this._checkDeviceOnline(), DEVICE_CHECK_INTERVAL_MS);
+    this._updateTimer = setInterval(() => this._updateDeviceTime(), DEVICE_UPDATE_INTERVAL_MS).unref();
+    this._checkTimer = setInterval(() => this._checkDeviceOnline(), DEVICE_CHECK_INTERVAL_MS).unref();
     logger.info('DeviceHealthMonitor started');
 
     process.on('SIGTERM', () => this.stop());
