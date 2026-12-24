@@ -4,3 +4,5 @@ firmware: [ custom ]
 interfaces: [ sjtu ]
 capabilities: {}
 label: 'sjtu_drone (Gazebo)'
+battery:
+  flight_time_min: 15

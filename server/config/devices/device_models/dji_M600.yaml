@@ -7,3 +7,6 @@ icon: dji_M600
 model3d: dji_M210
 physics:
   number_of_rotors: 6
+battery:
+  # DJI Matrice 600 Pro spec: up to 38 min with 6x TB48S (no payload). Rest of the block from _dji_rotorcraft.
+  flight_time_min: 38

@@ -9,3 +9,9 @@ capabilities:
   camera_stream: optional
 label: 'X500 usv_aerosub (Gazebo)'
 model3d: x500
+battery:
+  flight_time_min: 20
+speeds:
+  max: 12
+  navigation: 8
+  mission: 5

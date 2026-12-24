@@ -6,3 +6,10 @@ label: 'VTOL (generic)'
 icon: vtol # what a model of this type is drawn as on the map when it has no icon of its own (client mapIcons)
 # A quadplane (standard_vtol's 3D model): a vtol with no model of its own is drawn as one.
 model3d: standard_vtol
+battery:
+  flight_time_min: 45
+speeds:
+  max: 20
+  navigation: 15
+  mission: 5
+  fixed_wing: 15

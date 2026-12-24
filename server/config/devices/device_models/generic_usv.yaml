@@ -6,3 +6,9 @@ label: 'Surface vessel (generic)'
 icon: usv # what a model of this type is drawn as on the map when it has no icon of its own (client mapIcons)
 # What a usv with no 3D model of its own is drawn as: the folder of that model holds the file.
 model3d: tug_boat_aerosub
+battery:
+  flight_time_min: 120
+speeds:
+  max: 5
+  navigation: 3
+  mission: 2

@@ -196,7 +196,7 @@ export class deviceModelsModel {
     const model = models[device?.deviceModel];
     return {
       vehicleType: model?.vehicleType ?? null,
-      maxSpeed: model?.speeds?.max ?? null,
+      maxSpeed: device?.attributes?.maxSpeed ?? model?.speeds?.max ?? null,
       allows: (kind, item) => this.allowsMissionItem(device, kind, item),
     };
   }
@@ -279,7 +279,14 @@ export class deviceModelsModel {
     profile.label = model.label ?? device.deviceModel;
     if (model.firmware) profile.firmware = model.firmware;
     for (const block of PLANNING_BLOCKS) {
-      if (model[block]) profile[block] = model[block];
+      if (model[block]) profile[block] = { ...model[block] };
+    }
+    const { flightTimeMin, maxSpeed } = device?.attributes ?? {};
+    if (flightTimeMin != null) {
+      profile.battery = { ...(profile.battery ?? {}), flight_time_min: flightTimeMin };
+    }
+    if (maxSpeed != null) {
+      profile.speeds = { ...(profile.speeds ?? {}), max: maxSpeed };
     }
     return profile;
   }

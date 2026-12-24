@@ -6,3 +6,9 @@ label: 'Flapping wing (generic)'
 icon: flapping_wing # what a model of this type is drawn as on the map when it has no icon of its own (client mapIcons)
 # Placeholder until a flapping wing 3D model exists (the multirotor's, as the client always drew).
 model3d: dji_M300
+battery:
+  flight_time_min: 15
+speeds:
+  max: 10
+  navigation: 7
+  fixed_wing: 7

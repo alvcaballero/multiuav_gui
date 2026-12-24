@@ -6,3 +6,9 @@ label: 'Multirotor (generic)'
 icon: multirotor # what a model of this type is drawn as on the map when it has no icon of its own (client mapIcons)
 # What a multirotor with no 3D model of its own is drawn as: the folder of that model holds the file.
 model3d: dji_M300
+battery:
+  flight_time_min: 30
+speeds:
+  max: 15
+  navigation: 10
+  mission: 5

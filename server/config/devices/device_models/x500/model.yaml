@@ -14,3 +14,10 @@ capabilities:
   # Range sensors around the frame (the simulated x500 carries a collision lidar): enable it on that device
   obstacle_sensing: optional
 label: 'Holybro X500'
+battery:
+  # Holybro X500 V2 nominal hover/cruise endurance on a 4S 5000 mAh LiPo (~18–20 min).
+  flight_time_min: 20
+speeds:
+  max: 12
+  navigation: 8
+  mission: 5

@@ -55,6 +55,30 @@ export function buildDeviceModelCatalog(raw) {
       problems.push({ path: [generic], message: `missing the generic model of '${vehicleType}' (vehicleType: ${vehicleType})` });
     }
   }
+  // Inherit missing `battery` and `speeds` fields from the vehicle type's generic model so every
+  // model has a baseline endurance and speed envelope unless it overrides them.
+  for (const [key, def] of Object.entries(catalog)) {
+    const genericKey = genericModelOf(def.vehicleType);
+    const base = key === genericKey ? null : catalog[genericKey];
+    if (!base) continue;
+    let next = def;
+    if (base.battery) {
+      next = { ...next, battery: { ...base.battery, ...(next.battery ?? {}) } };
+    }
+    if (base.speeds) {
+      const merged = { ...base.speeds, ...(next.speeds ?? {}) };
+      // If the model sets a lower max speed than the generic's inherited navigation/mission, clamp inherited ones.
+      if (merged.max !== undefined) {
+        for (const k of ['navigation', 'mission']) {
+          if (next.speeds?.[k] === undefined && merged[k] !== undefined && merged[k] > merged.max) {
+            merged[k] = merged.max;
+          }
+        }
+      }
+      next = { ...next, speeds: merged };
+    }
+    catalog[key] = next;
+  }
   return { catalog, problems };
 }
 

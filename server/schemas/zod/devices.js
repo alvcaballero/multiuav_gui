@@ -96,6 +96,16 @@ export const ATTRIBUTE_GROUPS = [
       companionIp: z.string().trim().ip({ version: 'v4' }).nullish(),
     },
   },
+  {
+    id: 'performance',
+    appliesTo: () => true,
+    shape: {
+      // Per-unit overrides over the device model's nominal endurance (min) and max speed (m/s),
+      // e.g. a unit carrying a heavy payload flies shorter than its spec. null clears and inherits from the model.
+      flightTimeMin: z.number().positive().nullish(),
+      maxSpeed: z.number().positive().nullish(),
+    },
+  },
 ];
 
 /**

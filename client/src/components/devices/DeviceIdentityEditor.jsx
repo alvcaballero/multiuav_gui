@@ -21,6 +21,8 @@ import {
   isMavlink,
   vehicleTypesOf,
   companionIpError,
+  flightTimeMinError,
+  maxSpeedError,
   protocolsFor,
   radioIpError,
   radioMacError,
@@ -258,6 +260,62 @@ const DeviceIdentityEditor = ({ value, onChange }) => {
             }
           />
         )}
+        {/* Per-unit performance overrides (server ATTRIBUTE_GROUPS 'performance'): empty inherits from the
+            device model (which in turn inherits missing fields from generic_<vehicleType>). */}
+        <TextField
+          type="number"
+          label="Autonomy / Flight time (optional)"
+          value={value.attributes?.flightTimeMin ?? ''}
+          placeholder={
+            currentModel?.battery?.flight_time_min != null
+              ? `${currentModel.battery.flight_time_min} (inherited from model)`
+              : 'Inherited from model'
+          }
+          onChange={(event) =>
+            setAttribute({
+              flightTimeMin: event.target.value === '' ? null : Number(event.target.value),
+            })
+          }
+          slotProps={{
+            inputLabel: { shrink: true },
+            htmlInput: { min: 1, step: 1 },
+            input: { endAdornment: 'min' },
+          }}
+          error={Boolean(flightTimeMinError(value.attributes?.flightTimeMin))}
+          helperText={
+            flightTimeMinError(value.attributes?.flightTimeMin) ??
+            (currentModel?.battery?.flight_time_min != null
+              ? `Leave empty to inherit ${currentModel.battery.flight_time_min} min from ${currentModel.label ?? currentModel.name}.`
+              : 'Nominal endurance on a full battery (min). Leave empty to inherit from model.')
+          }
+        />
+        <TextField
+          type="number"
+          label="Max speed (optional)"
+          value={value.attributes?.maxSpeed ?? ''}
+          placeholder={
+            currentModel?.speeds?.max != null
+              ? `${currentModel.speeds.max} (inherited from model)`
+              : 'Inherited from model'
+          }
+          onChange={(event) =>
+            setAttribute({
+              maxSpeed: event.target.value === '' ? null : Number(event.target.value),
+            })
+          }
+          slotProps={{
+            inputLabel: { shrink: true },
+            htmlInput: { min: 0.1, step: 0.5 },
+            input: { endAdornment: 'm/s' },
+          }}
+          error={Boolean(maxSpeedError(value.attributes?.maxSpeed))}
+          helperText={
+            maxSpeedError(value.attributes?.maxSpeed) ??
+            (currentModel?.speeds?.max != null
+              ? `Leave empty to inherit ${currentModel.speeds.max} m/s from ${currentModel.label ?? currentModel.name}.`
+              : 'Operating speed ceiling (m/s). Leave empty to inherit from model.')
+          }
+        />
         {/* The radio on board (server ATTRIBUTE_GROUPS 'radio'), for any protocol: the link quality to the GCS's
             access point is read from the AP's station table. Empty = no radio watched. */}
         <TextField

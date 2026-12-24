@@ -61,24 +61,39 @@ export const companionIpError = ipv4Error;
 export const radioMacError = (mac) =>
   !mac || MAC.test(mac.trim()) ? null : 'A MAC like aa:bb:cc:dd:ee:ff';
 
+const positiveNumberError = (v, unit) =>
+  v == null || v === '' || (Number.isFinite(Number(v)) && Number(v) > 0)
+    ? null
+    : `Must be greater than 0 ${unit}`;
+export const flightTimeMinError = (v) => positiveNumberError(v, 'min');
+export const maxSpeedError = (v) => positiveNumberError(v, 'm/s');
+
 /** True when the server would accept the identity fields of `item`. */
 export function isDeviceIdentityValid(item) {
   if (!item?.name || !item.deviceModel || !item.category || !item.protocol) return false;
-  const { radioIp, radioMac, companionIp } = item.attributes ?? {};
-  if (radioIpError(radioIp) || radioMacError(radioMac) || companionIpError(companionIp)) {
+  const { radioIp, radioMac, companionIp, flightTimeMin, maxSpeed } = item.attributes ?? {};
+  if (
+    radioIpError(radioIp) ||
+    radioMacError(radioMac) ||
+    companionIpError(companionIp) ||
+    flightTimeMinError(flightTimeMin) ||
+    maxSpeedError(maxSpeed)
+  ) {
     return false;
   }
   return !isMavlink(item.protocol) || systemIdError(item.attributes?.systemId) === null;
 }
 
-// `attributes.capabilities` belongs to the MODEL (which of its capabilities this unit has) and the radio and
-// companion keys to the unit's hardware: none of them depends on the protocol. Every other key belongs to the
-// protocol (mavlink: systemId).
+// `attributes.capabilities` and performance overrides (`flightTimeMin`, `maxSpeed`) belong to the MODEL,
+// and the radio and companion keys to the unit's hardware: none of them depends on the protocol. Every
+// other key belongs to the protocol (mavlink: systemId).
 const HARDWARE_KEYS = ['radioIp', 'radioMac', 'companionIp'];
+const MODEL_OVERRIDE_KEYS = ['flightTimeMin', 'maxSpeed'];
 const unitAttributes = (item) => {
   const attributes = item.attributes ?? {};
   const kept = {};
   if (attributes.capabilities) kept.capabilities = attributes.capabilities;
+  for (const key of MODEL_OVERRIDE_KEYS) if (attributes[key] != null) kept[key] = attributes[key];
   for (const key of HARDWARE_KEYS) if (attributes[key]) kept[key] = attributes[key];
   return kept;
 };
@@ -148,5 +163,6 @@ export function withModel(item, deviceModel) {
   const cleared = withCategory(item, null, null);
   const attributes = unitAttributes(item);
   delete attributes.capabilities;
+  for (const key of MODEL_OVERRIDE_KEYS) delete attributes[key];
   return { ...cleared, deviceModel, attributes };
 }

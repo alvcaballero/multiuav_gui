@@ -4,9 +4,11 @@ import { validateDeviceAttributes } from '../../schemas/zod/devices.js';
 import {
   capabilityEnabled,
   companionIpError,
+  flightTimeMinError,
   hasCapability,
   isDeviceIdentityValid,
   isSurfaceVehicleType,
+  maxSpeedError,
   protocolsFor,
   radioIpError,
   radioMacError,
@@ -68,6 +70,25 @@ describe('device identity (client)', () => {
     assert.equal(isSurfaceVehicleType('fixed_wing'), false);
     assert.equal(isSurfaceVehicleType(null), false);
     assert.equal(isSurfaceVehicleType(undefined), false);
+  });
+
+  test('per-device performance overrides: validated, kept across protocol changes, cleared on model change', () => {
+    assert.equal(flightTimeMinError(null), null);
+    assert.equal(flightTimeMinError(35), null);
+    assert.ok(flightTimeMinError(0));
+    assert.ok(flightTimeMinError(-5));
+    assert.equal(maxSpeedError(null), null);
+    assert.equal(maxSpeedError(10), null);
+    assert.ok(maxSpeedError(0));
+
+    const withOverrides = {
+      ...x500OnMavlink,
+      attributes: { systemId: 1, flightTimeMin: 35, maxSpeed: 9 },
+    };
+    assert.equal(isDeviceIdentityValid(withOverrides), true);
+    assert.equal(isDeviceIdentityValid({ ...withOverrides, attributes: { systemId: 1, maxSpeed: 0 } }), false);
+    assert.deepEqual(withProtocol(withOverrides, 'ros').attributes, { flightTimeMin: 35, maxSpeed: 9 });
+    assert.deepEqual(withModel(withOverrides, 'standard_vtol').attributes, {});
   });
 
   test('only the protocols that carry the format are offered', () => {

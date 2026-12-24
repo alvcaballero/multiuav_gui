@@ -12,7 +12,11 @@ capabilities:
 label: 'Standard VTOL'
 # From PX4's SITL standard VTOL (gz_standard_vtol: its airframe, rc.vtol_defaults and the parameter
 # defaults, read in ~/PX4-Autopilot, v1.18-dev). A real airframe's parameters may differ: check them.
+battery:
+  flight_time_min: 45
 speeds:
+  max: 20
+  navigation: 15
   mission: 5 # MPC_XY_CRUISE, on its rotors
   fixed_wing: 15 # FW_AIRSPD_TRIM (flown in SITL: ~17.5 m/s over the ground)
 limits:

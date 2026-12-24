@@ -312,14 +312,42 @@ describe('deviceModelsModel', () => {
     assert.equal(vtol.speeds.fixed_wing, 15);
     assert.equal(vtol.limits.min_turn_radius, 19.2);
     assert.equal(vtol.vtol.transition_airspeed, 10);
-    // Not declared: left out for the planner to use its own, never a default
+    // Not declared: physics is left out for the planner to use its own; battery.flight_time_min is declared
     assert.equal('physics' in vtol, false);
-    assert.equal('battery' in vtol, false);
+    assert.equal(vtol.battery.flight_time_min, 45);
 
     const m300 = deviceModelsModel.planningProfileOf({ deviceModel: 'dji_M300', category: 'dji_M300', attributes: {} });
     assert.equal(m300.label, 'DJI Matrice 300');
     assert.equal(m300.physics.mass, 7.2); // inherited from _dji_rotorcraft
+    assert.equal(m300.battery.flight_time_min, 55);
     assert.deepEqual(Object.keys(m300.obstacle_sensor).sort(), ['back', 'down', 'front', 'left', 'right', 'up']);
+  });
+
+  test('battery and speeds inherit from generic_<vehicleType> and accept per-device overrides', () => {
+    // Concrete models without their own battery/speeds inherit from their generic_<vehicleType>
+    assert.equal(deviceModelsModel.get('bcr_bot').battery.flight_time_min, 90);
+    assert.equal(deviceModelsModel.get('bcr_bot').speeds.max, 3);
+    assert.equal(deviceModelsModel.get('tug_boat_aerosub').battery.flight_time_min, 120);
+    assert.equal(deviceModelsModel.get('tug_boat_aerosub').speeds.max, 5);
+    // Concrete models with their own specs keep them
+    assert.equal(deviceModelsModel.get('dji_M210').battery.flight_time_min, 38);
+    assert.equal(deviceModelsModel.get('dji_M600').battery.flight_time_min, 38);
+    assert.equal(deviceModelsModel.get('x500').battery.flight_time_min, 20);
+    assert.equal(deviceModelsModel.get('x500').speeds.max, 12);
+
+    // Per-device overrides win in planningProfileOf and missionRestrictionOf without mutating the model
+    const heavyM300 = {
+      deviceModel: 'dji_M300',
+      category: 'dji_M300',
+      attributes: { flightTimeMin: 35, maxSpeed: 9 },
+    };
+    const profile = deviceModelsModel.planningProfileOf(heavyM300);
+    assert.equal(profile.battery.flight_time_min, 35);
+    assert.equal(profile.speeds.max, 9);
+    assert.equal(deviceModelsModel.missionRestrictionOf(heavyM300).maxSpeed, 9);
+    // Model itself is untouched
+    assert.equal(deviceModelsModel.get('dji_M300').battery.flight_time_min, 55);
+    assert.equal(deviceModelsModel.get('dji_M300').speeds.max, 15);
   });
 
   test('planningProfileOf: an unknown model gives only its capabilities', () => {
