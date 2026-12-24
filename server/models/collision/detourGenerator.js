@@ -57,7 +57,7 @@ function normalizePos(pos) {
  * @param {Obstacle} obstacle
  * @returns {DetourStrategy}
  */
-function determineBestDetourStrategy(start, end, obstacle) {
+function determineBestDetourStrategy(start, end, obstacle, { allowVertical = true } = {}) {
   const obstaclePos = obstacleCenter(obstacle);
 
   // Calculate flight direction vector
@@ -88,8 +88,8 @@ function determineBestDetourStrategy(start, end, obstacle) {
   // Clearance beyond the exclusion radius (replaces the old separate caution-zone radius)
   const clearance = obstacleRadius + CONFIG.MIN_CLEARANCE;
 
-  // Check if vertical detour is viable
-  const canGoOver = obstacleHeight + CONFIG.ALTITUDE_BUFFER <= CONFIG.MAX_ALTITUDE;
+  // Check if vertical detour is viable (aerial vehicles only)
+  const canGoOver = allowVertical && obstacleHeight + CONFIG.ALTITUDE_BUFFER <= CONFIG.MAX_ALTITUDE;
 
   // Prefer lateral if possible (more energy efficient)
   // Go to the opposite side of where the obstacle is
@@ -251,8 +251,8 @@ function generateVerticalDetour(start, end, obstacle, strategy) {
  * @param {Obstacle} obstacle
  * @returns {{waypoints: Point3D[], strategy: DetourStrategy}}
  */
-export function generateDetour(start, end, obstacle) {
-  const strategy = determineBestDetourStrategy(start, end, obstacle);
+export function generateDetour(start, end, obstacle, { allowVertical = true } = {}) {
+  const strategy = determineBestDetourStrategy(start, end, obstacle, { allowVertical });
 
   let waypoints;
   if (strategy.type === 'vertical') {
@@ -276,7 +276,7 @@ export function generateDetour(start, end, obstacle) {
  * @param {Obstacle[]} obstacles - All obstacles for validation
  * @returns {{waypoints: Waypoint[], detoursApplied: number, report: string[]}}
  */
-export function applyDetoursToRoute(waypoints, collisions, obstacles) {
+export function applyDetoursToRoute(waypoints, collisions, obstacles, { allowVertical = true } = {}) {
   if (collisions.length === 0) {
     return { waypoints, detoursApplied: 0, report: ['No collisions to resolve'] };
   }
@@ -308,7 +308,7 @@ export function applyDetoursToRoute(waypoints, collisions, obstacles) {
 
     // Handle the primary (first) collision for this segment
     const primaryCollision = segmentCollisions[0];
-    const { waypoints: detourPoints, strategy } = generateDetour(start, end, primaryCollision.obstacle);
+    const { waypoints: detourPoints, strategy } = generateDetour(start, end, primaryCollision.obstacle, { allowVertical });
 
     // Validate detour doesn't create new collisions
     const detourWps = detourPoints.map((p, i) => ({
@@ -334,9 +334,9 @@ export function applyDetoursToRoute(waypoints, collisions, obstacles) {
       // Try alternative strategy
       report.push(`Segment ${segmentIndex}: Primary detour invalid, trying alternative...`);
 
-      // Try vertical if lateral failed, or vice versa
+      // Try vertical if lateral failed (aerial only), otherwise try the opposite lateral side
       const altStrategy =
-        strategy.type === 'lateral'
+        strategy.type === 'lateral' && allowVertical
           ? { type: 'vertical', direction: 'over', clearance: CONFIG.ALTITUDE_BUFFER }
           : {
               type: 'lateral',

@@ -288,4 +288,19 @@ describe('client speedProfile: computeSpeedTransform', () => {
       { routeIndex: 0, wpIndex: 3, speed: 3 },
     ]);
   });
+
+  test('estimateRouteFlightTime with isSurface ignores altitude climb/descent and uses 2D legs', () => {
+    const route = makeRoute({
+      attributes: { idle_vel: 2 },
+      wp: [
+        { pos: [37.4, -6.0, 20] },
+        { pos: [37.4009, -6.0, 40] }, // ~100 m north
+      ],
+    });
+    const aerialTime = estimateRouteFlightTime(route);
+    const surfaceTime = estimateRouteFlightTime(route, { isSurface: true });
+    // Aerial adds (20 + 40) / 2 = 30s vertical takeoff/landing plus 3D hypotenuse; surface is pure 2D (~50s).
+    assert.ok(aerialTime - surfaceTime > 30, `expected aerial (${aerialTime}) >> surface (${surfaceTime})`);
+    assert.ok(surfaceTime > 45 && surfaceTime < 55, `surface time ~50s, got ${surfaceTime}`);
+  });
 });

@@ -24,6 +24,8 @@ import {
   djiWaypointV2State,
   djiWaypointV2Event,
   djiWaypointV2StopReason,
+  mavlinkFlightMode,
+  ardupilotRoverMode,
 } from '../../models/vehicleStates.js';
 
 const values = (o) => Object.values(o);
@@ -169,5 +171,19 @@ describe('DJI PSDK adapter', () => {
     assert.equal(djiWaypointV2StopReason(36), MISSION_STOP_REASON.PREEMPTED);
     assert.equal(djiWaypointV2StopReason(37), MISSION_STOP_REASON.UNKNOWN); // the SDK's own "unknown"
     assert.equal(djiWaypointV2StopReason(99), MISSION_STOP_REASON.UNKNOWN);
+  });
+});
+
+describe('ArduRover / ArduBoat modes', () => {
+  test('maps Rover and Boat custom_mode on MAV_TYPE 10 (UGV) and 11 (USV)', () => {
+    for (const type of [10, 11]) {
+      assert.equal(mavlinkFlightMode({ autopilot: 3, type, customMode: 0 }), FLIGHT_MODE.MANUAL);
+      assert.equal(mavlinkFlightMode({ autopilot: 3, type, customMode: 4 }), FLIGHT_MODE.HOLD);
+      assert.equal(mavlinkFlightMode({ autopilot: 3, type, customMode: 10 }), FLIGHT_MODE.MISSION);
+      assert.equal(mavlinkFlightMode({ autopilot: 3, type, customMode: 11 }), FLIGHT_MODE.RTL);
+      assert.equal(mavlinkFlightMode({ autopilot: 3, type, customMode: 15 }), FLIGHT_MODE.OFFBOARD);
+      assert.equal(mavlinkFlightMode({ autopilot: 3, type, customMode: 99 }), FLIGHT_MODE.OTHER);
+    }
+    assert.equal(ardupilotRoverMode(3), FLIGHT_MODE.ASSISTED);
   });
 });

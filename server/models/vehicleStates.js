@@ -99,8 +99,9 @@ const MAV_MODE_FLAG_SAFETY_ARMED = 128;
 const MAV_AUTOPILOT_ARDUPILOTMEGA = 3;
 const MAV_AUTOPILOT_PX4 = 12;
 // MAV_TYPE of the multirotors ArduCopter flies (quad, coaxial, heli, hexa, octo, tri, dodeca,
-// deca). Plane and Rover number their modes differently: they fall to OTHER.
+// deca). Plane falls to OTHER; Rover / Boat share ArduPilot Rover's mode numbers (ROVER_TYPES).
 const COPTER_TYPES = new Set([2, 3, 4, 13, 14, 15, 29, 35]);
+const ROVER_TYPES = new Set([10, 11]); // 10 GROUND_ROVER (UGV), 11 SURFACE_BOAT (USV)
 
 // MAV_TYPE (HEARTBEAT.type) → the GCS vehicle type. 1 FIXED_WING; 10 GROUND_ROVER; 11 SURFACE_BOAT;
 // 19..25 the VTOL family (tailsitters, tiltrotor, fixed rotor, tiltwing). Anything else (a submarine,
@@ -193,10 +194,30 @@ const COPTER_MODE = {
 
 export const ardupilotCopterMode = (customMode) => COPTER_MODE[customMode] ?? FLIGHT_MODE.OTHER;
 
+// ArduPilot Rover / Boat custom_mode (Rover/mode.h): shared by ground rovers and surface boats.
+const ROVER_MODE = {
+  0: FLIGHT_MODE.MANUAL, // manual
+  1: FLIGHT_MODE.MANUAL, // acro
+  3: FLIGHT_MODE.ASSISTED, // steering
+  4: FLIGHT_MODE.HOLD, // hold
+  5: FLIGHT_MODE.HOLD, // loiter
+  6: FLIGHT_MODE.AUTO_OTHER, // follow
+  7: FLIGHT_MODE.ASSISTED, // simple
+  10: FLIGHT_MODE.MISSION, // auto
+  11: FLIGHT_MODE.RTL, // rtl
+  12: FLIGHT_MODE.RTL, // smart rtl
+  15: FLIGHT_MODE.OFFBOARD, // guided
+};
+
+export const ardupilotRoverMode = (customMode) => ROVER_MODE[customMode] ?? FLIGHT_MODE.OTHER;
+
 /** The mode of a MAVLink HEARTBEAT, from its own autopilot and vehicle type. */
 export function mavlinkFlightMode({ autopilot, type, customMode }) {
   if (autopilot === MAV_AUTOPILOT_PX4) return px4CustomMode(customMode);
-  if (autopilot === MAV_AUTOPILOT_ARDUPILOTMEGA && COPTER_TYPES.has(type)) return ardupilotCopterMode(customMode);
+  if (autopilot === MAV_AUTOPILOT_ARDUPILOTMEGA) {
+    if (COPTER_TYPES.has(type)) return ardupilotCopterMode(customMode);
+    if (ROVER_TYPES.has(type)) return ardupilotRoverMode(customMode);
+  }
   return FLIGHT_MODE.OTHER;
 }
 

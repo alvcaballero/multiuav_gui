@@ -45,6 +45,7 @@ import {
   routeMetaKey,
   zoomRange,
 } from '../../common/util/elevationProfile';
+import { isSurfaceVehicleType } from '../devices/deviceIdentity';
 
 const MAX_ALERT_POPOVER = 30;
 
@@ -180,7 +181,7 @@ const CustomTooltip = ({ active, payload, label, routeByRt }) => {
             </div>
             <div className={classes.tooltipMetrics}>
               <span>{`Terrain: ${terrain}`}</span>
-              {uavAlt && <span>{`UAV: ${uavAlt}`}</span>}
+              {!item.surface && uavAlt && <span>{`UAV: ${uavAlt}`}</span>}
               {hasClearance && (
                 <span
                   style={{
@@ -263,11 +264,25 @@ const MissionElevation = memo(({ active = true }) => {
   });
   const deviceHomes = useMemo(() => JSON.parse(deviceHomesJson), [deviceHomesJson]);
 
+  const surfaceFlagsJson = useSelector((state) => {
+    const devices = Object.values(state.devices.items || {});
+    return JSON.stringify(
+      state.mission.route.map((rt) => {
+        const dev = devices.find((d) => d?.name === rt?.uav);
+        return isSurfaceVehicleType(dev?.platform?.vehicleType);
+      }),
+    );
+  });
+  const surfaceFlags = useMemo(() => JSON.parse(surfaceFlagsJson), [surfaceFlagsJson]);
+
   const missionGeometry = useMemo(() => getWpListFromRoute(missionRoute), [missionRoute]);
-  // what moves the takeoff ground of a route besides its waypoints (device, dependencies, height reference, vehicle home)
+  // what moves the takeoff ground of a route besides its waypoints (device, dependencies, height reference, vehicle home, surface mode)
   const metaKeys = useMemo(
-    () => missionRoute.map((rt, idx) => routeMetaKey(rt, deviceHomes[idx] ?? null)),
-    [missionRoute, deviceHomes],
+    () =>
+      missionRoute.map((rt, idx) =>
+        routeMetaKey(rt, deviceHomes[idx] ?? null, Boolean(surfaceFlags[idx])),
+      ),
+    [missionRoute, deviceHomes, surfaceFlags],
   );
   const metaSignature = metaKeys.join('|');
   const lowPoints = useMemo(() => lowClearancePoints(elevProfile), [elevProfile]);
@@ -405,6 +420,7 @@ const MissionElevation = memo(({ active = true }) => {
                 summary: result.routes[idx],
                 minClearance: result.minClearance,
                 metaKey: metaKeys[idx],
+                isSurface: Boolean(surfaceFlags[idx]),
               },
               altitudesOf(missionRoute[idx]),
             ),

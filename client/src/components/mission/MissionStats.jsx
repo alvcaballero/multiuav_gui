@@ -24,6 +24,7 @@ import {
   legSpeedOf,
   routeIdleSpeed,
 } from '../../common/util/speedProfile';
+import { isSurfaceVehicleType } from '../devices/deviceIdentity';
 
 const radiansToLength = (radians, units) => {
   const factor = {
@@ -104,27 +105,28 @@ const formatAltitudeRange = (minAlt, maxAlt) => {
   return min === max ? `${min} m` : `${min}–${max} m`;
 };
 
-export const computeMissionStats = (missionRoutes) => {
+export const computeMissionStats = (missionRoutes, surfaceByRoute = null) => {
   if (!missionRoutes || missionRoutes.length === 0) {
     return null;
   }
 
   const routeStats = missionRoutes.map((route, index) => {
+    const isSurface = Boolean(surfaceByRoute?.[index]);
     const distance2D = calculateRouteDistance(route.wp, false);
-    const distance3D = calculateRouteDistance(route.wp, true);
+    const distance3D = isSurface ? distance2D : calculateRouteDistance(route.wp, true);
     const waypoints = route.wp?.length || 0;
     const maxVel = route.attributes?.max_vel ?? null;
     const idleVel = routeIdleSpeed(route);
-    const time = estimateRouteFlightTime(route);
+    const time = estimateRouteFlightTime(route, { isSurface });
     const legSpeeds = (route.wp ?? [])
       .map((wp) => legSpeedOf(route, wp, idleVel))
       .filter((s) => Number.isFinite(s));
     const minSpeed = legSpeeds.length > 0 ? Math.min(...legSpeeds) : idleVel;
     const maxSpeed = legSpeeds.length > 0 ? Math.max(...legSpeeds) : idleVel;
 
-    const alts = (route.wp ?? [])
-      .map((wp) => Number(wp.pos?.[2]))
-      .filter((alt) => Number.isFinite(alt));
+    const alts = isSurface
+      ? []
+      : (route.wp ?? []).map((wp) => Number(wp.pos?.[2])).filter((alt) => Number.isFinite(alt));
     const minAlt = alts.length > 0 ? Math.min(...alts) : null;
     const maxAlt = alts.length > 0 ? Math.max(...alts) : null;
 
@@ -134,6 +136,7 @@ export const computeMissionStats = (missionRoutes) => {
       taskId: route.task_id,
       name: route.name || route.task_id || `Route ${index}`,
       uav: route.uav || '',
+      isSurface,
       distance2D,
       distance3D,
       waypoints,
@@ -178,6 +181,7 @@ export const computeMissionStats = (missionRoutes) => {
 
   return {
     totalRoutes: missionRoutes.length,
+    allSurface: routeStats.length > 0 && routeStats.every((r) => r.isSurface),
     ...totalStats,
     routeStats,
   };
@@ -254,8 +258,21 @@ const KpiCard = ({ icon, label, value, tooltip }) => {
 // re-render doesn't force a full stats recompute pass on every tick.
 const MissionStats = memo(() => {
   const missionRoutes = useSelector((state) => state.mission.route);
+  const surfaceFlagsJson = useSelector((state) => {
+    const devices = Object.values(state.devices.items || {});
+    return JSON.stringify(
+      state.mission.route.map((rt) => {
+        const dev = devices.find((d) => d?.name === rt?.uav);
+        return isSurfaceVehicleType(dev?.platform?.vehicleType);
+      }),
+    );
+  });
+  const surfaceFlags = useMemo(() => JSON.parse(surfaceFlagsJson), [surfaceFlagsJson]);
 
-  const stats = useMemo(() => computeMissionStats(missionRoutes), [missionRoutes]);
+  const stats = useMemo(
+    () => computeMissionStats(missionRoutes, surfaceFlags),
+    [missionRoutes, surfaceFlags],
+  );
 
   if (!stats) {
     return (
@@ -304,20 +321,24 @@ const MissionStats = memo(() => {
         />
         <KpiCard
           icon={<StraightenIcon fontSize="small" />}
-          label="Distance 2D"
+          label={stats.allSurface ? 'Distance' : 'Distance 2D'}
           value={formatDistance(stats.totalDistance2D)}
         />
-        <KpiCard
-          icon={<StraightenIcon fontSize="small" color="secondary" />}
-          label="Distance 3D"
-          value={formatDistance(stats.totalDistance3D)}
-          tooltip="Includes takeoff, landing, and altitude changes"
-        />
-        <KpiCard
-          icon={<HeightIcon fontSize="small" />}
-          label="Altitude"
-          value={formatAltitudeRange(stats.minAlt, stats.maxAlt)}
-        />
+        {!stats.allSurface && (
+          <KpiCard
+            icon={<StraightenIcon fontSize="small" color="secondary" />}
+            label="Distance 3D"
+            value={formatDistance(stats.totalDistance3D)}
+            tooltip="Includes takeoff, landing, and altitude changes"
+          />
+        )}
+        {!stats.allSurface && (
+          <KpiCard
+            icon={<HeightIcon fontSize="small" />}
+            label="Altitude"
+            value={formatAltitudeRange(stats.minAlt, stats.maxAlt)}
+          />
+        )}
         <KpiCard
           icon={<AccessTimeIcon fontSize="small" />}
           label="Est. Time"
@@ -350,11 +371,11 @@ const MissionStats = memo(() => {
               }}
             >
               <TableCell>Route</TableCell>
-              <TableCell>UAV</TableCell>
+              <TableCell>Device</TableCell>
               <TableCell align="right">WPs</TableCell>
-              <TableCell align="right">Dist 2D</TableCell>
-              <TableCell align="right">Dist 3D</TableCell>
-              <TableCell align="right">Alt</TableCell>
+              <TableCell align="right">{stats.allSurface ? 'Dist' : 'Dist 2D'}</TableCell>
+              {!stats.allSurface && <TableCell align="right">Dist 3D</TableCell>}
+              {!stats.allSurface && <TableCell align="right">Alt</TableCell>}
               <TableCell align="right">Time</TableCell>
               <TableCell align="right">Vel (m/s)</TableCell>
             </TableRow>
@@ -403,10 +424,16 @@ const MissionStats = memo(() => {
                 </TableCell>
                 <TableCell align="right">{route.waypoints}</TableCell>
                 <TableCell align="right">{formatDistance(route.distance2D)}</TableCell>
-                <TableCell align="right">{formatDistance(route.distance3D)}</TableCell>
-                <TableCell align="right">
-                  {formatAltitudeRange(route.minAlt, route.maxAlt)}
-                </TableCell>
+                {!stats.allSurface && (
+                  <TableCell align="right">
+                    {route.isSurface ? '—' : formatDistance(route.distance3D)}
+                  </TableCell>
+                )}
+                {!stats.allSurface && (
+                  <TableCell align="right">
+                    {formatAltitudeRange(route.minAlt, route.maxAlt)}
+                  </TableCell>
+                )}
                 <TableCell align="right">{formatTime(route.time)}</TableCell>
                 <TableCell align="right">
                   <Tooltip

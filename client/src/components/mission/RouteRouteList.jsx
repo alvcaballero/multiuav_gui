@@ -158,7 +158,7 @@ const AttributeField = ({
 };
 
 // Task-graph fields + route metadata in a compact 2-column grid:
-// Row 1: Route Name + Action, Row 2: Device Name + UAV Type, Row 3: Depends on.
+// Row 1: Route Name + Action, Row 2: Device Name + Interface, Row 3: Depends on.
 // Graph rules (cycles, two unordered tasks on one device) are validated by the server on
 // load; here the UI only offers the OTHER routes, so a task can't depend on itself.
 const RouteFields = ({ route, taskOptions, deviceNames, onChange, disabled }) => {
@@ -217,7 +217,7 @@ const RouteFields = ({ route, taskOptions, deviceNames, onChange, disabled }) =>
         endpoint="/api/category"
         keyGetter={(it) => it}
         titleGetter={(it) => it}
-        label="UAV Type"
+        label="Interface"
       />
       <Autocomplete
         multiple

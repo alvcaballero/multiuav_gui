@@ -131,6 +131,7 @@ export function encodeMavlinkMission(task, dialect) {
   if (!Object.values(MAVLINK_MISSION).includes(dialect)) throw new Error(`unknown MAVLink mission dialect '${dialect}'`);
   const isArdupilot = dialect === MAVLINK_MISSION.ARDUPILOT;
   const isVtol = task.vehicle_type === VEHICLE_TYPE.VTOL;
+  const isSurface = task.vehicle_type === VEHICLE_TYPE.USV || task.vehicle_type === VEHICLE_TYPE.UGV;
   const waypoints = Object.values(task.wp ?? {});
   if (waypoints.length === 0) throw new Error(`MAVLink mission: task ${task.task_id} has no waypoints`);
   // taskGraph already refuses an unknown altitude_ref; this keeps a task built elsewhere from
@@ -141,12 +142,17 @@ export function encodeMavlinkMission(task, dialect) {
   }
   const at = positionAt(frame);
 
-  const params = { ...categoryModel.getAttributesDefaults(task.uav_type), ...(task.params ?? {}) };
+  const restrict = task.vehicle_type ? { vehicleType: task.vehicle_type, allows: () => true } : null;
+  const params = { ...categoryModel.getAttributesDefaults(task.uav_type, restrict), ...(task.params ?? {}) };
   const yawMode = symbolOf('mode_yaw', params.mode_yaw);
   symbolOf('mode_trace', params.mode_trace);
   const finish = FINISH_OF[symbolOf('mode_landing', params.mode_landing)];
   const actionDefs = new Map(categoryModel.getActions({ type: task.uav_type }).map((a) => [a.name, a]));
   const supportedActions = new Set(actionDefs.keys());
+
+  if (isSurface && finish === MISSION_FINISH.LAND) {
+    throw new Error(`MAVLink mission: task ${task.task_id} asks for auto landing on a surface vehicle (${task.vehicle_type})`);
+  }
 
   // An unknown vehicle type is not a VTOL: refused, never guessed.
   const transitions = waypoints.filter((wp) => wp.action?.vtol_transition != null).length;
@@ -197,16 +203,18 @@ export function encodeMavlinkMission(task, dialect) {
       }
     }
 
-    if (i === 0 && wp.type === 'takeoff') {
+    if (!isSurface && i === 0 && wp.type === 'takeoff') {
       wpSeqs.push(items.length);
       items.push({ command: MAV_CMD_MISSION.NAV_TAKEOFF, params: [0, 0, 0, NaN], ...at(wp.pos) });
       // The rest of the route flies at idle_vel unless a waypoint says otherwise.
       if (params.idle_vel != null) items.push(changeSpeed(Number(params.idle_vel)));
     } else {
       if (i === 0) {
-        // A route that does not start with a takeoff waypoint still has to leave the ground:
-        // take off over the first waypoint (an airborne vehicle skips it).
-        items.push({ command: MAV_CMD_MISSION.NAV_TAKEOFF, params: [0, 0, 0, NaN], ...at(wp.pos) });
+        if (!isSurface) {
+          // A route that does not start with a takeoff waypoint still has to leave the ground:
+          // take off over the first waypoint (an airborne vehicle skips it).
+          items.push({ command: MAV_CMD_MISSION.NAV_TAKEOFF, params: [0, 0, 0, NaN], ...at(wp.pos) });
+        }
         if (params.idle_vel != null) items.push(changeSpeed(Number(params.idle_vel)));
       }
       wpSeqs.push(items.length);

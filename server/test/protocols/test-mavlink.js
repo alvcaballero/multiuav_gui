@@ -1014,6 +1014,40 @@ describe('missionEncodeMavlink', () => {
     const land = plainOf(missionItemInt(1, 7, m.items[7]), 255, 190);
     assert.deepEqual([land.command, land.x, land.y, land.frame], [85, 434740000, -81788000, 3]);
   });
+
+  test('USV / UGV: no NAV_TAKEOFF and no NAV_LAND; default finish is hold, RTL allowed, auto-landing refused', () => {
+    const surfaceWps = [
+      { pos: [37.4, -6.0, 0] },
+      { pos: [37.401, -6.0, 0] },
+    ];
+    for (const vehicleType of [VEHICLE_TYPE.USV, VEHICLE_TYPE.UGV]) {
+      const m = encodeMavlinkMission(
+        { task_id: 'T1', uav: 'boat_1', uav_type: 'ardupilot_mavlink', vehicle_type: vehicleType, params: {}, wp: surfaceWps },
+        MAVLINK_MISSION.ARDUPILOT
+      );
+      const cmds = commandsOf(m);
+      assert.ok(!cmds.includes(C.NAV_TAKEOFF), `${vehicleType} should not emit NAV_TAKEOFF`);
+      assert.ok(!cmds.includes(C.NAV_LAND), `${vehicleType} should not emit NAV_LAND`);
+      assert.equal(m.finish, MISSION_FINISH.HOVER);
+      assert.equal(m.wpSeqs.length, 2);
+
+      const rtl = encodeMavlinkMission(
+        { task_id: 'T1', uav: 'boat_1', uav_type: 'ardupilot_mavlink', vehicle_type: vehicleType, params: { mode_landing: 1 }, wp: surfaceWps },
+        MAVLINK_MISSION.ARDUPILOT
+      );
+      assert.equal(rtl.items.at(-1).command, C.NAV_RETURN_TO_LAUNCH);
+      assert.equal(rtl.finish, MISSION_FINISH.HOME);
+
+      assert.throws(
+        () =>
+          encodeMavlinkMission(
+            { task_id: 'T1', uav: 'boat_1', uav_type: 'ardupilot_mavlink', vehicle_type: vehicleType, params: { mode_landing: 2 }, wp: surfaceWps },
+            MAVLINK_MISSION.ARDUPILOT
+          ),
+        /auto landing on a surface vehicle/
+      );
+    }
+  });
 });
 
 describe('MavlinkServer: mission upload and progress', () => {

@@ -95,23 +95,29 @@ export const speedViolation = (speed, maxLimit = null) => {
 };
 
 /**
- * Estimates flight time (seconds) of a route taking per-waypoint speeds into account.
- * Includes vertical takeoff/landing segments at `idleVel` (matching MissionStats 3D distance).
+ * Estimates travel time (seconds) of a route taking per-waypoint speeds into account.
+ * For aerial vehicles, includes vertical takeoff/landing segments at `idleVel` and 3D leg
+ * distance (matching MissionStats 3D distance). For surface vehicles (USV/UGV), uses 2D
+ * horizontal distance with no climb/descent.
  */
-export const estimateRouteFlightTime = (route) => {
+export const estimateRouteFlightTime = (route, { isSurface = false } = {}) => {
   const wps = route?.wp ?? [];
   if (wps.length < 2) return 0;
   const idleVel = routeIdleSpeed(route);
   const safeSpeed = (v) => (Number.isFinite(v) && v > 0 ? v : DEFAULT_IDLE_SPEED);
 
   let totalTime = 0;
-  // Takeoff climb at WP 0 and landing descent at last WP
-  const alt0 = Math.abs(Number(wps[0]?.pos?.[2]) || 0);
-  const altLast = Math.abs(Number(wps[wps.length - 1]?.pos?.[2]) || 0);
-  totalTime += (alt0 + altLast) / safeSpeed(idleVel);
+  if (!isSurface) {
+    // Takeoff climb at WP 0 and landing descent at last WP
+    const alt0 = Math.abs(Number(wps[0]?.pos?.[2]) || 0);
+    const altLast = Math.abs(Number(wps[wps.length - 1]?.pos?.[2]) || 0);
+    totalTime += (alt0 + altLast) / safeSpeed(idleVel);
+  }
 
   for (let i = 1; i < wps.length; i += 1) {
-    const legDist = haversine3D(wps[i - 1].pos, wps[i].pos);
+    const legDist = isSurface
+      ? haversine2D(wps[i - 1].pos[0], wps[i - 1].pos[1], wps[i].pos[0], wps[i].pos[1])
+      : haversine3D(wps[i - 1].pos, wps[i].pos);
     const legSpeed = safeSpeed(legSpeedOf(route, wps[i], idleVel));
     totalTime += legDist / legSpeed;
   }

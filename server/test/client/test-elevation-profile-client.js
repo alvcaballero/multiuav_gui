@@ -402,3 +402,59 @@ describe('Y-axis ticks anchored at WP 0 ground elevation', () => {
     assert.deepEqual(domain, [96, 154]);
   });
 });
+
+describe('surface vehicles (USV / UGV) in elevation profile', () => {
+  it('anchors waypoints to terrain elevation without flagging low clearance or high AGL', () => {
+    const item = profileItem(
+      {
+        name: 'T1',
+        color: '#2196f3',
+        data: [
+          { rt: 0, wp: 0, length: 0, terrain_elevation: 120, h: 0 },
+          { rt: 0, seg: 0, f: 0.5, length: 50, terrain_elevation: 165, h: 0 },
+          { rt: 0, wp: 1, length: 100, terrain_elevation: 210, h: 0 },
+        ],
+        summary: { altitudeRef: 'relative', homeElevation: 120 },
+        minClearance: 5,
+        metaKey: 'k1',
+        isSurface: true,
+      },
+      [0, 0],
+    );
+    assert.deepEqual(lowClearancePoints([item]), []);
+    assert.deepEqual(highAltitudePoints([item]), []);
+    assert.deepEqual(
+      item.data.map((p) => p.flight),
+      [120, 165, 210],
+    );
+    assert.equal(item.data[0].uavheight, '120.0');
+    assert.equal(item.data[2].uavheight, '210.0');
+    assert.equal(item.data[0].surface, true);
+  });
+
+  it('falls back to 0 m (sea level) when DEM has no terrain data over open water (USV)', () => {
+    const item = profileItem(
+      {
+        name: 'T1',
+        color: '#f44336',
+        data: [
+          { rt: 0, wp: 0, length: 0, terrain_elevation: null, h: 0 },
+          { rt: 0, wp: 1, length: 500, terrain_elevation: null, h: 0 },
+        ],
+        summary: { altitudeRef: 'relative', homeElevation: null },
+        minClearance: 5,
+        metaKey: 'k2',
+        isSurface: true,
+      },
+      [0, 0],
+    );
+    assert.deepEqual(lowClearancePoints([item]), []);
+    assert.deepEqual(highAltitudePoints([item]), []);
+    assert.deepEqual(
+      item.data.map((p) => p.flight),
+      [0, 0],
+    );
+    assert.equal(item.data[0].uavheight, '0.0');
+    assert.equal(item.data[1].uavheight, '0.0');
+  });
+});

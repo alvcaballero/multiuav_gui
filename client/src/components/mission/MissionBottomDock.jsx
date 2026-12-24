@@ -17,6 +17,7 @@ import {
   lowClearancePoints,
 } from '../../common/util/elevationProfile';
 import { buildSpeedProfile } from '../../common/util/speedProfile';
+import { isSurfaceVehicleType } from '../devices/deviceIdentity';
 
 const MIN_DOCK_HEIGHT = 180;
 const COLLAPSE_THRESHOLD = 100;
@@ -33,10 +34,23 @@ const MissionBottomDock = memo(
     const missionRoutes = useSelector((state) => state.mission.route);
     const elevProfile = useSelector((state) => state.mission.elevation.profile);
     const routeSpeedMeta = useSelector((state) => state.mission.routeSpeedMeta);
+    const surfaceFlagsJson = useSelector((state) => {
+      const devices = Object.values(state.devices.items || {});
+      return JSON.stringify(
+        state.mission.route.map((rt) => {
+          const dev = devices.find((d) => d?.name === rt?.uav);
+          return isSurfaceVehicleType(dev?.platform?.vehicleType);
+        }),
+      );
+    });
+    const surfaceFlags = useMemo(() => JSON.parse(surfaceFlagsJson), [surfaceFlagsJson]);
 
     const lowCount = useMemo(() => lowClearancePoints(elevProfile).length, [elevProfile]);
     const highCount = useMemo(() => highAltitudePoints(elevProfile).length, [elevProfile]);
-    const stats = useMemo(() => computeMissionStats(missionRoutes), [missionRoutes]);
+    const stats = useMemo(
+      () => computeMissionStats(missionRoutes, surfaceFlags),
+      [missionRoutes, surfaceFlags],
+    );
     const speedProfile = useMemo(
       () => buildSpeedProfile(missionRoutes, routeSpeedMeta),
       [missionRoutes, routeSpeedMeta],

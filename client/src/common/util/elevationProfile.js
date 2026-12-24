@@ -13,13 +13,18 @@ export const MAX_ALTITUDE_AGL_M = 120;
 
 // What makes the ground of a route's takeoff point (and so its absolute heights) differ: when it changes the profile
 // has to be asked again even if no waypoint moved.
-export const routeMetaKey = ({ task_id, depends_on, uav, altitude_ref }, homePos = null) =>
+export const routeMetaKey = (
+  { task_id, depends_on, uav, altitude_ref },
+  homePos = null,
+  isSurface = false,
+) =>
   JSON.stringify([
     task_id ?? null,
     depends_on ?? [],
     uav ?? null,
     altitude_ref ?? null,
     homePos ?? null,
+    Boolean(isSurface),
   ]);
 
 // What the server needs per route to place its takeoff point and read its heights
@@ -55,6 +60,27 @@ export const deriveRoute = (item, altitudes) => {
   const maxAltitude = item.maxAltitude ?? MAX_ALTITUDE_AGL_M;
   return item.data.map((point) => {
     const h = heightAt(point, altitudes);
+    if (item.isSurface) {
+      // Surface vehicles (USV / UGV) travel on the terrain/water surface: anchor waypoints to
+      // terrain_elevation when available (hills/slopes for UGV), falling back to 0 m (sea level /
+      // flat surface) where the DEM has no data (open water for USV) so the route line and
+      // waypoints are always visible on the chart without aerial clearance warnings.
+      const elevation = point.terrain_elevation !== null ? Number(point.terrain_elevation) : 0;
+      const derived = {
+        ...point,
+        h,
+        flight: elevation,
+        clearance: null,
+        low: null,
+        high: null,
+        surface: true,
+      };
+      if (point.wp !== undefined) {
+        derived.uav = h;
+        derived.uavheight = elevation.toFixed(1);
+      }
+      return derived;
+    }
     const flight =
       item.altitudeRef === AMSL ? h : item.homeElevation === null ? null : h + item.homeElevation;
     const clearance =
@@ -77,7 +103,16 @@ export const deriveRoute = (item, altitudes) => {
 
 // A route of the profile as the chart keeps it: what the server measured plus what is derived from it
 export const profileItem = (
-  { name, color, data, summary, minClearance, maxAltitude = MAX_ALTITUDE_AGL_M, metaKey },
+  {
+    name,
+    color,
+    data,
+    summary,
+    minClearance,
+    maxAltitude = MAX_ALTITUDE_AGL_M,
+    metaKey,
+    isSurface = false,
+  },
   altitudes,
 ) => {
   const item = {
@@ -89,6 +124,7 @@ export const profileItem = (
     minClearance,
     maxAltitude,
     metaKey,
+    isSurface,
   };
   return { ...item, data: deriveRoute(item, altitudes) };
 };
