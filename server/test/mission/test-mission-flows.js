@@ -75,7 +75,7 @@ const maritime = () => ({
 });
 const deviceId = async (name) => (await sequelize.models.Device.findOne({ where: { name } })).id;
 
-// What POST /missions/load does with a mission.
+// Stores a mission and leaves it waiting for its command, without the preflight (test-mission-waiting.js has it).
 const load = (missionData) => missionModel.launchNewPlan(missionData, { trigger: 'manual', awaitCommand: true });
 
 describe('manual flow', () => {
@@ -144,8 +144,7 @@ describe('manual flow', () => {
   test('a repeated command does not touch a running mission', async () => {
     const { missionId } = await load(maritime());
     await missionModel.commandMissionManual(missionId);
-    const again = await missionModel.commandMissionManual(missionId);
-    assert.equal(again.state, 'warning');
+    await assert.rejects(missionModel.commandMissionManual(missionId), { status: 409, code: 'NOT_WAITING' });
     assert.equal((await missionModel.getMissionValue(missionId)).status, M.RUNNING);
     assert.equal(cmds.filter((c) => c.type === CommandType.COMMAND_MISSION).length, 1);
   });
@@ -220,10 +219,10 @@ describe('manual flow', () => {
 
 describe('launching a stored plan (launchPlan)', () => {
   const counts = async () => [(await missionPlanModel.getAll()).length, await sequelize.models.Mission.count()];
-  const post = async (body, query = {}) => {
+  const post = async (id, body = {}, query = {}) => {
     const answer = { code: 200 };
     const res = { status: (code) => ((answer.code = code), res), json: (json) => ((answer.json = json), res) };
-    await missionController.loadMissionManual({ body, query }, res);
+    await missionController.loadMissionPlan({ params: { id: String(id) }, body, query }, res);
     return answer;
   };
 
@@ -266,22 +265,21 @@ describe('launching a stored plan (launchPlan)', () => {
     assert.deepEqual(await counts(), before);
   });
 
-  test('POST /missions/load takes { planId } or a mission, never both', async () => {
+  test('POST /missions/plans/:id/load flies a stored plan, and stores none', async () => {
     const { id: planId } = await missionPlanModel.create(maritime());
     const [plans] = await counts();
-    const { code, json } = await post({ planId });
+    const { code, json } = await post(planId);
     assert.equal(code, 200);
     assert.equal(json.planId, planId);
     assert.equal(json.results[0].state, 'success');
     assert.equal((await missionModel.getMissionValue(json.missionId)).trigger, 'manual');
 
-    assert.equal((await post({ planId, ...maritime() })).code, 400);
-    assert.equal((await post({ planId, mission: maritime() })).code, 400);
-    assert.equal((await post({ planId: 'x' })).code, 400);
-    assert.equal((await post({ planId: 999999 })).code, 404);
+    assert.equal((await post('x')).code, 404);
+    assert.equal((await post(999999)).code, 404);
+    // The body is never a mission: what is loaded is the plan of the URL.
+    const again = await post(planId, { replaceLoaded: true, ...maritime() });
+    assert.equal(again.json.planId, planId);
     assert.equal((await counts())[0], plans, 'no plan was stored by any of them');
-
-    assert.notEqual((await post(maritime())).json.planId, planId, 'a mission in the body is a new plan');
   });
 
   test('a plan shown to the clients says which stored plan it is, and only the server can say it', async () => {

@@ -18,11 +18,13 @@ export const createMissionRouter = () => {
   missionRouter.post('/show', missionController.showMission);
   missionRouter.post('/showXYZ', missionController.showMissionXYZ);
 
-  // Manual mission execution: load creates Plan+Mission+Tasks and loads the root
-  // tasks on their devices; command starts the loaded tasks and the mission.
-  missionRouter.post('/load', missionController.loadMissionManual);
+  // Manual mission execution: load creates Mission+Tasks of a stored plan and loads the root tasks on their devices;
+  // command starts the loaded tasks and the mission. Until then it can be cancelled, and expires unless extended.
+  missionRouter.post('/plans/:id/load', missionController.loadMissionPlan);
   missionRouter.post('/check', missionController.checkMission);
-  missionRouter.post('/command', missionController.commandMissionManual);
+  missionRouter.post('/:id/command', missionController.commandMission);
+  missionRouter.post('/:id/cancel', missionController.cancelMission);
+  missionRouter.post('/:id/extend', missionController.extendMission);
 
   // Coordinate conversion endpoints
   missionRouter.post('/convert/geodetic-to-xyz', missionController.convertGeodeticToXYZ);

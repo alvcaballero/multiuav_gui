@@ -63,6 +63,26 @@ const assignmentsOf = (assignments) =>
 const missionOf = (body) => (body?.tasks || body?.route ? body : (body?.mission ?? {}));
 
 /**
+ * Runs an action on the plan or mission of the URL and answers it. A refusal carries its own `status`, and some a
+ * `code` and the `problems` (PreflightError, the validation errors).
+ */
+async function answer(res, what, rawId, action) {
+  const id = Number(rawId);
+  if (!Number.isInteger(id) || id <= 0) return res.status(404).json({ error: `Unknown id '${rawId}'` });
+  try {
+    res.json(await action(id));
+  } catch (error) {
+    logger.error(`Error in ${what}: ${error.message}`);
+    res.status(error.status || 500).json({
+      error: error.message || `Failed: ${what}`,
+      code: error.code,
+      errors: error.errors,
+      problems: error.problems,
+    });
+  }
+}
+
+/**
  * Build a single unambiguous reason string for the OVERALL verdict, combining
  * collision and inspection-coverage results so the caller doesn't have to
  * infer it from separate per-section status lines.
@@ -222,42 +242,16 @@ class missionController {
     }
   };
 
-  // Manual flow — load. Body: `{ planId }`, a stored plan to fly (again) as it is, or a mission (see missionOf), which
-  // is stored as a new plan. Both at once is a 400: they may differ, and guessing would fly the wrong one.
-  // Returns { missionId, planId, results, warnings } (`warnings`: what the validator found that did not stop the load,
-  // located as POST /missions/check gives it).
-  static loadMissionManual = async (req, res) => {
-    const planId = req.body?.planId;
-    const missionData = missionOf(req.body);
-    if (planId != null && (missionData.tasks || missionData.route)) {
-      return res.status(400).json({ error: "send either 'planId' (a stored plan) or a mission, not both" });
-    }
-    if (planId != null && !Number.isInteger(planId)) {
-      return res.status(400).json({ error: "'planId' must be the id of a stored plan (an integer)" });
-    }
-    // `?allowLowBattery=true`: the operator's confirmation in the UI. In the QUERY, never the body: the body IS the
-    // mission (or wraps it), which a planner or the LLM writes, so a flag there would be theirs to set.
+  // Manual flow — load a stored plan (`POST /missions/plans/:id/load`). Body: `{ replaceLoaded? }`.
+  // Returns { missionId, planId, results, warnings } (`warnings`: what the validator and the preflight found that did
+  // not stop the load).
+  static loadMissionPlan = async (req, res) => {
+    // `?allowLowBattery=true`: the operator's confirmation in the UI, never something a planner or the LLM writes.
     const options = {
-      trigger: 'manual',
-      awaitCommand: true,
       allowLowBattery: req.query?.allowLowBattery === 'true',
+      replaceLoaded: req.body?.replaceLoaded === true,
     };
-    try {
-      const response =
-        planId != null
-          ? await missionModel.launchPlan(planId, options)
-          : await missionModel.launchNewPlan(missionData, { source: 'manual', ...options });
-      res.json(response);
-    } catch (error) {
-      logger.error(`Error in loadMissionManual: ${error.message}`);
-      // TaskGraphError and MissionValidationError carry status 400 and every validation error;
-      // the second also the located problems (what POST /missions/check returns).
-      res.status(error.status || 500).json({
-        error: error.message || 'Failed to load mission.',
-        errors: error.errors,
-        problems: error.problems,
-      });
-    }
+    await answer(res, 'loadMissionPlan', req.params.id, (planId) => missionModel.loadPlan(planId, options));
   };
 
   // Validate without loading (the mission editor's Validate button). Body: a mission (see missionOf).
@@ -272,22 +266,16 @@ class missionController {
     }
   };
 
-  // Manual flow — command. Body: { missionId }. Returns { missionId, results }.
-  static commandMissionManual = async (req, res) => {
-    const missionId = req.body?.missionId;
-    if (missionId == null) {
-      return res.status(400).json({ error: 'missionId is required.' });
-    }
-    try {
-      const mission = await missionModel.getMissionValue(missionId);
-      if (!mission) return res.status(404).json({ error: `Mission ${missionId} not found.` });
-      const response = await missionModel.commandMissionManual(missionId);
-      res.json(response);
-    } catch (error) {
-      logger.error(`Error in commandMissionManual: ${error.message}`);
-      res.status(500).json({ error: error.message || 'Failed to command mission.' });
-    }
-  };
+  // A loaded mission: command it (IT TAKES OFF; { missionId, results }), cancel it or give it a new wait (both answer
+  // the mission). Only while it waits for its command: else 409 { error, code: 'NOT_WAITING' }.
+  static commandMission = (req, res) =>
+    answer(res, 'commandMission', req.params.id, (id) => missionModel.commandMissionManual(id));
+
+  static cancelMission = (req, res) =>
+    answer(res, 'cancelMission', req.params.id, (id) => missionModel.cancelMission(id));
+
+  static extendMission = (req, res) =>
+    answer(res, 'extendMission', req.params.id, (id) => missionModel.extendMission(id));
 
   static editMission = (payload) => {
     return missionModel.editMission(payload);

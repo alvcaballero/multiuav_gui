@@ -19,7 +19,10 @@ import {
 import { missionRequestModel } from './missionRequest.js';
 import { missionPlanModel } from './missionPlan.js';
 import { requestNotices } from './requestNotices.js';
-import { missionForTask } from './taskGraph.js';
+import { missionForTask, normalizeMission, descendants } from './taskGraph.js';
+import { preflight, PreflightError } from './preflight.js';
+import { PROBLEM_LEVEL } from './missionValidator.js';
+import { MISSION_WAIT_TTL_MS } from '../../config/config.js';
 import { taskDispatcher } from './taskDispatcher.js';
 import { CommandType } from '../../config/commandTypes.js';
 import { commandsModel } from '../commands/commands.js';
@@ -32,6 +35,38 @@ export class PlanNotFoundError extends Error {
     this.status = 404;
   }
 }
+
+/** The mission does not exist. */
+export class MissionNotFoundError extends Error {
+  constructor(missionId) {
+    super(`Mission ${missionId} not found`);
+    this.name = 'MissionNotFoundError';
+    this.status = 404;
+  }
+}
+
+/** Only a mission waiting for its command (init) can be commanded, cancelled or extended. */
+export class MissionNotWaitingError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'MissionNotWaitingError';
+    this.status = 409;
+    this.code = 'NOT_WAITING';
+  }
+}
+
+const EXPIRED_REASON = 'Cancelada: venció el tiempo de espera del comando';
+const expiryFromNow = () => (MISSION_WAIT_TTL_MS > 0 ? new Date(Date.now() + MISSION_WAIT_TTL_MS) : null);
+
+// Loading, commanding, cancelling and expiring run one at a time: two loads would both pass the preflight, and a
+// cancel in the middle of a load or a command would leave tasks on a cancelled mission. Single-process, like the
+// dispatcher.
+let waitingQueue = Promise.resolve();
+const oneAtATime = (job) => {
+  const run = waitingQueue.then(job);
+  waitingQueue = run.catch(() => {});
+  return run;
+};
 
 /** A launch that failed AFTER creating its mission: that mission (`missionId`) already says why. */
 export class MissionLaunchError extends Error {
@@ -131,6 +166,7 @@ export class missionModel {
     endTime = null,
     results = [],
     errorMessage = null,
+    allowLowBattery = false,
   }) {
     if (name == null) name = `automatic_${initTime.getTime()}`;
 
@@ -146,6 +182,7 @@ export class missionModel {
         endTime,
         results,
         errorMessage,
+        allowLowBattery,
       });
     } catch (err) {
       logger.error(`createMission: could not persist mission '${name}' (planId=${planId}): ${err.message}`);
@@ -228,6 +265,30 @@ export class missionModel {
   }
 
   /**
+   * The operator's load: a stored plan that passes the preflight is loaded on its vehicles and waits for the command.
+   * @param {number} planId
+   * @param {object} [options]
+   * @param {boolean} [options.replaceLoaded] cancel the loaded mission these devices have, instead of refusing
+   * @param {boolean} [options.allowLowBattery] the operator's "take off anyway", kept with the mission for the command
+   * @returns {Promise<{ missionId: number, planId: number, results: object[], warnings: object[] }>}
+   * @throws {PlanNotFoundError|PreflightError} and what launchPlan throws
+   */
+  static loadPlan(planId, { replaceLoaded = false, allowLowBattery = false } = {}) {
+    return oneAtATime(async () => {
+      const plan = await missionPlanModel.get(planId);
+      if (!plan) throw new PlanNotFoundError(planId);
+      const flight = await missionPlanModel.assertFlyable(plan.missionData);
+      const problems = await preflight({ ...flight, replaceLoaded, allowLowBattery });
+      if (problems.some((p) => p.level === PROBLEM_LEVEL.ERROR)) throw new PreflightError(problems);
+      return await this._launch(
+        plan,
+        { ...flight, warnings: [...flight.warnings, ...problems] },
+        { trigger: 'manual', awaitCommand: true, allowLowBattery }
+      );
+    });
+  }
+
+  /**
    * Launches a stored plan: the ONE way a plan becomes a mission, whoever asks for it. Each call is a new mission of
    * the same plan, checked again now: the fleet may have changed since the plan was saved.
    * @param {number} planId
@@ -235,7 +296,7 @@ export class missionModel {
    * @param {string} [options.trigger] who asked for it ('manual' | 'automatic'), kept with the mission
    * @param {string} [options.name] name of the mission
    * @param {boolean} [options.awaitCommand] true (the default: nothing takes off unless told to): the root tasks are
-   *   loaded on their vehicles and the mission waits in INIT for commandMissionManual. False: it starts on its own,
+   *   loaded on their vehicles and the mission waits in INIT (until `expiresAt`) for commandMissionManual. False: it starts on its own,
    *   through the dispatcher.
    * @param {boolean} [options.allowLowBattery] the operator's explicit "take off anyway", only for the roots loaded
    *   by THIS call. The tasks the dispatcher loads (dependents, and a mission that starts on its own) are always
@@ -264,10 +325,8 @@ export class missionModel {
     { trigger = 'manual', name = `${trigger}_${plan.id}`, awaitCommand = true, allowLowBattery = false } = {}
   ) {
     const uav = [...devices.values()].map((d) => d.id);
-    // Idempotency: a drone can't have two not-yet-commanded missions at once.
-    // Cancel any INIT mission that overlaps with this load's devices before
-    // creating the new one, so double-clicks / repeated loads don't pile up
-    // orphaned Mission/Task rows or re-send configure_mission redundantly.
+    // A drone can't have two not-yet-commanded missions at once. loadPlan only gets here over a loaded mission
+    // when the operator accepted to replace it.
     if (awaitCommand) await this._cancelStaleInitMissions(uav);
 
     const { id: missionId } = await this.createMission({
@@ -276,12 +335,16 @@ export class missionModel {
       trigger,
       uav,
       status: awaitCommand ? MISSION_STATUS.INIT : MISSION_STATUS.RUNNING,
+      allowLowBattery,
     });
     try {
       const created = await this._createTasks(missionId, graph.tasks, devices);
       let results = [];
-      if (awaitCommand) results = await this._loadRoots(missionId, graph, devices, created, { allowLowBattery });
-      else await taskDispatcher.dispatchReady(missionId);
+      if (awaitCommand) {
+        results = await this._loadRoots(missionId, graph, devices, created, { allowLowBattery });
+        // From now, not from before the load: the wait is for the operator.
+        await this._updateWaiting(missionId, { expiresAt: expiryFromNow() });
+      } else await taskDispatcher.dispatchReady(missionId);
       logger.info(
         `launched plan ${plan.id} as mission ${missionId} (${trigger}, ${awaitCommand ? 'awaiting command' : 'running'}) devices=[${uav.join(',')}] warnings=${warnings.length}`
       );
@@ -573,20 +636,138 @@ export class missionModel {
   }
 
   /**
+   * Writes on a mission only while it still waits for its command: the conditional update is what keeps a mission
+   * from being both cancelled and commanded.
+   * @returns {Promise<boolean>} false when it was not waiting any more
+   */
+  static async _updateWaiting(missionId, values, where = {}) {
+    const [changed] = await sequelize.models.Mission.update(values, {
+      where: { id: missionId, status: MISSION_STATUS.INIT, ...where },
+    });
+    if (changed) this._emitMissionUpdated(await this.getMissionValue(missionId));
+    return changed > 0;
+  }
+
+  /** Cancels a waiting mission and its open tasks, which frees its devices. False when it was not waiting. */
+  static async _closeWaiting(missionId, reason, where) {
+    const closed = await this._updateWaiting(
+      missionId,
+      { status: MISSION_STATUS.CANCELLED, errorMessage: reason, endTime: new Date(), expiresAt: null },
+      where
+    );
+    if (!closed) return false;
+    // Per-task edit (not a bulk update) so each row goes through editTask() and emits its update. Terminal tasks
+    // (e.g. ERROR on load) keep their status: overwriting it would erase why they failed. Dependents (init) go
+    // first, so the dispatcher has nothing left to skip when the roots are cancelled.
+    const openTasks = await this.getTasks({ missionId, status: [TASK_STATUS.INIT, ...TASK_ACTIVE_STATUS] });
+    openTasks.sort((a, b) => Number(b.status === TASK_STATUS.INIT) - Number(a.status === TASK_STATUS.INIT));
+    for (const task of openTasks) {
+      await this.editTask({ id: task.id, status: TASK_STATUS.CANCELLED, errorMessage: reason });
+    }
+    logger.info(`mission ${missionId} cancelled while waiting for its command: ${reason}`);
+    return true;
+  }
+
+  /** The mission, only if it waits for its command. One past its deadline is closed here: the clock ticks late. */
+  static async _getWaiting(missionId) {
+    const mission = await this.getMissionValue(missionId);
+    if (!mission) throw new MissionNotFoundError(missionId);
+    if (mission.status !== MISSION_STATUS.INIT) {
+      throw new MissionNotWaitingError(`La misión ${missionId} no está esperando comando (estado: ${mission.status})`);
+    }
+    if (mission.expiresAt && mission.expiresAt <= new Date()) {
+      await this._closeWaiting(mission.id, EXPIRED_REASON);
+      throw new MissionNotWaitingError(`La misión ${missionId} venció esperando el comando`);
+    }
+    return mission;
+  }
+
+  /** @returns {Promise<object>} the mission, cancelled */
+  static cancelMission(missionId) {
+    return oneAtATime(async () => {
+      await this._getWaiting(missionId);
+      if (!(await this._closeWaiting(missionId, 'Cancelada por el operador'))) {
+        throw new MissionNotWaitingError(`La misión ${missionId} ya no está esperando comando`);
+      }
+      return await this.getMissionValue(missionId);
+    });
+  }
+
+  /** Gives a waiting mission a whole new wait. @returns {Promise<object>} the mission */
+  static extendMission(missionId) {
+    return oneAtATime(async () => {
+      await this._getWaiting(missionId);
+      if (!(await this._updateWaiting(missionId, { expiresAt: expiryFromNow() }))) {
+        throw new MissionNotWaitingError(`La misión ${missionId} ya no está esperando comando`);
+      }
+      return await this.getMissionValue(missionId);
+    });
+  }
+
+  /** Cancels a waiting mission whose deadline is past at `now` (missionAgenda). False when there was nothing to do. */
+  static expireMission(missionId, now) {
+    return oneAtATime(() => this._closeWaiting(missionId, EXPIRED_REASON, { expiresAt: { [Op.lte]: now } }));
+  }
+
+  /** The loaded missions that have a deadline. */
+  static async getExpiringMissions() {
+    return await sequelize.models.Mission.findAll({
+      where: { status: MISSION_STATUS.INIT, expiresAt: { [Op.ne]: null } },
+    });
+  }
+
+  /**
+   * The preflight of a loaded mission, over what will still fly: a root that failed to load, and what depends on it,
+   * does not hold the rest back.
+   */
+  static async _preflightWaiting(mission) {
+    const plan = await missionPlanModel.get(mission.planId);
+    const graph = normalizeMission(plan.missionData);
+    const rows = await this.getTasks({ missionId: mission.id });
+    const dead = new Set(rows.filter((t) => TASK_TERMINAL_STATUS.includes(t.status)).map((t) => t.taskKey));
+    for (const key of [...dead]) descendants(graph.tasks, key).forEach((k) => dead.add(k));
+    const tasks = graph.tasks.filter((t) => !dead.has(t.task_id));
+
+    // By the id the task was loaded on: a device removed and created again with its name is not that device.
+    const devices = new Map();
+    for (const task of tasks) {
+      const device = await devicesController.getByName(task.device);
+      const loadedOn = rows.find((row) => row.taskKey === task.task_id)?.deviceId;
+      if (device && device.id === loadedOn) devices.set(task.device, device);
+    }
+    const problems = await preflight({
+      graph: { tasks },
+      devices,
+      ignoreMissionId: mission.id,
+      allowLowBattery: mission.allowLowBattery,
+    });
+    if (problems.some((p) => p.level === PROBLEM_LEVEL.ERROR)) throw new PreflightError(problems);
+  }
+
+  /**
    * Starts a mission launched with `awaitCommand`. Its tasks already exist. Commands each
    * LOADED root and promotes it to COMMANDED (so missionWpTracking picks it up), with
    * a state machine attached in RunningMission so it downloads files and frees its
    * device like any dispatched task. A root that can't be commanded goes to ERROR
    * (skipping its dependents). The mission then runs and the dispatcher takes over
    * the dependents. Returns { missionId, results } (one result per loaded root).
+   * The preflight runs again first: the fleet may have changed while it waited.
    * @param {number} missionId
+   * @throws {MissionNotFoundError|MissionNotWaitingError|PreflightError} with nothing sent; a refused preflight
+   *   leaves the mission waiting
    */
-  static async commandMissionManual(missionId) {
+  static commandMissionManual(missionId) {
+    return oneAtATime(() => this._command(missionId));
+  }
+
+  static async _command(missionId) {
     logger.info(`===== commandMissionManual mission=${missionId} =====`);
     // A repeated command (double click) must not touch a mission already running.
-    const mission = await this.getMissionValue(missionId);
-    if (mission?.status !== MISSION_STATUS.INIT) {
-      return { missionId, results: [], state: 'warning', msg: `mission ${missionId} is not awaiting command (status=${mission?.status})` };
+    const mission = await this._getWaiting(missionId);
+    await this._preflightWaiting(mission);
+    // Taken before anything is sent: from here it cannot be cancelled nor commanded again.
+    if (!(await this._updateWaiting(missionId, { status: MISSION_STATUS.RUNNING, expiresAt: null }))) {
+      throw new MissionNotWaitingError(`La misión ${missionId} ya no está esperando comando`);
     }
     const loaded = await this.getTasks({ missionId, status: TASK_STATUS.LOADED });
     if (loaded.length === 0) {
@@ -619,7 +800,6 @@ export class missionModel {
 
     const anyCommanded = results.some((r) => r.state !== 'error');
     if (anyCommanded) {
-      await this.editMission({ id: missionId, status: MISSION_STATUS.RUNNING });
       await taskDispatcher.dispatchReady(missionId);
     } else {
       await this.editMission({ id: missionId, status: MISSION_STATUS.ERROR, errorMessage: 'Ninguna tarea se pudo comandar' });
@@ -630,10 +810,8 @@ export class missionModel {
   }
 
   /**
-   * Cancels any Mission still in INIT (loaded but not yet commanded) that shares
-   * at least one device with `deviceIds`. Called before creating a new manual
-   * Mission so a repeated/duplicate load doesn't leave the old one orphaned in
-   * INIT forever — the new load supersedes it.
+   * Cancels any Mission still in INIT (loaded but not yet commanded) that holds one of `deviceIds`, i.e. has an open
+   * task on it: the new load supersedes it. A mission whose task on that device already failed does not hold it.
    * @param {number[]} deviceIds
    */
   static async _cancelStaleInitMissions(deviceIds) {
@@ -643,18 +821,9 @@ export class missionModel {
       where: { status: MISSION_STATUS.INIT },
     });
     for (const stale of staleMissions) {
-      const overlaps = (stale.uav ?? []).some((id) => deviceIds.includes(id));
-      if (!overlaps) continue;
-
-      await this.editMission({ id: stale.id, status: MISSION_STATUS.CANCELLED });
-      // Per-task edit (not a bulk update) so each row goes through editTask() and
-      // emits its update — stale-task volume is low, consistency wins. Terminal tasks
-      // (e.g. ERROR on load) keep their status: overwriting it would erase why they failed.
-      const openTasks = await this.getTasks({ missionId: stale.id, status: [TASK_STATUS.INIT, ...TASK_ACTIVE_STATUS] });
-      for (const task of openTasks) {
-        await this.editTask({ id: task.id, status: TASK_STATUS.CANCELLED });
-      }
-      logger.info(`_cancelStaleInitMissions: cancelled stale mission=${stale.id} (device overlap with new load)`);
+      const open = await this.getTasks({ missionId: stale.id, status: [TASK_STATUS.INIT, ...TASK_ACTIVE_STATUS] });
+      if (!open.some((task) => deviceIds.includes(task.deviceId))) continue;
+      await this._closeWaiting(stale.id, 'Reemplazada por una nueva carga en sus dispositivos');
     }
   }
 

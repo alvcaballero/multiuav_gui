@@ -41,6 +41,14 @@ export class missionSMModel {
     return listSM[taskId]?.getSnapshot().value === 'RunningMission';
   }
 
+  /** @returns {{ taskId: number, missionId: number, deviceId: number }[]} the tasks whose machine has not ended */
+  static actorsInFlight() {
+    return Object.entries(listSM).flatMap(([taskId, actor]) => {
+      const { value, context } = actor.getSnapshot();
+      return value === 'END' ? [] : [{ taskId: Number(taskId), missionId: context.missionId, deviceId: context.uavId }];
+    });
+  }
+
   static deviceHasActorInFlight(deviceId) {
     return Object.values(listSM).some((actor) => {
       const snapshot = actor.getSnapshot();

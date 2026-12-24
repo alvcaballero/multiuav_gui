@@ -375,13 +375,34 @@ its dependents are skipped instead of waiting forever.
 
 - **Automatic** (ExtApp → `POST /missions/requests` → planner → `requestPlanningModel.onPlan` → `launchNewPlan` with
   `awaitCommand: false`): an invalid plan fails the request, no `MissionPlan` nor `Mission` left behind.
-- **Manual** (editor → `POST /missions/load`, then `POST /missions/command`): `load` takes a mission (stored as a new
-  plan) or `{ planId }` (a stored plan, flown as it is: no copy; both at once is a 400) and
-  loads only the **roots** (no `depends_on`); a root that
-  fails to load goes to `error`. `command` commands the `loaded` roots, attaches a state
-  machine already in `RunningMission` to each (`AttachRunning`, so manual roots also
-  download files and free their device), sets the mission `running` and hands over to the
-  dispatcher. A repeated `command` on a mission that is not `init` is a no-op warning.
+- **Manual** (editor → `POST /missions/plans` if the plan is new or edited, `POST /missions/plans/:id/load`, then
+  `POST /missions/:id/command`). Only a STORED plan is loaded (there is no `POST /missions/load` nor `/command` any
+  more). `load` (`missionModel.loadPlan`, body `{ replaceLoaded? }`, `?allowLowBattery=true`) runs the preflight and
+  loads only the **roots** (no `depends_on`); a root that fails to load goes to `error`. `command` runs the preflight
+  again, sets the mission `running`, commands the `loaded` roots, attaches a state machine already in
+  `RunningMission` to each (`AttachRunning`, so manual roots also download files and free their device) and hands
+  over to the dispatcher.
+- **A loaded mission waits** (`init`) until it is commanded, `POST /missions/:id/cancel`led, or past
+  `Mission.expiresAt` (`MISSION_WAIT_TTL_MS`; `missionAgenda.js`, started from `server.js`, cancels it and its open
+  tasks and raises a `warning` event 5 min before, once per deadline). `POST /missions/:id/extend` gives it a new
+  whole wait. `command`, `cancel` and `extend` on a mission that is not `init` (or past its deadline) are a 409
+  `{ error, code: 'NOT_WAITING' }`; an unknown id is a 404. Load, command, cancel and expiry run **one at a time**
+  (`oneAtATime` in `mission.js`, single process) and leave `init` through a conditional UPDATE (`_updateWaiting`):
+  a mission is never both cancelled and commanded. Test: `test-mission-waiting.js`.
+- **Preflight** (`models/mission/preflight.js`, test `test-preflight.js`): what the fleet of NOW says, for load and
+  command, NOT for the automatic flow. Every device of the graph is checked. Errors: `unknown_device`, `offline`,
+  `busy` (flying, returning or in a running mission), `loaded` (another loaded mission; skipped with
+  `replaceLoaded`), `battery` (roots, `batteryProblems`; skipped with the low battery confirmation, stored in
+  `Mission.allowLowBattery` for the command), `far` (first waypoint of the device's FIRST task farther than
+  `PREFLIGHT_MAX_DISTANCE_M` from its position); warning `position_unknown`. A refusal is 409
+  `{ error, code: 'PREFLIGHT', problems: [{ level, code, task, device, message, missionId? }] }`, code
+  `LOADED_MISSION` when the only errors are `loaded`; a refused command leaves the mission waiting. The command
+  ignores its own mission and the tasks that will not fly (a root that failed to load and what depends on it).
+- **Availability** (`models/mission/deviceAvailability.js`, test `test-device-availability.js`): `{ free, reason:
+  null|'offline'|'returning'|'mission'|'loaded'|'flying', missionId, message }`, in that order of priority. Used by
+  the preflight, by `buildPlannerRequest` (only free devices reach a planner) and by the HTTP answer of
+  `GET /api/devices` (`availability` on each device; NOT in the WebSocket broadcast). A task of a mission that is no
+  longer `init`/`running` does not count.
 - **After a restart** (`failInterruptedMissions`): requests being planned go to `error`; alive missions go to `error` first (so
   closing their tasks can't re-close them), then `init` tasks → `skipped`, active → `error`.
   No resume.
@@ -445,7 +466,7 @@ its dependents are skipped instead of waiting forever.
   `resetUAV`, `return2home`, `stopMission`, `END` — not a simple linear pipeline.
 
 **Endpoints:** `GET /missions/tasks` (tasks, filters `id`/`missionId`/`deviceId`/`status`),
-`POST /missions/requests`, `/load`, `/command`, and `/show` / `/showXYZ`, which only draw a plan in the editor of every
+`POST /missions/requests`, `/plans`, `/plans/:id/load`, `/:id/command`, `/:id/cancel`, `/:id/extend`, and `/show` / `/showXYZ`, which only draw a plan in the editor of every
 client (nothing stored, loaded or flown; there is no `POST /missions`). Deprecated alias of `/requests` kept for the
 external system: `POST /missions/sendTask` (ExtApp) — remove it once ExtApp migrates.
 
@@ -694,13 +715,13 @@ that device can do. The editor's endpoints (`/api/category/actions|attributeslis
 attributesdefaults/:type`) take `?deviceId=` for it (then the device's own interface; unknown id → 404).
 `models/mission/missionValidator.js` is the ONE validator: an item the device cannot carry, a select option it is
 not offered, a number out of range, an unknown key → ERROR, located (`{ level, task, device, wp, field, message }`,
-`formatProblem` → `T1 · wp 2 · action.gimbal: …`). It refuses every load: manual (`/missions/load` → 400 with
+`formatProblem` → `T1 · wp 2 · action.gimbal: …`). It refuses every load: manual (`/missions/plans/:id/load` → 400 with
 `problems`), automatic (→ request `error`) and the bare `LoadMission` command (MCP; in
 `sendToDevice`). A device that does not exist is a WARNING (the task fails and skips its dependents), but a launch with
 no known device at all is refused.
 `POST /missions/check` returns `{ ok, problems }` without loading: the editor's Validate button. A manual load that the
 validator lets through answers `{ missionId, planId, results, warnings }`, `warnings` being its non-refusing problems
-(same located shape, `[]` when none); the other loads (the automatic flow, the bare `LoadMission` command) do not report them.
+(same located shape, plus the preflight's `position_unknown`; `[]` when none); the other loads (the automatic flow, the bare `LoadMission` command) do not report them.
 **Geometry on the wing** (VTOL / fixed wing) is a WARNING, never a refusal: estimates from the device model's
 `speeds.fixed_wing`, `limits.min_turn_radius` / `min_fixed_wing_altitude` and `vtol.*` (standard_vtol: PX4 SITL
 parameter values, each named in its file). Walking the route with its `vtol_transition`s, it checks room for the
@@ -1481,8 +1502,10 @@ que todavía use el estado dentro de una expresión sigue funcionando en la vist
 - `WS_PING_INTERVAL_MS` / `WS_POSITIONS_INTERVAL_MS` / `WS_STATE_INTERVAL_MS`: client WS timers (heartbeat, position-batch flush, server-state broadcast)
 - `DEVICE_CHECK_INTERVAL_MS` / `DEVICE_UPDATE_INTERVAL_MS` / `DEVICE_TIMEOUT_MS`: device health-check cadence and OFFLINE threshold
 - `BATTERY_LOW_PERCENT` (default 20) / `BATTERY_LOW_RESET_MARGIN` (5): a `battery_low` Event fires once when a device's battery drops below the limit (reducer in `positionReducers.js`) and re-arms after climbing back to limit + margin. `connection_lost` fires once when a device goes ONLINE → OFFLINE (`DeviceHealthMonitor`: position timeout or the transport's last will). Both are Event types of their own, not a severity: the client maps them (`eventSeverity`, `eventStyle.js`)
-- `BATTERY_MIN_TAKEOFF_PERCENT` (default 30): the lowest battery a task may take off with; a device model's `min_takeoff_battery` (%) wins, and a task's `min_battery` raises it for that task. `missionValidator.batteryProblems` is a LAUNCH rule: an ERROR when the task is loaded on the vehicle (`commandsModel.sendToDevice`, so every dispatched task is checked again with the battery of that moment), only a WARNING while planning (`missionProblems`: Validate, preview, a launch before it loads anything). A vehicle already in the air is not checked, and **no reading is not checked either: it fails open** so devices without battery telemetry still fly. "No reading" is `attributes.batteryLevel` null (what the position cache holds until the first sample), absent or not a number; **a 0 IS a reading** and is refused, so a source that always reports 0 % does not take off (the operator's override below is the way out; the automatic flow has none). The operator can take off anyway only through `POST /missions/load?allowLowBattery=true` (the QUERY, never the body: the body is the mission, which a planner or the LLM writes), which `launchPlan` passes as the SECOND argument of `sendCommand` (`POST /commands/send` hands `req.body` over as the first one, so no body can carry it). It covers the roots loaded by that request; the automatic flow has no override
+- `BATTERY_MIN_TAKEOFF_PERCENT` (default 30): the lowest battery a task may take off with; a device model's `min_takeoff_battery` (%) wins, and a task's `min_battery` raises it for that task. `missionValidator.batteryProblems` is a LAUNCH rule: an ERROR when the task is loaded on the vehicle (`commandsModel.sendToDevice`, so every dispatched task is checked again with the battery of that moment), only a WARNING while planning (`missionProblems`: Validate, preview, a launch before it loads anything). A vehicle already in the air is not checked, and **no reading is not checked either: it fails open** so devices without battery telemetry still fly. "No reading" is `attributes.batteryLevel` null (what the position cache holds until the first sample), absent or not a number; **a 0 IS a reading** and is refused, so a source that always reports 0 % does not take off (the operator's override below is the way out; the automatic flow has none). The operator can take off anyway only through `POST /missions/plans/:id/load?allowLowBattery=true` (the QUERY), which `loadPlan` passes as the SECOND argument of `sendCommand` (`POST /commands/send` hands `req.body` over as the first one, so no body can carry it) and stores in `Mission.allowLowBattery` for the command's preflight. It covers the roots loaded by that request; the automatic flow has no override
 - `FILE_DOWNLOAD_TIMEOUT_MS`: how long a device may take to bring its mission files before it is released without them (default 600000)
+- `PREFLIGHT_MAX_DISTANCE_M` (default 50, `0` = not checked): how far a device may be from the first waypoint of its first task to be loaded or commanded
+- `MISSION_WAIT_TTL_MS` (default 1800000 = 30 min, `0` = never): how long a loaded mission waits for its command before it is cancelled / `AGENDA_TICK_MS` (5000): how often `missionAgenda` looks
 - `WP_ACCEPTANCE_RADIUS_M`: how close (m) to a waypoint counts as reached in `missionWpTracking` (default 2). A device model's `wp_acceptance_radius` wins: a fixed wing cannot pass within 2 m of a waypoint
 - `TELEMETRY_CHECK_INTERVAL_MS` / `TELEMETRY_SLOT_TIMEOUT_MS`: per-slot telemetry watchdog tick (default 2s) and silence threshold (default 5s; per slot: `timeout_s`)
 - `RADIO_AP_HOST`: IP of the GCS's Ubiquiti access point, polled over SNMP for each drone's SNR. **Empty (default) = off**. `RADIO_AP_COMMUNITY` (default `public`), `RADIO_SNMP_VERSION` (`1` default, `2c`: the 2018 AirOS 8 answers v1 only), `RADIO_POLL_INTERVAL_MS` (3000), `RADIO_SNMP_TIMEOUT_MS` (2000). See Radio link quality

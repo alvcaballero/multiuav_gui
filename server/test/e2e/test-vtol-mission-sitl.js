@@ -5,7 +5,7 @@
  *
  * Builds a mission with fixed-wing geometry around where the vehicle is (relative heights:
  * the default altitude_ref), loads and commands it like the mission editor does
- * (POST /missions/load, POST /missions/command), and follows the flight from both sides:
+ * (POST /missions/plans, /plans/:id/load, /:id/command), and follows the flight from both sides:
  * the GCS (task status, wp_reached, vtolState) and PX4 itself (px4-listener). It fails on the
  * first step that does not happen and, if the vehicle is in the air, sends ReturnHome (Land if
  * that is refused) and waits for it to come down. The PX4 ULog of the flight is copied next to
@@ -335,7 +335,8 @@ async function main() {
   const mission = buildMission(device, home);
   writeFileSync(join(OUT_DIR, 'mission.json'), JSON.stringify(mission, null, 2));
 
-  const loaded = await gcs('/missions/load', mission);
+  const plan = await gcs('/missions/plans', { missionData: mission });
+  const loaded = await gcs(`/missions/plans/${plan.id}/load`, {});
   log('load', loaded);
   if (!loaded?.results?.every((r) => r.state === 'success')) {
     throw new Error(`load failed: ${JSON.stringify(loaded?.results)}`);
@@ -348,7 +349,7 @@ async function main() {
     throw new Error('PX4 marks the uploaded mission invalid (see px4_messages.txt / its console)');
   }
 
-  const commanded = await gcs('/missions/command', { missionId });
+  const commanded = await gcs(`/missions/${missionId}/command`, {});
   log('command', commanded);
 
   const seen = new Set();

@@ -108,7 +108,7 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 - [ ] **El MCP carga y arranca misiones sin crear una `Mission`** (MCP + Server)
   - `load_mission_to_uav` lee el plan y manda el comando `LoadMission` suelto, y `start_mission` manda
     `CommandMission`: el dron vuela, pero no hay misión, tareas, seguimiento ni reporte
-  - Pasarlos a `POST /missions/load` con `{ planId }` y `POST /missions/command` con el `missionId`. Cambia lo que
+  - Pasarlos a `POST /missions/plans/:id/load` y `POST /missions/:id/command`. Cambia lo que
     reciben (hoy `deviceId`: un plan puede tener varios), así que toca también los prompts, la guarda de movimiento y
     la aprobación del operador
 
@@ -122,7 +122,7 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     usarla. Si el M300 vuela a `idle_vel` en el tramo de 10, el header miente: volver a invertirlo
 
 - [ ] **Probar en el navegador el diálogo de warnings al cargar** (Client)
-  - `POST /missions/load` ya responde `warnings` y `useLoadMission` los muestra en un diálogo tras cargar (sin los de
+  - `POST /missions/plans/:id/load` ya responde `warnings` y `useLoadMission` los muestra en un diálogo tras cargar (sin los de
     batería baja de las raíces, que se preguntaron antes). Sin probar en el navegador: una misión con un dispositivo
     inexistente, y que Menu y Navbar lo muestren una sola vez. Las otras vías de carga (flujo automático, MCP) no los
     muestran: el warning solo queda en la respuesta
@@ -161,7 +161,7 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
       calculado coincide con la realidad; probar `min_terrain_clearance` distinto de 5 por misión
     - opentopodata sin internet, fuera de Europa y con `NO_ELEVATION=true` / `TERRAIN_PROVIDER=none`: que la misión cargue
       y el editor muestre "terrain was NOT checked" (no 0 ni silencio)
-    - Tiempo de carga con una misión grande (~300 puntos = 4 pedidos a 1/s): ver si `/missions/load` y el botón Validate
+    - Tiempo de carga con una misión grande (~300 puntos = 4 pedidos a 1/s): ver si la carga (`/missions/plans/:id/load`) y el botón Validate
       del editor se sienten lentos, y si la API pública corta por límite diario (devuelve error → warning)
     - Una torre o un árbol cerca del camino: el DEM de 25 m no los ve. Probar una inspección pegada a una torre en
       ladera con clearance 5 m y ver si hay falso negativo; decidir si hace falta un margen mayor o un DEM mejor
@@ -193,7 +193,7 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     datos físicos del device model + reserva de retorno a base. Los dos se pueden omitir tras una confirmación
     explícita del usuario (flag en el request de lanzar, no un setting global; el LLM nunca lo manda solo)
   - **(1) hecho** (`batteryProblems`, ver `server/CLAUDE.md` › `BATTERY_MIN_TAKEOFF_PERCENT`): ERROR al cargar la
-    tarea en el dron, WARNING al planificar; override solo por `POST /missions/load?allowLowBattery=true`. Falta:
+    tarea en el dron, WARNING al planificar; override solo por `POST /missions/plans/:id/load?allowLowBattery=true`. Falta:
     - El diálogo "Take off anyway" del cliente (`useLoadMission`) NO se probó en el navegador. Solo cubre las raíces
       (las dependientes se re-chequean al despacharse) y los dos "Load" de la pantalla principal; el planning
       (`planAndFly`) y el flujo de `POST /missions/requests` no tienen diálogo ni override

@@ -250,6 +250,18 @@ export const BATTERY_LOW_RESET_MARGIN = Number(process.env.BATTERY_LOW_RESET_MAR
 // The lowest battery (%) a task may take off with (missionValidator.batteryProblems); a device model's `min_takeoff_battery`
 // wins. Above BATTERY_LOW_PERCENT on purpose: a drone must not launch only to raise `battery_low` at once.
 export const BATTERY_MIN_TAKEOFF_PERCENT = Number(process.env.BATTERY_MIN_TAKEOFF_PERCENT) || 30;
+// A setting where 0 means "off" (`Number(x) || default` would turn it back on). Unset or empty is the default.
+const zeroOr = (name, fallback) => {
+  const raw = process.env[name]?.trim();
+  const value = raw ? Number(raw) : NaN;
+  return Number.isFinite(value) && value >= 0 ? value : fallback;
+};
+// How far (m) a device may be from the first waypoint of its first task for a mission to be loaded or commanded
+// (models/mission/preflight.js). 0 = not checked.
+export const PREFLIGHT_MAX_DISTANCE_M = zeroOr('PREFLIGHT_MAX_DISTANCE_M', 50);
+// How long a loaded mission waits for its command before it is cancelled and its devices are free again. 0 = never.
+export const MISSION_WAIT_TTL_MS = zeroOr('MISSION_WAIT_TTL_MS', 1800000);
+export const AGENDA_TICK_MS = Number(process.env.AGENDA_TICK_MS) || 5000; // how often missionAgenda looks at the clock
 export const WP_ACCEPTANCE_RADIUS_M = Number(process.env.WP_ACCEPTANCE_RADIUS_M) || 2; // a waypoint counts as reached within this distance (missionWpTracking); a device model's `wp_acceptance_radius` wins
 export const FILE_DOWNLOAD_TIMEOUT_MS = Number(process.env.FILE_DOWNLOAD_TIMEOUT_MS) || 600000; // a device that has not brought its mission files by then is released without them (missionExecutionSM)
 export const TELEMETRY_CHECK_INTERVAL_MS = Number(process.env.TELEMETRY_CHECK_INTERVAL_MS) || 2000; // per-slot watchdog tick (see models/inspect/telemetryWatchdog.js)

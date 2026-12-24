@@ -51,6 +51,17 @@ const MissionSchema = {
     type: DataTypes.STRING,
     allowNull: true,
   },
+  // A loaded mission (init) waits for its command until then; null once commanded, or when it never expires.
+  expiresAt: {
+    type: DataTypes.DATE,
+    allowNull: true,
+  },
+  // The operator's "take off anyway" given when it was loaded: the command's preflight respects it.
+  allowLowBattery: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+  },
 };
 
 class Mission extends Model {

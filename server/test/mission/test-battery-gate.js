@@ -95,25 +95,23 @@ describe('planning is not launching', () => {
 });
 
 describe('who can ask to take off anyway', () => {
-  test('only the query of POST /missions/load: a flag in the body (the mission is the body) is not theirs', async () => {
+  test('only the query of POST /missions/plans/:id/load: a flag in the body is not theirs', async () => {
     const calls = [];
-    const { launchNewPlan, launchPlan } = missionModel;
-    missionModel.launchNewPlan = missionModel.launchPlan = async (_plan, options) => {
+    const { loadPlan } = missionModel;
+    missionModel.loadPlan = async (_planId, options) => {
       calls.push(options.allowLowBattery);
       return {};
     };
     const res = { json() {}, status() { return this; } };
+    const load = (body, query) => missionController.loadMissionPlan({ params: { id: '1' }, body, query }, res);
     try {
-      await missionController.loadMissionManual({ body: { tasks: [], allowLowBattery: true }, query: {} }, res);
-      await missionController.loadMissionManual({ body: { mission: { tasks: [], allowLowBattery: true } }, query: {} }, res);
-      await missionController.loadMissionManual({ body: { tasks: [] }, query: { allowLowBattery: 'yes' } }, res);
-      await missionController.loadMissionManual({ body: { tasks: [] }, query: { allowLowBattery: 'true' } }, res);
-      await missionController.loadMissionManual({ body: { planId: 1, allowLowBattery: true }, query: {} }, res);
-      await missionController.loadMissionManual({ body: { planId: 1 }, query: { allowLowBattery: 'true' } }, res);
+      await load({ allowLowBattery: true }, {});
+      await load({}, { allowLowBattery: 'yes' });
+      await load({}, { allowLowBattery: 'true' });
     } finally {
-      Object.assign(missionModel, { launchNewPlan, launchPlan });
+      missionModel.loadPlan = loadPlan;
     }
-    assert.deepEqual(calls, [false, false, false, true, false, true]);
+    assert.deepEqual(calls, [false, false, true]);
   });
 
   test('the command endpoint hands the body over as the FIRST argument and nothing as the options', async () => {

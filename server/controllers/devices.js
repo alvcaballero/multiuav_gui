@@ -32,8 +32,12 @@ class devicesController {
           .map((value) => Number(value.trim()))
           .filter((value) => !Number.isNaN(value))
       : undefined;
-    const devices = await DevicesModel.getAll(parsedIds);
-    res.json(Object.values(devices));
+    const devices = Object.values(await DevicesModel.getAll(parsedIds));
+    // `availability` only here, not in DevicesModel.getAll (the WebSocket broadcast). Imported when asked for: the
+    // mission models import this controller, a static import would close that circle.
+    const { availabilityOfAll } = await import('../models/mission/deviceAvailability.js');
+    const availability = await availabilityOfAll(devices);
+    res.json(devices.map((device) => ({ ...device, availability: availability.get(device.id) })));
   };
   static getAllDevices = async () => {
     const devices = await DevicesModel.getAll();

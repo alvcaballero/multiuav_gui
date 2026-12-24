@@ -3,7 +3,8 @@ import { positionsController } from '../../controllers/positions.js';
 import { planningController } from '../../controllers/planning.js';
 import { eventsController } from '../../controllers/events.js';
 import { missionLogger as logger } from '../../common/logger.js';
-import { DEVICE_STATUS, REQUEST_STATUS, TASK_STATUS, TASK_ACTIVE_STATUS } from '../../config/status.js';
+import { DEVICE_STATUS, REQUEST_STATUS } from '../../config/status.js';
+import { availabilityOfAll } from './deviceAvailability.js';
 import { deviceModelsModel } from '../deviceModels/deviceModels.js';
 import { requirementsOf } from '../planningRequirements.js';
 import { deviceMismatch, leanMissionProfile } from '../planners/plannerSupport.js';
@@ -312,6 +313,7 @@ export class requestPlanningModel {
       logger.warn('no base assignments found');
       return null;
     }
+    const availability = await availabilityOfAll(Object.values(devices));
     let devicesSettings = [];
     for (const setting of baseSettings) {
       logger.debug(`bases setting: ${JSON.stringify(setting)}`);
@@ -335,14 +337,10 @@ export class requestPlanningModel {
         logger.info(`device ${myDevice.name} cannot fly this mission with planner ${planner.id}: ${mismatch}, skipped`);
         continue;
       }
-      // filter devices are free
-      // INIT counts as busy: the device is already committed to a task of a live mission.
-      const busyTasks = await missionModel.getTasks({
-        deviceId: myDevice.id,
-        status: [TASK_STATUS.INIT, ...TASK_ACTIVE_STATUS],
-      });
-      if (busyTasks.length > 0) {
-        logger.info(`device ${myDevice.name} is busy`);
+      // filter devices are free (not in a mission, nor with one loaded, nor in the air)
+      const { free, message } = availability.get(myDevice.id);
+      if (!free) {
+        logger.info(`device ${myDevice.name} is busy: ${message}, skipped`);
         continue;
       }
 
