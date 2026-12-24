@@ -15,7 +15,7 @@ import { loadWarningsToShow, problemWhere } from '../../common/util/missionProbl
 import { useCatchCallback } from '../../reactHelper';
 import { activeMissionsActions, missionActions } from '../../store';
 
-// What "Load mission" does in every place that offers it: load the mission being edited and select the one the
+// What "Load plan" does in every place that offers it: load the plan being edited and select the mission the
 // server created, so it is the one the Command button flies. Before that, if a vehicle that is about to take off is
 // under the server's battery minimum, the operator is asked: the server refuses such a load unless told otherwise
 // (`?allowLowBattery=true`), and a refused load has already created a Mission that would stay behind.
@@ -88,12 +88,12 @@ export function useLoadMission() {
 
   const warningsDialog = (
     <Dialog open={warnings.length > 0} onClose={() => setWarnings([])} maxWidth="sm" fullWidth>
-      <DialogTitle>Mission loaded, with warnings</DialogTitle>
+      <DialogTitle>Plan loaded, with warnings</DialogTitle>
       <DialogContent>
         <DialogContentText component="div">
           {warnings.map((warning, i) => (
             <div key={`${problemWhere(warning)}-${i}`}>
-              <strong>{problemWhere(warning) || 'mission'}</strong>: {warning.message}
+              <strong>{problemWhere(warning) || 'plan'}</strong>: {warning.message}
             </div>
           ))}
         </DialogContentText>

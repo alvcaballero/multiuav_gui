@@ -30,7 +30,7 @@ const MenuCenterStatus = ({
       }}
     >
       {/* Segmento localizar */}
-      <Tooltip title={hasMission && !is3D ? 'Center map on mission' : ''} placement="bottom">
+      <Tooltip title={hasMission && !is3D ? 'Center map on plan' : ''} placement="bottom">
         <span style={{ display: 'flex' }}>
           <Box
             component="button"
@@ -58,7 +58,7 @@ const MenuCenterStatus = ({
       </Tooltip>
 
       {/* Segmento nombre */}
-      <Tooltip title={hasMission ? 'Mission details' : ''} placement="bottom">
+      <Tooltip title={hasMission ? 'Plan details' : ''} placement="bottom">
         <span style={{ display: 'flex' }}>
           <Box
             component="button"
@@ -91,7 +91,7 @@ const MenuCenterStatus = ({
                 textAlign: 'left',
               }}
             >
-              {hasMission ? missionName : 'No mission loaded'}
+              {hasMission ? missionName : 'No plan loaded'}
             </Typography>
             {hasMission && (
               <ExpandMoreIcon sx={{ fontSize: 14, color: 'grey.400', flexShrink: 0 }} />

@@ -87,9 +87,9 @@ const MenuLeftGroup = ({
         </span>
       </Tooltip>
 
-      <Tooltip title="Open mission file" placement="bottom">
+      <Tooltip title="Open plan file" placement="bottom">
         <IconButton
-          aria-label="Open mission file"
+          aria-label="Open plan file"
           className={classes.iconBtn}
           size="small"
           component="label"
@@ -98,14 +98,14 @@ const MenuLeftGroup = ({
           <input
             type="file"
             multiple={false}
-            aria-label="Open mission file"
+            aria-label="Open plan file"
             style={{ display: 'none' }}
             onChange={onOpenFile}
           />
         </IconButton>
       </Tooltip>
 
-      <Tooltip title="Clear mission" placement="bottom">
+      <Tooltip title="Clear plan" placement="bottom">
         <span>
           <IconButton
             className={classes.iconBtn}

@@ -16,6 +16,7 @@ import { useCatchCallback } from '../../reactHelper';
 import { missionActions, sessionActions, getCommandableMissionId } from '../../store';
 import { getMissionCentroid } from '../../common/util/missionGeo';
 import SwipeConfirm from '../../common/components/SwipeConfirm';
+import { NO_PLAN_NAME } from '../../store/mission';
 import { useLoadMission } from '../mission/useLoadMission';
 import MissionDetailPopover from './menu/MissionDetailPopover';
 import ActiveMissionsPopover from './menu/ActiveMissionsPopover';
@@ -203,8 +204,7 @@ const MenuComponent = () => {
     [store],
   );
 
-  const LOADED_NAMES = ['Mission no loaded', 'no load mission'];
-  const hasMission = Boolean(missionName && !LOADED_NAMES.includes(missionName));
+  const hasMission = Boolean(missionName && missionName !== NO_PLAN_NAME);
 
   // Status shown reflects the selected mission; fall back to any running one so
   // the controls stay meaningful when nothing is explicitly selected.
@@ -340,6 +340,10 @@ const MenuComponent = () => {
       />
       <SwipeConfirm
         enable={confirmClear}
+        title="Clear plan"
+        description="Remove the plan from the editor. Missions already loaded are not touched"
+        text="Slide to Clear Plan"
+        textUnlocked="Cleared"
         onClose={() => setConfirmClear(false)}
         onSucces={() => {
           setConfirmClear(false);

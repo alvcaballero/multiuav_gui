@@ -84,6 +84,9 @@ client/
     │   │                   #   A device has no `ip`: a camera's address is `camera[].host`, in DeviceCameraEditor
     │   │                   #   (required unless Websocket). See "Device attributes" below
     │   ├── mission/        # MissionPanel, MissionStats, MissionElevation, Route/Waypoint lists, tracking.
+    │   │                   #   WORDS ON SCREEN: what is edited, checked, saved or loaded is a "Plan" made of "Tasks";
+    │   │                   #   "Mission" is only a flight (command, pause, stop, reports). The code still says
+    │   │                   #   `state.mission` and `route` for the plan being edited: never show those names.
     │   │                   #   The editor asks the mission catalog FOR THE ROUTE'S DEVICE (`missionCatalogUrl`,
     │   │                   #   `?deviceId=`): it offers only what that vehicle can carry. MissionValidation is the
     │   │                   #   Validate button: POST /missions/check, the server's rules (never re-implemented here).
@@ -93,7 +96,7 @@ client/
     │   │                   #   change of a route's device, dependencies or `altitude_ref` does ask again. Dragging over the
     │   │                   #   chart zooms the distance axis (`zoomRange`, `inRange`: the vertical scale fits the window);
     │   │                   #   "Reset zoom" or a new profile / another route goes back to all of it.
-    │   │                   #   `useLoadMission` is every "Load mission" (Menu and Navbar): it asks first, with the
+    │   │                   #   `useLoadMission` is every "Load plan" (Menu and Navbar): it asks first, with the
     │   │                   #   check's `battery` warnings of the ROOT tasks (`common/util/lowBattery.js`), whether to take
     │   │                   #   off under the battery minimum, and only then loads, with `?allowLowBattery=true` in the
     │   │                   #   QUERY (the body is the mission). Asking before matters: a load the server refuses has

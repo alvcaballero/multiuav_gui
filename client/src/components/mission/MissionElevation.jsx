@@ -452,18 +452,18 @@ const MissionElevation = memo(({ active = true }) => {
         }}
       >
         <FormControl size="small" sx={{ minWidth: 130, flexShrink: 0 }}>
-          <InputLabel id="elevation-route-select-label">Route</InputLabel>
+          <InputLabel id="elevation-route-select-label">Task</InputLabel>
           <Select
             labelId="elevation-route-select-label"
             id="elevation-route-select"
             value={selectRT}
-            label="Route"
+            label="Task"
             onChange={(e) => {
               setSelectRT(e.target.value);
               setZoom(null); // another route, another distances
             }}
           >
-            <MenuItem value={-1}>All routes</MenuItem>
+            <MenuItem value={-1}>All tasks</MenuItem>
             {elevProfile.map((item, index) => (
               <MenuItem key={`route-${index}`} value={index}>
                 {item.name}

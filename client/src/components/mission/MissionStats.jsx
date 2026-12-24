@@ -134,7 +134,7 @@ export const computeMissionStats = (missionRoutes, surfaceByRoute = null) => {
       id: route.id ?? index,
       color: routeColor(routeColorKey(route, index)),
       taskId: route.task_id,
-      name: route.name || route.task_id || `Route ${index}`,
+      name: route.name || route.task_id || `Task ${index}`,
       uav: route.uav || '',
       isSurface,
       distance2D,
@@ -287,7 +287,7 @@ const MissionStats = memo(() => {
         }}
       >
         <Typography variant="body2" color="text.secondary">
-          No routes defined. Add waypoints to see statistics.
+          No tasks defined. Add waypoints to see statistics.
         </Typography>
       </Box>
     );
@@ -313,7 +313,7 @@ const MissionStats = memo(() => {
           flexShrink: 0,
         }}
       >
-        <KpiCard icon={<RouteIcon fontSize="small" />} label="Routes" value={stats.totalRoutes} />
+        <KpiCard icon={<RouteIcon fontSize="small" />} label="Tasks" value={stats.totalRoutes} />
         <KpiCard
           icon={<PlaceIcon fontSize="small" />}
           label="Waypoints"
@@ -343,7 +343,7 @@ const MissionStats = memo(() => {
           icon={<AccessTimeIcon fontSize="small" />}
           label="Est. Time"
           value={formatTime(stats.totalTime)}
-          tooltip={`Max route duration: ${Math.round(stats.totalTime)} s`}
+          tooltip={`Longest task: ${Math.round(stats.totalTime)} s`}
         />
       </Box>
 
@@ -370,7 +370,7 @@ const MissionStats = memo(() => {
                 },
               }}
             >
-              <TableCell>Route</TableCell>
+              <TableCell>Task</TableCell>
               <TableCell>Device</TableCell>
               <TableCell align="right">WPs</TableCell>
               <TableCell align="right">{stats.allSurface ? 'Dist' : 'Dist 2D'}</TableCell>

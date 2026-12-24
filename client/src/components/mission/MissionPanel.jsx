@@ -124,17 +124,17 @@ const MissionPanel = memo(({ SetOpenSave, coordMode = 'latlon', onCoordModeChang
         </Tooltip>
 
         <Divider orientation="vertical" flexItem sx={{ my: 1, mx: 0.25 }} />
-        <Tooltip title="Transform mission">
+        <Tooltip title="Transform plan">
           <IconButton size="small" onClick={() => setTransformOpen(true)}>
             <Handyman fontSize="small" />
           </IconButton>
         </Tooltip>
-        <Tooltip title="Save mission">
+        <Tooltip title="Save plan">
           <IconButton size="small" onClick={handleSaveMission}>
             <SaveAltIcon fontSize="small" />
           </IconButton>
         </Tooltip>
-        <Tooltip title="Clear mission">
+        <Tooltip title="Clear plan">
           <IconButton size="small" onClick={handleDeleteMission}>
             <DeleteIcon fontSize="small" />
           </IconButton>
@@ -147,7 +147,7 @@ const MissionPanel = memo(({ SetOpenSave, coordMode = 'latlon', onCoordModeChang
             className={classes.fileInput}
             onChange={readFile}
           />
-          <Tooltip title="Import mission">
+          <Tooltip title="Import plan">
             <IconButton size="small" component="span">
               <UploadFileIcon fontSize="small" />
             </IconButton>

@@ -177,7 +177,7 @@ const MissionPage = () => {
           >
             <Tab
               value="mission"
-              label="Mission"
+              label="Plan"
               icon={<RouteIcon sx={{ fontSize: 16 }} />}
               iconPosition="start"
             />

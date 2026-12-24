@@ -25,7 +25,7 @@ import RoutesList from '../../../components/mission/RoutesList';
 import { RuteConvert } from '../../../common/util/missionConvert';
 import SelectField from '../../../common/components/SelectField';
 import SelectList from '../../../common/components/SelectList';
-import BaseSettings from '../../../components/planning/BaseSettings';
+import RequestDevices from './RequestDevices';
 
 const noop = () => null;
 const EMPTY_TRACKS = [];
@@ -66,8 +66,6 @@ const MissionMapPanel = ({
   routePath,
   missionMarkers,
   routeTracks = EMPTY_TRACKS,
-  dataMission,
-  dataParam,
   tabValue,
   onTabChange,
 }) => {
@@ -93,15 +91,6 @@ const MissionMapPanel = ({
   useEffect(() => {
     fitBoundsToRoute(routePath, flightTracks);
   }, [routePath, flightTracks]);
-
-  const goToBase = useCallback(
-    (baseId) => {
-      const base = missionMarkers.bases.find((b) => b.id === baseId);
-      if (base)
-        map.flyTo({ center: [base.longitude, base.latitude], zoom: Math.max(map.getZoom(), 16) });
-    },
-    [missionMarkers.bases],
-  );
 
   // One playback time per route/device, defaulting to that route's start.
   const [playbackTimes, setPlaybackTimes] = useState({});
@@ -133,7 +122,7 @@ const MissionMapPanel = ({
   return (
     <div>
       <Typography variant="h6" gutterBottom style={{ marginTop: '20px' }}>
-        Mapa de mission
+        Mission map
       </Typography>
       <div style={{ width: '100%', height: '500px', position: 'relative' }}>
         <MapView>
@@ -145,9 +134,9 @@ const MissionMapPanel = ({
         <Paper square elevation={3} className={classes.missionMapOverlay}>
           <TabContext value={tabValue}>
             <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
-              <TabList onChange={onTabChange} aria-label="lab API tabs example">
-                <Tab label="mission" value="1" />
-                <Tab label="Planning" value="2" />
+              <TabList onChange={onTabChange} aria-label="Mission sections">
+                <Tab label="Plan" value="1" />
+                <Tab label="Request" value="2" />
                 <Tab label="Playback" value="3" />
               </TabList>
             </Box>
@@ -162,13 +151,18 @@ const MissionMapPanel = ({
               )}
             </TabPanel>
             <TabPanel value="2" sx={{ p: 1 }}>
+              {!request && (
+                <Typography variant="body2" color="text.secondary">
+                  Nobody requested this mission: its plan was loaded by hand.
+                </Typography>
+              )}
               {request && (
                 <>
                   <SelectField
                     emptyValue={null}
                     fullWidth
                     disabled
-                    label="objetive"
+                    label="Objective"
                     value={request.objective == null ? null : Number(request.objective)}
                     onChange={noop}
                     endpoint="/api/planning/missionstype"
@@ -189,15 +183,7 @@ const MissionMapPanel = ({
                       <Typography>Devices</Typography>
                     </AccordionSummary>
                     <AccordionDetails className={classes.details}>
-                      {dataMission && dataParam && (
-                        <BaseSettings
-                          data={dataMission}
-                          markers={missionMarkers}
-                          param={dataParam}
-                          setData={noop}
-                          goToBase={goToBase}
-                        />
-                      )}
+                      <RequestDevices devices={request.devices} />
                     </AccordionDetails>
                   </Accordion>
                 </>
@@ -206,7 +192,7 @@ const MissionMapPanel = ({
             <TabPanel value="3" sx={{ p: 1 }}>
               {routeTracks.length === 0 && (
                 <Typography variant="body2" color="text.secondary">
-                  No hay posiciones registradas para reproducir.
+                  No recorded positions to play back.
                 </Typography>
               )}
               {routeTracks.map((track) => (

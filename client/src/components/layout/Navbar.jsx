@@ -47,16 +47,16 @@ const Navbar = React.memo(
         title: 'Devices',
         submenu: [
           { title: 'Connect Devices', action: () => openAddDevice() },
-          { title: 'Load Mission all', action: () => handleCommandLoadMission() },
+          { title: 'Load plan to all', action: () => handleCommandLoadMission() },
           { title: 'Command Mission All', action: () => setconfirmMission(true) },
         ],
       },
       {
-        title: 'Mission',
+        title: 'Plan',
         submenu: [
-          { title: ' Open Mission', input: (e) => readFile(e) },
-          { title: 'Clear mission', action: () => clearmission() },
-          { title: 'Edit mission', action: () => navigate('/mission') },
+          { title: 'Open plan', input: (e) => readFile(e) },
+          { title: 'Clear plan', action: () => clearmission() },
+          { title: 'Edit plan', action: () => navigate('/mission') },
           { title: 'Planning', action: () => navigate('/planning') },
         ],
       },

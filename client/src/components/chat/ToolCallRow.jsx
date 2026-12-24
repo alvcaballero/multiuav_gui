@@ -121,7 +121,7 @@ const ToolCallRow = ({ call, output, running = false }) => {
             onClick={() => showMission(args, name)}
             sx={{ mr: 1, flexShrink: 0 }}
           >
-            Show mission
+            Show plan
           </Button>
         )}
       </Box>

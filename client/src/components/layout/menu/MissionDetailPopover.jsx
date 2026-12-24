@@ -98,7 +98,7 @@ const MissionDetailPopover = ({ anchor, onClose, onClear }) => {
     >
       <Box>
         <div className={classes.panelHeader}>
-          <Typography className={classes.panelTitle}>Mission details</Typography>
+          <Typography className={classes.panelTitle}>Plan details</Typography>
           {currentStatus && (
             <Chip
               label={missionStyle(currentStatus).label}
@@ -137,7 +137,7 @@ const MissionDetailPopover = ({ anchor, onClose, onClear }) => {
 
         {missionRoutes.length === 0 ? (
           <Typography sx={{ px: 1.5, py: 2, fontSize: 13, color: 'text.secondary' }}>
-            No routes defined.
+            No tasks defined.
           </Typography>
         ) : (
           missionRoutes.map((route) => (
@@ -158,7 +158,7 @@ const MissionDetailPopover = ({ anchor, onClose, onClear }) => {
               >
                 <RouteIcon sx={{ fontSize: 15, color: 'grey.500', flexShrink: 0 }} />
                 <Typography sx={{ fontSize: 12, fontWeight: 600, flex: 1, color: 'grey.800' }}>
-                  {route.name || `Route ${route.id}`}
+                  {route.name || route.task_id || `Task ${route.id}`}
                 </Typography>
                 <Chip
                   label={route.uav || 'unassigned'}

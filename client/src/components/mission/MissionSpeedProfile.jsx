@@ -128,7 +128,7 @@ const SpeedTooltip = ({ active, payload, label, routeByRt }) => {
     items.push({
       ...entry.payload,
       color: meta?.color ?? entry.color,
-      routeName: meta?.name ?? `Route ${rt + 1}`,
+      routeName: meta?.name ?? `Task ${rt + 1}`,
     });
   });
 
@@ -256,18 +256,18 @@ const MissionSpeedProfile = memo(({ active = true }) => {
         }}
       >
         <FormControl size="small" sx={{ minWidth: 130, flexShrink: 0 }}>
-          <InputLabel id="speed-route-select-label">Route</InputLabel>
+          <InputLabel id="speed-route-select-label">Task</InputLabel>
           <Select
             labelId="speed-route-select-label"
             id="speed-route-select"
             value={effectiveSelectRT}
-            label="Route"
+            label="Task"
             onChange={(e) => {
               setSelectRT(e.target.value);
               setZoom(null);
             }}
           >
-            <MenuItem value={-1}>All routes</MenuItem>
+            <MenuItem value={-1}>All tasks</MenuItem>
             {coloredRoutes.map((item) => (
               <MenuItem key={`speed-route-${item.routeIndex}`} value={item.routeIndex}>
                 {item.name}

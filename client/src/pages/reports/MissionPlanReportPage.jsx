@@ -94,7 +94,7 @@ const MissionPlanReportPage = () => {
           <IconButton color="inherit" edge="start" sx={{ mr: 2 }} onClick={() => navigate(-1)}>
             <ArrowBackIcon />
           </IconButton>
-          <Typography variant="h6">Mission Plans</Typography>
+          <Typography variant="h6">Plans</Typography>
         </Toolbar>
       </AppBar>
       <div className={classes.content}>

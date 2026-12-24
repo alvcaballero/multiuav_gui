@@ -65,7 +65,6 @@ const MissionDetailReportPage = () => {
   // What it flew (its plan), and what was asked: null for a mission loaded by hand.
   const [plan, setPlan] = useState(null);
   const [request, setRequest] = useState(null);
-  const [dataParam, setDataParam] = useState(null);
   const [tasks, setTasks] = useState(null);
 
   const [files, setFiles] = useState(null);
@@ -75,17 +74,6 @@ const MissionDetailReportPage = () => {
 
   // Planned path: legacy plans carry route[], task-graph plans tasks[] — both with wp[].
   const routePath = plan?.route ?? plan?.tasks ?? null;
-
-  const dataMission = useMemo(() => {
-    if (!request?.devices) return null;
-    return Object.values(request.devices)
-      .filter((deviceValue) => deviceValue?.settings?.base)
-      .map((deviceValue) => ({
-        baseId: deviceValue.id,
-        device: { id: deviceValue.id, name: deviceValue.id },
-        settings: deviceValue.settings ?? {},
-      }));
-  }, [request]);
 
   const missionMarkers = useMemo(() => {
     const myBases = [];
@@ -256,24 +244,6 @@ const MissionDetailReportPage = () => {
     }
   }, [id]);
 
-  useAsyncTask(async () => {
-    if (missions && missions.hasOwnProperty('task') && request?.objective) {
-      const response = await fetch(`/api/planning/missionparam/${request.objective}`);
-      if (response.ok) {
-        const myParamSettings = await response.json();
-        console.log(myParamSettings);
-        if (myParamSettings && myParamSettings.hasOwnProperty('settings')) {
-          myParamSettings.devices.name = { name: 'Device', type: 'string', default: 'uav_0' };
-          delete myParamSettings.devices.id;
-          console.log(myParamSettings);
-          setDataParam(myParamSettings);
-        }
-      } else {
-        throw Error(await response.text());
-      }
-    }
-  }, [missions, request]);
-
   return (
     <div className={classes.root}>
       <AppBar position="sticky" color="inherit">
@@ -313,8 +283,6 @@ const MissionDetailReportPage = () => {
                 routePath={routePath}
                 missionMarkers={missionMarkers}
                 routeTracks={routeTracks}
-                dataMission={dataMission}
-                dataParam={dataParam}
                 tabValue={tabValue}
                 onTabChange={handleTabChange}
               />

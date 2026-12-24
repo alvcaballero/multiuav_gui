@@ -33,7 +33,7 @@ const MenuRightGroup = ({
   onOpenEvents,
 }) => (
   <div className={classes.rightGroup}>
-    <Tooltip title="Load mission to UAVs" placement="bottom">
+    <Tooltip title="Load plan to UAVs" placement="bottom">
       <span>
         <Button
           className={classes.loadBtn}
@@ -109,7 +109,7 @@ const MenuRightGroup = ({
       </IconButton>
     </Tooltip>
 
-    <Tooltip title="Edit mission" placement="bottom">
+    <Tooltip title="Edit plan" placement="bottom">
       <IconButton className={classes.iconBtn} size="small" onClick={onNavigateMission}>
         <ModeEditIcon sx={{ fontSize: 17 }} />
       </IconButton>

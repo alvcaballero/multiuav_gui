@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { CommandType } from '../../common/util/commandTypes';
 
 // Statuses that keep a mission/task on screen (server/config/status.js).
-const MISSION_ALIVE = ['init', 'planning', 'running'];
+const MISSION_ALIVE = ['init', 'running'];
 const TASK_TERMINAL = ['complete', 'end', 'cancelled', 'error', 'skipped'];
 
 /**

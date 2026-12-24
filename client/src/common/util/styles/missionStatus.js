@@ -2,7 +2,7 @@
 //
 // Two DISTINCT status axes — do not merge them. `running` means different
 // things in each, so each axis has its own map. Server enum: server/config/status.js
-//   MISSION_STATUS: init, planning, running, finish, finish_errors, done, cancelled, error
+//   MISSION_STATUS: init, running, finish, finish_errors, done, cancelled, error
 //   TASK_STATUS:    init, loaded, commanded, running, complete, end, cancelled, error, skipped
 //
 // Colors come from the theme's STATUS (common/theme/palette.js), which says what each one means:
@@ -12,7 +12,6 @@ import { STATUS, contrastText } from '../../theme/palette';
 
 const MISSION_STATUS_STYLE = {
   init: { color: STATUS.waiting, label: 'Init' },
-  planning: { color: STATUS.pending, label: 'Planning' },
   running: { color: STATUS.running, label: 'Running' },
   finish: { color: STATUS.done, label: 'Done' }, // MISSION_STATUS.COMPLETED
   finish_errors: { color: STATUS.attention, label: 'Done (errors)' }, // MISSION_STATUS.COMPLETED_WITH_ERRORS

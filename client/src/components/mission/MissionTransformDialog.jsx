@@ -40,7 +40,7 @@ const SPEED_OPERATIONS = [
     label: 'Set cruising speed (idle_vel)',
     inputLabel: 'Cruising speed (m/s)',
     placeholder: 'e.g. 5',
-    description: 'Sets the route default cruising speed (supported by all robots).',
+    description: 'Sets the task default cruising speed (supported by all robots).',
   },
   {
     value: 'setByType',
@@ -69,7 +69,7 @@ const SPEED_OPERATIONS = [
     label: 'Set fixed speed (all WPs)',
     inputLabel: 'Target speed (m/s)',
     placeholder: 'e.g. 6',
-    description: 'Sets every waypoint in the selected route(s) to this exact speed.',
+    description: 'Sets every waypoint in the selected task(s) to this exact speed.',
   },
   {
     value: 'scale',
@@ -98,7 +98,7 @@ const SPEED_OPERATIONS = [
     label: 'Clear per-WP speeds (use cruising)',
     inputLabel: null,
     placeholder: '',
-    description: 'Removes all per-waypoint speed overrides so routes fly uniformly at idle_vel.',
+    description: 'Removes all per-waypoint speed overrides so tasks fly uniformly at idle_vel.',
   },
 ];
 
@@ -138,7 +138,7 @@ const ALTITUDE_OPERATIONS = [
     label: 'Set fixed altitude (all WPs)',
     inputLabel: 'Target altitude (m)',
     placeholder: 'e.g. 30',
-    description: 'Sets every waypoint in the selected route(s) to this exact altitude.',
+    description: 'Sets every waypoint in the selected task(s) to this exact altitude.',
   },
   {
     value: 'setAgl',
@@ -372,7 +372,7 @@ const MissionTransformDialog = ({ open, onClose }) => {
 
   return (
     <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
-      <DialogTitle>Transform Mission</DialogTitle>
+      <DialogTitle>Transform plan</DialogTitle>
       <DialogContent>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>
           {/* Mode selector */}
@@ -401,18 +401,14 @@ const MissionTransformDialog = ({ open, onClose }) => {
             </ToggleButton>
           </ToggleButtonGroup>
 
-          {/* Route selector */}
+          {/* Task selector */}
           <FormControl size="small" fullWidth>
-            <InputLabel>Route</InputLabel>
-            <Select
-              value={routeIndex}
-              label="Route"
-              onChange={(e) => setRouteIndex(e.target.value)}
-            >
-              <MenuItem value={-1}>All routes</MenuItem>
+            <InputLabel>Task</InputLabel>
+            <Select value={routeIndex} label="Task" onChange={(e) => setRouteIndex(e.target.value)}>
+              <MenuItem value={-1}>All tasks</MenuItem>
               {routes.map((route, i) => (
                 <MenuItem key={route.id} value={i}>
-                  {route.name || `Route ${i + 1}`}
+                  {route.name || route.task_id || `Task ${i + 1}`}
                 </MenuItem>
               ))}
             </Select>
@@ -422,7 +418,7 @@ const MissionTransformDialog = ({ open, onClose }) => {
           {mode === 'rotate' && (
             <>
               <Typography variant="caption" color="text.secondary">
-                Rotation around the centroid of the selected routes. Positive = counter-clockwise.
+                Rotation around the centroid of the selected tasks. Positive = counter-clockwise.
               </Typography>
               <TextField
                 label="Angle (degrees)"
@@ -699,7 +695,7 @@ const MissionTransformDialog = ({ open, onClose }) => {
                     {speedPreview.affectedCount > 0
                       ? [
                           speedPreview.routeUpdates.length > 0
-                            ? `${speedPreview.routeUpdates.length} route(s)`
+                            ? `${speedPreview.routeUpdates.length} task(s)`
                             : null,
                           speedPreview.wpUpdates.length > 0
                             ? `${speedPreview.wpUpdates.length} waypoint(s)`
@@ -716,7 +712,7 @@ const MissionTransformDialog = ({ open, onClose }) => {
                   )}
                   {speedPreview.skippedUnsupported > 0 && (
                     <Typography variant="caption" color="warning.main">
-                      {`${speedPreview.skippedUnsupported} route(s) skipped: their robot/interface does not support per-waypoint speed.`}
+                      {`${speedPreview.skippedUnsupported} task(s) skipped: their robot/interface does not support per-waypoint speed.`}
                     </Typography>
                   )}
                 </Box>

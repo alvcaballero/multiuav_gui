@@ -641,7 +641,7 @@ const TransformDialog = ({ open, onClose, routes, origin }) => {
 
   return (
     <Dialog open={open} onClose={handleClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Transform Mission</DialogTitle>
+      <DialogTitle>Transform plan</DialogTitle>
       <DialogContent>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>
           <ToggleButtonGroup
@@ -660,16 +660,12 @@ const TransformDialog = ({ open, onClose, routes, origin }) => {
           </ToggleButtonGroup>
 
           <FormControl size="small" fullWidth>
-            <InputLabel>Route</InputLabel>
-            <Select
-              value={routeIndex}
-              label="Route"
-              onChange={(e) => setRouteIndex(e.target.value)}
-            >
-              <MenuItem value={-1}>All routes</MenuItem>
+            <InputLabel>Task</InputLabel>
+            <Select value={routeIndex} label="Task" onChange={(e) => setRouteIndex(e.target.value)}>
+              <MenuItem value={-1}>All tasks</MenuItem>
               {routes.map((route, i) => (
                 <MenuItem key={route.id ?? i} value={i}>
-                  {route.name || `Route ${i + 1}`}
+                  {route.name || route.task_id || `Task ${i + 1}`}
                 </MenuItem>
               ))}
             </Select>
@@ -767,7 +763,7 @@ const WaypointsTab = () => {
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, p: 1 }}>
       {/* Toolbar */}
       <Box sx={{ display: 'flex', justifyContent: 'flex-end', px: 1 }}>
-        <Tooltip title="Transform mission (rotate / translate)">
+        <Tooltip title="Transform plan (rotate / translate)">
           <span>
             <IconButton
               size="small"
@@ -782,7 +778,7 @@ const WaypointsTab = () => {
 
       {routes.length === 0 && (
         <Typography variant="caption" sx={{ px: 2, color: 'text.secondary' }}>
-          No mission loaded.
+          No plan loaded.
         </Typography>
       )}
       {routes.map((route, rIdx) => (
@@ -794,7 +790,7 @@ const WaypointsTab = () => {
         >
           <AccordionSummary expandIcon={<ExpandMoreIcon />}>
             <Typography variant="body2" sx={{ flexGrow: 1 }} noWrap>
-              {route.name || `Route ${rIdx}`}
+              {route.name || route.task_id || `Task ${rIdx}`}
               <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 1 }}>
                 · {route.wp?.length ?? 0} wps · {route.uav || 'unassigned'}
               </Typography>
@@ -848,7 +844,7 @@ const WaypointsTab = () => {
             })}
             {(!route.wp || route.wp.length === 0) && (
               <Typography variant="caption" color="text.secondary">
-                No waypoints in this route.
+                No waypoints in this task.
               </Typography>
             )}
           </AccordionDetails>

@@ -32,7 +32,7 @@ const RoutesList = ({ mission: missionProp, setScrool, NoEdit = false, coordMode
   }, [selectwp, setScrool]);
 
   const handleCreateNewMission = () => {
-    dispatch(missionActions.createNewMission({ name: 'new Mission' }));
+    dispatch(missionActions.createNewMission());
     dispatch(missionActions.addRoute());
   };
 
@@ -54,7 +54,7 @@ const RoutesList = ({ mission: missionProp, setScrool, NoEdit = false, coordMode
         !NoEdit && (
           <Box sx={{ p: 1.5 }}>
             <Button variant="contained" fullWidth onClick={handleCreateNewMission}>
-              Create New Mission
+              Create new plan
             </Button>
           </Box>
         )
@@ -66,7 +66,7 @@ const RoutesList = ({ mission: missionProp, setScrool, NoEdit = false, coordMode
             size="small"
             variant="outlined"
             disabled={NoEdit}
-            label="Mission Name"
+            label="Plan name"
             value={mission.name || ''}
             onChange={handleNameChange}
           />
@@ -76,7 +76,7 @@ const RoutesList = ({ mission: missionProp, setScrool, NoEdit = false, coordMode
             size="small"
             variant="outlined"
             disabled={NoEdit}
-            label="Mission Description"
+            label="Plan description"
             value={mission.description || ''}
             onChange={handleDescriptionChange}
           />
@@ -95,7 +95,7 @@ const RoutesList = ({ mission: missionProp, setScrool, NoEdit = false, coordMode
           {!NoEdit && (
             <Stack spacing={1} sx={{ pt: 0.5 }}>
               <Button variant="contained" fullWidth onClick={handleAddNewRoute}>
-                Add new Route
+                Add new task
               </Button>
               <MissionValidation
                 mission={mission}

@@ -224,7 +224,7 @@ const SaveFile = ({ SetOpenSave }) => {
       <Card elevation={3} className={classes.card}>
         <div className={classes.header}>
           <Typography variant="body2" color="textSecondary">
-            Save Mission
+            Save plan
           </Typography>
           <IconButton size="small" onClick={closeSaveMission} onTouchStart={closeSaveMission}>
             <CloseIcon fontSize="small" />
@@ -234,7 +234,7 @@ const SaveFile = ({ SetOpenSave }) => {
         <CardContent className={classes.content}>
           <TextField
             required
-            label="Name Mission"
+            label="Plan name"
             variant="standard"
             value={fileName ? fileName : ' '}
             onChange={(event) => setFileName(event.target.value)}
@@ -242,9 +242,9 @@ const SaveFile = ({ SetOpenSave }) => {
           />
 
           <FormControl>
-            <InputLabel>Type file mission</InputLabel>
+            <InputLabel>File type</InputLabel>
             <Select
-              label={'Type file mission'}
+              label="File type"
               value={fileType}
               onChange={(e) => setFileType(e.target.value)}
               sx={{ width: '120px' }}
@@ -258,7 +258,7 @@ const SaveFile = ({ SetOpenSave }) => {
           </FormControl>
         </CardContent>
         <CardActions classes={{ root: classes.actions }} disableSpacing>
-          <Button onClick={saveMission}>Save Mission</Button>
+          <Button onClick={saveMission}>Save plan</Button>
         </CardActions>
       </Card>
     </div>

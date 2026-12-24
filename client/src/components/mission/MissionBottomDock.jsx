@@ -64,8 +64,8 @@ const MissionBottomDock = memo(
 
     const statsSummary = useMemo(() => {
       if (!stats) return null;
-      const routesLabel = `${stats.totalRoutes} ${stats.totalRoutes === 1 ? 'route' : 'routes'}`;
-      return `${routesLabel} · ${formatDistance(stats.totalDistance2D)} · ${formatTime(stats.totalTime)}`;
+      const tasksLabel = `${stats.totalRoutes} ${stats.totalRoutes === 1 ? 'task' : 'tasks'}`;
+      return `${tasksLabel} · ${formatDistance(stats.totalDistance2D)} · ${formatTime(stats.totalTime)}`;
     }, [stats]);
 
     useEffect(

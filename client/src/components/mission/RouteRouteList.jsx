@@ -174,7 +174,7 @@ const RouteFields = ({ route, taskOptions, deviceNames, onChange, disabled }) =>
         size="small"
         variant="outlined"
         disabled={disabled}
-        label="Route Name"
+        label="Task name"
         value={route.name || ''}
         onChange={(e) => onChange('name', e.target.value)}
       />
@@ -524,7 +524,7 @@ const RouteRoutesList = ({
             color,
           }}
         >
-          {(route.task_id ?? `Route ${index}`) + (route.action ? ` · ${route.action}` : '')}
+          {(route.task_id ?? `Task ${index}`) + (route.action ? ` · ${route.action}` : '')}
         </Typography>
         <Typography variant="caption" noWrap sx={{ color: 'text.secondary', minWidth: 0, flex: 1 }}>
           {routeSubtitle}
@@ -559,16 +559,14 @@ const RouteRoutesList = ({
                 <ListItemIcon>
                   <ContentCopyIcon fontSize="small" />
                 </ListItemIcon>
-                <ListItemText>Duplicate route</ListItemText>
+                <ListItemText>Duplicate task</ListItemText>
               </MenuItem>
               <Divider />
               <MenuItem dense onClick={() => handleMenuAction(() => handleRemoveRoute(index))}>
                 <ListItemIcon>
                   <DeleteIcon fontSize="small" color="error" />
                 </ListItemIcon>
-                <ListItemText slotProps={{ primary: { color: 'error' } }}>
-                  Delete route
-                </ListItemText>
+                <ListItemText slotProps={{ primary: { color: 'error' } }}>Delete task</ListItemText>
               </MenuItem>
             </Menu>
           </>

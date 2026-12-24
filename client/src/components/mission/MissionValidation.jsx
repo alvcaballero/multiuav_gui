@@ -43,7 +43,7 @@ const MissionValidation = ({ mission, onSelect }) => {
         disabled={checking}
         onClick={handleCheck}
       >
-        {checking ? 'Validating…' : 'Validate mission'}
+        {checking ? 'Validating…' : 'Validate plan'}
       </Button>
       {result && errors.length === 0 && (
         <Alert severity={warnings.length ? 'warning' : 'success'}>
@@ -71,7 +71,7 @@ const MissionValidation = ({ mission, onSelect }) => {
                   color={problem.level === 'error' ? 'error' : 'warning.main'}
                   sx={{ fontWeight: 600 }}
                 >
-                  {whereOf(problem) || 'mission'}
+                  {whereOf(problem) || 'plan'}
                 </Typography>
                 <Typography variant="body2">{problem.message}</Typography>
               </Box>

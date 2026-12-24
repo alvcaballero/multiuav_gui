@@ -1,4 +1,4 @@
-/** The "Show mission" shortcut a mission-producing call carries. */
+/** The "Show plan" shortcut a plan-producing call carries. */
 export const showMission = async (args, name) => {
   const missionPlanId = args?.missionPlanId || args?.missionPlanid;
   const isValidateMission = name === 'validate_mission' && args?.mission;
@@ -13,7 +13,7 @@ export const showMission = async (args, name) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           version: args.mission.version || '3',
-          name: args.mission.name || 'Validated Mission',
+          name: args.mission.name || 'Validated plan',
           route: args.mission.route,
           global_origin: args.mission.global_origin || {
             lat: 41.687222,

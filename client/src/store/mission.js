@@ -34,10 +34,13 @@ export const applyUavTypeDefaults = createAsyncThunk(
   },
 );
 
+// The name while the editor is empty: how the menu knows there is no plan.
+export const NO_PLAN_NAME = 'No plan loaded';
+
 const { reducer: missionReducerBase, actions } = createSlice({
   name: 'mission',
   initialState: {
-    name: 'Mission no loaded',
+    name: NO_PLAN_NAME,
     description: '',
     home: null,
     route: [],
@@ -95,7 +98,7 @@ const { reducer: missionReducerBase, actions } = createSlice({
       state.savedPlan = { id: planId, route };
     },
     clearMission(state) {
-      state.name = 'Mission no loaded';
+      state.name = NO_PLAN_NAME;
       state.description = '';
       state.route = [];
       state.attributes = {};
@@ -145,7 +148,7 @@ const { reducer: missionReducerBase, actions } = createSlice({
       });
     },
     createNewMission(state, action) {
-      state.name = action.payload?.name || 'new Mission';
+      state.name = action.payload?.name || 'New plan';
       state.description = action.payload?.description || '';
       state.route = [];
       state.selectpoint = { id: -1 };

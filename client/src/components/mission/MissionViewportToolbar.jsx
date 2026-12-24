@@ -228,11 +228,11 @@ const MissionViewportToolbar = memo(
                   </Box>
                 </Tooltip>
               </ToggleButton>
-              <ToggleButton value="route" aria-label="Drag entire route">
-                <Tooltip title="Drag any waypoint to move its entire route together">
+              <ToggleButton value="route" aria-label="Drag entire task">
+                <Tooltip title="Drag any waypoint to move its entire task together">
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                     <PolylineIcon sx={{ fontSize: 15 }} />
-                    Move Route
+                    Move Task
                   </Box>
                 </Tooltip>
               </ToggleButton>
@@ -253,7 +253,7 @@ const MissionViewportToolbar = memo(
               pointerEvents: 'auto',
             }}
           >
-            <Tooltip title="Color route legs by speed on 2D map (blue=slow, green=medium, orange=fast, red=invalid)">
+            <Tooltip title="Color the legs by speed on 2D map (blue=slow, green=medium, orange=fast, red=invalid)">
               <ToggleButton
                 value="speed"
                 selected={mapSpeedOverlay}
