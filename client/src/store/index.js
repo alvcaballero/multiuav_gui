@@ -29,7 +29,7 @@ export { missionActions } from './mission';
 export { sessionActions } from './session';
 export { geofencesActions } from './geofences';
 export { chatActions } from './chat';
-export { activeMissionsActions, getCommandableMissionId } from './activeMissions';
+export { activeMissionsActions, getCommandBlock } from './activeMissions';
 
 // Export selectors
 export * as sessionSelectors from './sessionSelectors';

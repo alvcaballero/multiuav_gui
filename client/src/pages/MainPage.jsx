@@ -6,16 +6,14 @@ import { useTheme } from '@mui/material/styles';
 import Navbar from '../components/layout/Navbar';
 import { Menu } from '../components/layout/Menu';
 import AddDevice from '../components/devices/AddDevice';
-import { commandMission } from '../common/util/fetchs';
-import { useCatch } from '../reactHelper';
+import CommandConfirm from '../components/mission/CommandConfirm';
 
 import DeviceList from '../components/devices/DeviceList';
-import SwipeConfirm from '../common/components/SwipeConfirm';
 import MainToolbar from '../components/layout/MainToolbar';
 import MainMap from '../map/MainMap';
 import StatusCard from '../components/devices/StatusCard';
 import CameraDevicePanel from '../components/camera/CameraDevicePanel';
-import { devicesActions, getCommandableMissionId } from '../store';
+import { devicesActions } from '../store';
 import useFilter from '../components/devices/useFilter';
 import usePersistedState from '../common/util/usePersistedState';
 
@@ -108,9 +106,6 @@ const MainPage = () => {
     [filteredPositions, selectedDeviceId],
   );
 
-  const commandableMissionId = useSelector(getCommandableMissionId);
-  const handleCommandMission = useCatch(() => commandMission(commandableMissionId));
-
   const [addDeviceOpen, setAddDeviceOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [confirmMission, setConfirmMission] = useState(false);
@@ -128,11 +123,7 @@ const MainPage = () => {
       />
       <Menu />
 
-      <SwipeConfirm
-        enable={confirmMission}
-        onClose={() => setConfirmMission(false)}
-        onSucces={() => handleCommandMission()}
-      />
+      <CommandConfirm open={confirmMission} onClose={() => setConfirmMission(false)} />
       <div className={classes.map}>
         <MainMap
           filteredPositions={filteredPositions}

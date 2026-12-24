@@ -22,6 +22,8 @@ const MenuRightGroup = ({
   unseenErrorsCount,
   unseenMissionsCount,
   onLoadMission,
+  commandBlocked,
+  onShowPlan,
   onRequestFly,
   onPauseMission,
   onResumeMission,
@@ -47,18 +49,26 @@ const MenuRightGroup = ({
       </span>
     </Tooltip>
 
-    <Tooltip title="Command mission — Fly!" placement="bottom">
+    <Tooltip title={commandBlocked ?? 'Command mission — Fly!'} placement="bottom">
       <span>
         <Button
           className={classes.flyBtn}
           startIcon={<SendIcon sx={{ fontSize: 13 }} />}
           onClick={onRequestFly}
-          disabled={!hasMission}
+          disabled={commandBlocked != null}
         >
           Fly!
         </Button>
       </span>
     </Tooltip>
+
+    {onShowPlan && (
+      <Tooltip title={`${commandBlocked}. Show the loaded mission's plan`} placement="bottom">
+        <Button className={classes.toggleBtn} onClick={onShowPlan}>
+          Show plan
+        </Button>
+      </Tooltip>
+    )}
 
     <div className={classes.vDivider} />
 

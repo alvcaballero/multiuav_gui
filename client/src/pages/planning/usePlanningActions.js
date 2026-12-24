@@ -102,24 +102,6 @@ export const usePlanningActions = ({
     }
   });
 
-  // Plans it AND flies it: the server creates the mission, and the task dispatcher sends out the devices.
-  const planAndFly = useCatch(async () => {
-    setNotification('');
-    if (!readyToPlan()) return;
-    setBusy(true);
-    try {
-      await postJson('/api/missions/requests', {
-        ...requestBody(missionRequest, markers, plannerId),
-        requestedBy: 'operator', // not the external system, which would be told about this mission
-      });
-      setNotification(
-        'Mission requested: the planner is working on it and the devices will fly it.',
-      );
-    } finally {
-      setBusy(false);
-    }
-  });
-
   const SavePlanning = useCallback((value) => {
     const blob = new Blob([YAML.stringify(value)], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
@@ -139,5 +121,5 @@ export const usePlanningActions = ({
     return await response.json();
   });
 
-  return { previewPlan, planAndFly, busy, SavePlanning, setDefaultPlanning };
+  return { previewPlan, busy, SavePlanning, setDefaultPlanning };
 };

@@ -11,7 +11,10 @@ import {
   activeMissionsActions,
 } from './store';
 import { eventsActions } from './store/events';
-import { loadMissionPlanToEditor } from './common/util/missionPlanLoader';
+import { loadMissionPlanToEditor, showServerPlan } from './common/util/missionPlanLoader';
+import { canReplaceEditor, hasUnsavedWork } from './common/util/commandRule';
+import { savedPlanIdOf } from './common/util/missionConvert';
+import IncomingPlanNotice from './components/mission/IncomingPlanNotice';
 import { SnackbarProvider, enqueueSnackbar } from 'notistack';
 import { eventSeverity } from './common/util/styles/eventStyle';
 
@@ -132,12 +135,16 @@ const SocketController = () => {
         dispatch(chatActions.setChatBusy(data.chatBusy));
       }
       if (data.missionPlan) {
-        const { planId, ...plan } = data.missionPlan;
-        dispatch(missionActions.updateMission(plan));
-        // The server says it only for a plan it has stored.
-        if (planId != null) dispatch(missionActions.planSaved({ planId }));
-        // Server pushed a mission into the editor — drop any active selection.
-        dispatch(activeMissionsActions.selectMission(null));
+        const { mission, activeMissions } = store.getState();
+        const { planId } = data.missionPlan;
+        // Already on screen and not edited: nothing to change, and the selection stays.
+        if (planId == null || savedPlanIdOf(mission) !== planId) {
+          if (canReplaceEditor({ editor: mission, ...activeMissions })) {
+            showServerPlan(data.missionPlan, dispatch);
+          } else {
+            dispatch(missionActions.planReceived(data.missionPlan));
+          }
+        }
       }
       if (data.missionUpdated) {
         dispatch(activeMissionsActions.upsertMission(data.missionUpdated));
@@ -188,12 +195,22 @@ const SocketController = () => {
         // Pre-select the most recent active mission so the tracking panel opens
         // showing something useful right away, instead of nothing selected — and
         // load its plan into the editor/map, same as clicking it manually would.
-        if (missionList.length > 0) {
+        // This runs on mount only (a reconnect just reopens the socket), but a mount can happen again with work
+        // in the editor: then nothing is selected nor loaded.
+        const state = store.getState();
+        const free = canReplaceEditor({ editor: state.mission, ...state.activeMissions });
+        if (missionList.length > 0 && free) {
           const mostRecent = missionList.reduce((latest, m) =>
             new Date(m.initTime) > new Date(latest.initTime) ? m : latest,
           );
           dispatch(activeMissionsActions.selectMission(mostRecent.id));
-          loadMissionPlanToEditor(mostRecent.id, dispatch);
+          loadMissionPlanToEditor(mostRecent.id, dispatch, () => {
+            // The plan arrives later: the operator may have started working or picked another mission.
+            const now = store.getState();
+            return (
+              !hasUnsavedWork(now.mission) && now.activeMissions.selectedMissionId === mostRecent.id
+            );
+          });
         }
       }
       if (tasksRes.ok) {
@@ -224,6 +241,7 @@ const SocketController = () => {
           horizontal: 'right',
         }}
       />
+      <IncomingPlanNotice />
     </>
   );
 };

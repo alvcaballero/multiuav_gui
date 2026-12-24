@@ -1,4 +1,5 @@
 import { createSlice } from '@reduxjs/toolkit';
+import { commandBlock } from '../common/util/commandRule';
 
 // status values mirror server MISSION_STATUS / TASK_STATUS constants exactly
 // (see server/config/status.js) — always the raw server string, never derived here.
@@ -18,6 +19,20 @@ const taskFields = (t) => ({
   totalWp: t.totalWp,
 });
 
+// The same for the mission itself. `planId` is what the command rule compares with the plan on screen; `expiresAt`
+// is set only while it waits for its command.
+const missionFields = (m) => ({
+  id: m.id,
+  name: m.name,
+  status: m.status,
+  uav: m.uav ?? [],
+  initTime: m.initTime,
+  endTime: m.endTime ?? null,
+  planId: m.planId ?? null,
+  expiresAt: m.expiresAt ?? null,
+  errorMessage: m.errorMessage ?? null,
+});
+
 const { reducer: activeMissionsReducer, actions: activeMissionsActions } = createSlice({
   name: 'activeMissions',
   initialState: {
@@ -30,15 +45,7 @@ const { reducer: activeMissionsReducer, actions: activeMissionsActions } = creat
       // Full replace from initial REST fetch — payload: Mission[]
       state.items = {};
       for (const m of action.payload) {
-        state.items[m.id] = {
-          id: m.id,
-          name: m.name,
-          status: m.status,
-          uav: m.uav ?? [],
-          initTime: m.initTime,
-          endTime: m.endTime ?? null,
-          tasks: {},
-        };
+        state.items[m.id] = { ...missionFields(m), tasks: {} };
       }
     },
 
@@ -55,15 +62,7 @@ const { reducer: activeMissionsReducer, actions: activeMissionsActions } = creat
       // Insert or update a single mission — payload: Mission DB record
       const m = action.payload;
       const existing = state.items[m.id];
-      state.items[m.id] = {
-        id: m.id,
-        name: m.name,
-        status: m.status,
-        uav: m.uav ?? [],
-        initTime: m.initTime,
-        endTime: m.endTime ?? null,
-        tasks: existing?.tasks ?? {},
-      };
+      state.items[m.id] = { ...missionFields(m), tasks: existing?.tasks ?? {} };
     },
 
     upsertTask(state, action) {
@@ -120,21 +119,18 @@ const { reducer: activeMissionsReducer, actions: activeMissionsActions } = creat
 
 export { activeMissionsReducer, activeMissionsActions };
 
-// A mission can be commanded only when at least one task is LOADED (loaded but
-// not yet commanded — the manual flow's roots). Tasks already running are skipped.
-const isCommandable = (mission) =>
-  Object.values(mission?.tasks ?? {}).some((t) => t.status === 'loaded');
-
 /**
- * Resolves which missionId the user can command right now: the selected mission
- * (activeMissions.selectedMissionId), but only if it still has LOADED tasks.
- * A successful manual load selects the created mission; after a page refresh the
- * user picks it again from the tracking panel. Returns null otherwise.
+ * Why the selected mission cannot be commanded now, or null if it can (`commandBlock`: the plan on screen rule).
+ * A successful load selects the created mission; after a page refresh the user picks it again in the tracking panel.
+ * @param {object} state
+ * @param {number} [expectedMissionId] the mission a confirmation was opened for
+ * @returns {string|null}
  */
-export const getCommandableMissionId = (state) => {
+export const getCommandBlock = (state, expectedMissionId) => {
   const { items, selectedMissionId } = state.activeMissions;
-  if (selectedMissionId != null && isCommandable(items[selectedMissionId]))
-    return selectedMissionId;
-
-  return null;
+  return commandBlock({
+    mission: items[selectedMissionId],
+    editor: state.mission,
+    expectedMissionId,
+  });
 };

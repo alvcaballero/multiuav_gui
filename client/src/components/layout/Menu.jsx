@@ -7,13 +7,15 @@ import { map } from '../../map/core/mapInstance';
 import { usePreference } from '../../common/util/preferences';
 import { useMissionFile } from '../../common/util/useMissionFile';
 import {
-  commandMission,
   commandStopMission,
   commandPauseMission,
   commandResumeMission,
 } from '../../common/util/fetchs';
 import { useCatchCallback } from '../../reactHelper';
-import { missionActions, sessionActions, getCommandableMissionId } from '../../store';
+import { missionActions, sessionActions, getCommandBlock } from '../../store';
+import { isPlanBlock } from '../../common/util/commandRule';
+import CommandConfirm from '../mission/CommandConfirm';
+import { useShowMissionPlan } from '../mission/useShowMissionPlan';
 import { getMissionCentroid } from '../../common/util/missionGeo';
 import SwipeConfirm from '../../common/components/SwipeConfirm';
 import { NO_PLAN_NAME } from '../../store/mission';
@@ -179,7 +181,8 @@ const MenuComponent = () => {
   const defaultLongitude = usePreference('longitude');
   const defaultZoom = usePreference('zoom', 10);
 
-  const commandableMissionId = useSelector(getCommandableMissionId);
+  const commandBlocked = useSelector((state) => getCommandBlock(state));
+  const { showMissionPlan, discardDialog } = useShowMissionPlan();
   // `loading` guards against a double click firing the load twice (duplicate Mission/Plan/Route rows server-side and
   // configureMission re-sent to the same drones); the hook also asks about a low battery first.
   const {
@@ -187,10 +190,6 @@ const MenuComponent = () => {
     loading: loadingMission,
     lowBatteryDialog,
   } = useLoadMission();
-  const handleCommandMission = useCatchCallback(
-    () => commandMission(commandableMissionId),
-    [commandableMissionId],
-  );
   const handleStopMission = useCatchCallback(
     () => commandStopMission(store.getState().devices.items),
     [store],
@@ -308,6 +307,12 @@ const MenuComponent = () => {
         unseenErrorsCount={unseenErrors.length}
         unseenMissionsCount={unseenMissions.length}
         onLoadMission={handleLoadMission}
+        commandBlocked={commandBlocked}
+        onShowPlan={
+          selectedMission && isPlanBlock(commandBlocked)
+            ? () => showMissionPlan(selectedMission)
+            : null
+        }
         onRequestFly={openFlyConfirm}
         onPauseMission={handlePauseMission}
         onResumeMission={handleResumeMission}
@@ -330,14 +335,8 @@ const MenuComponent = () => {
 
       {/* ── Confirmaciones ── */}
       {lowBatteryDialog}
-      <SwipeConfirm
-        enable={confirmFly}
-        onClose={() => setConfirmFly(false)}
-        onSucces={() => {
-          setConfirmFly(false);
-          handleCommandMission();
-        }}
-      />
+      <CommandConfirm open={confirmFly} onClose={() => setConfirmFly(false)} />
+      {discardDialog}
       <SwipeConfirm
         enable={confirmClear}
         title="Clear plan"

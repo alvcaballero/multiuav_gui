@@ -6,16 +6,14 @@ import { useTheme } from '@mui/material/styles';
 import Navbar from '../components/layout/Navbar';
 import { Menu } from '../components/layout/Menu';
 import AddDevice from '../components/devices/AddDevice';
-import { commandMission } from '../common/util/fetchs';
-import { useCatch } from '../reactHelper';
+import CommandConfirm from '../components/mission/CommandConfirm';
 
 import DeviceList from '../components/devices/DeviceList';
-import SwipeConfirm from '../common/components/SwipeConfirm';
 import MainToolbar from '../components/layout/MainToolbar';
 import StatusCard from '../components/devices/StatusCard';
 import CameraDevicePanel from '../components/camera/CameraDevicePanel';
 
-import { devicesActions, getCommandableMissionId } from '../store';
+import { devicesActions } from '../store';
 import useFilter from '../components/devices/useFilter';
 import usePersistedState from '../common/util/usePersistedState';
 
@@ -72,7 +70,6 @@ const MainPage3D = () => {
   const dispatch = useDispatch();
   const theme = useTheme();
 
-  const commandableMissionId = useSelector(getCommandableMissionId);
   const positions = useSelector((state) => state.session.positions);
   const selectedDeviceId = useSelector((state) => state.devices.selectedId);
 
@@ -97,8 +94,6 @@ const MainPage3D = () => {
     () => filteredPositions.find((p) => selectedDeviceId && p.deviceId === selectedDeviceId),
     [filteredPositions, selectedDeviceId],
   );
-
-  const handleCommandMission = useCatch(() => commandMission(commandableMissionId));
 
   const [addDeviceOpen, setAddDeviceOpen] = useState(false);
   const [confirmMission, setConfirmMission] = useState(false);
@@ -143,11 +138,7 @@ const MainPage3D = () => {
           is3d={true}
         />
       )}
-      <SwipeConfirm
-        enable={confirmMission}
-        onClose={() => setConfirmMission(false)}
-        onSucces={() => handleCommandMission()}
-      />
+      <CommandConfirm open={confirmMission} onClose={() => setConfirmMission(false)} />
       <CameraDevicePanel deviceId={selectedDeviceId} onClose={unselectDevice} />
       {addDeviceOpen && <AddDevice onClose={() => setAddDeviceOpen(false)} />}
     </div>

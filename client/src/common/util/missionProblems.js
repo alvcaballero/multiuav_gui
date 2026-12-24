@@ -16,7 +16,7 @@ export const problemWhere = ({ task, wp, field }) =>
  * The warnings a load answered with that are worth telling AFTER it: all of them except the low-battery ones of the
  * root tasks, which the operator was asked about (and answered) before the load started (`useLoadMission`). The
  * battery warnings of the other tasks stay: the dispatcher checks them again, with the battery of that moment.
- * @param {object[]|undefined} warnings `warnings` of POST /missions/load (absent from an older server)
+ * @param {object[]|undefined} warnings `warnings` of POST /missions/plans/:id/load (absent from an older server)
  * @param {{ task_id: string, depends_on?: string[] }[]} tasks the tasks that were loaded (`routesToTasks`)
  * @returns {object[]}
  */

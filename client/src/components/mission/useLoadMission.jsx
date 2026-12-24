@@ -9,18 +9,21 @@ import {
   DialogTitle,
 } from '@mui/material';
 
-import { commandLoadMission, lowBatteryProblems } from '../../common/util/fetchs';
+import { lowBatteryProblems } from '../../common/util/fetchs';
+import { loadPlanOnDevices } from '../../common/util/missionApi';
 import { routesToTasks } from '../../common/util/missionConvert';
 import { loadWarningsToShow, problemWhere } from '../../common/util/missionProblems';
 import { useCatchCallback } from '../../reactHelper';
 import { activeMissionsActions, missionActions } from '../../store';
+import ProblemsDialog from './ProblemsDialog';
 
-// What "Load plan" does in every place that offers it: load the plan being edited and select the mission the
-// server created, so it is the one the Command button flies. Before that, if a vehicle that is about to take off is
-// under the server's battery minimum, the operator is asked: the server refuses such a load unless told otherwise
-// (`?allowLowBattery=true`), and a refused load has already created a Mission that would stay behind.
+// What "Load plan" does in every place that offers it: store the plan being edited if it is new or edited, load it,
+// and select the mission the server created, so it is the one the Command button flies. Before that, if a vehicle
+// that is about to take off is under the server's battery minimum, the operator is asked: the server refuses such a
+// load unless told otherwise (`?allowLowBattery=true`). It also asks before cancelling the missions those vehicles
+// already have loaded.
 //
-// Returns `loadMission`, `loading` (a load is going on, or waiting for the answer: the guard against a double click,
+// Returns `loadMission`, `loading` (a load is going on, or waiting for an answer: the guard against a double click,
 // which would create two Missions) and `lowBatteryDialog`, an element the caller must render.
 export function useLoadMission() {
   const dispatch = useDispatch();
@@ -29,6 +32,19 @@ export function useLoadMission() {
   const [loading, setLoading] = useState(false);
   const [asking, setAsking] = useState(null); // { problems, answer(boolean) } while the dialog is open
   const [warnings, setWarnings] = useState([]); // what the server found and did not refuse, told after the load
+  const [replacing, setReplacing] = useState(null); // like `asking`, for the missions this load would cancel
+  const [refused, setRefused] = useState([]); // the preflight's problems of a refused load
+
+  const confirmReplace = (problems) =>
+    new Promise((resolve) => {
+      setReplacing({
+        problems: problems.filter((p) => p.code === 'loaded'),
+        answer: (replace) => {
+          setReplacing(null);
+          resolve(replace);
+        },
+      });
+    });
 
   const confirmTakeOff = (problems) =>
     new Promise((resolve) => {
@@ -50,14 +66,27 @@ export function useLoadMission() {
       const lowBattery = await lowBatteryProblems(mission);
       // "No" loads nothing at all.
       if (lowBattery.length > 0 && !(await confirmTakeOff(lowBattery))) return undefined;
-      const res = await commandLoadMission(mission, { allowLowBattery: lowBattery.length > 0 });
-      if (res?.missionId != null) dispatch(activeMissionsActions.selectMission(res.missionId));
-      // Loading it again without editing it flies this same plan.
-      if (res?.planId != null)
-        dispatch(missionActions.planSaved({ planId: res.planId, route: mission.route }));
+      const res = await loadPlanOnDevices({
+        mission,
+        allowLowBattery: lowBattery.length > 0,
+        // Loading it again without editing it loads this same plan. Not if another plan took the editor meanwhile:
+        // that one keeps its own.
+        onStored: (planId) => {
+          if (store.getState().mission.route === mission.route) {
+            dispatch(missionActions.planSaved({ planId, route: mission.route }));
+          }
+        },
+        confirmReplace,
+      });
+      if (res == null) return undefined;
+      if (res.missionId != null) dispatch(activeMissionsActions.selectMission(res.missionId));
       // The low battery of the roots was answered before the load: it is not told again.
-      setWarnings(loadWarningsToShow(res?.warnings, routesToTasks(mission.route)));
+      setWarnings(loadWarningsToShow(res.warnings, routesToTasks(mission.route)));
       return res;
+    } catch (error) {
+      if (!error.problems?.length) throw error;
+      setRefused(error.problems);
+      return undefined;
     } finally {
       busyRef.current = false;
       setLoading(false);
@@ -106,11 +135,45 @@ export function useLoadMission() {
     </Dialog>
   );
 
-  // One element for the caller to render: both dialogs of a load live here.
+  // A problem names its device, but the mission only by id: add the name the operator knows it by.
+  const missionName = (id) => store.getState().activeMissions.items[id]?.name ?? 'mission';
+
+  const replaceDialog = (
+    <Dialog
+      open={replacing != null}
+      onClose={() => replacing?.answer(false)}
+      maxWidth="sm"
+      fullWidth
+    >
+      <DialogTitle>Cancel the loaded mission?</DialogTitle>
+      <DialogContent>
+        <DialogContentText component="div">
+          {(replacing?.problems ?? []).map((problem) => (
+            <div key={`${problem.task}-${problem.device}-${problem.missionId}`}>
+              <strong>{problem.device}</strong>: {missionName(problem.missionId)} (#
+              {problem.missionId}) will be cancelled.
+            </div>
+          ))}
+        </DialogContentText>
+      </DialogContent>
+      <DialogActions>
+        <Button autoFocus onClick={() => replacing?.answer(false)}>
+          Keep it
+        </Button>
+        <Button color="warning" variant="contained" onClick={() => replacing?.answer(true)}>
+          Cancel it and load
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+
+  // One element for the caller to render: every dialog of a load lives here.
   const dialogs = (
     <>
       {lowBatteryDialog}
+      {replaceDialog}
       {warningsDialog}
+      <ProblemsDialog title="Plan not loaded" problems={refused} onClose={() => setRefused([])} />
     </>
   );
 

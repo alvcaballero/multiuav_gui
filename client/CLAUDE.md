@@ -25,8 +25,8 @@ client/
     │   │   DevicePage / DevicePage3D, CameraPage, ChatPage, Scene3DEditorPage
     │   ├── planning/       # Hooks used only by PlanningPage (actions, redux handlers). The page NEVER talks to a
     │   │                   #   planner: `previewPlan` (POST /api/missions/preview: shows the plan in the editor, creates
-    │   │                   #   nothing, sends nothing) and `planAndFly` (POST /api/missions/requests, behind a
-    │   │                   #   SwipeConfirm: it flies) go through the GCS server, the bridge between planners. Both send
+    │   │                   #   nothing, sends nothing) goes through the GCS server, the bridge between planners. The page
+    │   │                   #   never flies: the operator looks at the preview, then loads and commands it. It sends
     │   │                   #   the planner chosen in the Planning tab (`GET /api/planners?missionType=` says which can
     │   │                   #   plan the objective and why not the others; '' = automatic) and the device ↔ base pairs ON
     │   │                   #   SCREEN, saved or not. Its action buttons sit in a fixed footer; only the lists scroll
@@ -98,9 +98,11 @@ client/
     │   │                   #   "Reset zoom" or a new profile / another route goes back to all of it.
     │   │                   #   `useLoadMission` is every "Load plan" (Menu and Navbar): it asks first, with the
     │   │                   #   check's `battery` warnings of the ROOT tasks (`common/util/lowBattery.js`), whether to take
-    │   │                   #   off under the battery minimum, and only then loads, with `?allowLowBattery=true` in the
-    │   │                   #   QUERY (the body is the mission). Asking before matters: a load the server refuses has
-    │   │                   #   already created its Mission/plan/tasks. "No" loads nothing. After a load, the `warnings` it
+    │   │                   #   off under the battery minimum ("No" loads nothing), and then runs `loadPlanOnDevices`
+    │   │                   #   (`common/util/missionApi.js`): stores the plan if it is new or edited (`POST /missions/plans`,
+    │   │                   #   once: a retry reuses it) and `POST /missions/plans/:id/load` (`?allowLowBattery=true` in the
+    │   │                   #   QUERY). 409 `LOADED_MISSION` asks before cancelling what those vehicles have loaded
+    │   │                   #   (`replaceLoaded`); 409 `PREFLIGHT` lists its problems. After a load, the `warnings` it
     │   │                   #   answers with go in a dialog (`loadWarningsToShow`, `common/util/missionProblems.js`, tested
     │   │                   #   from server/test/test-mission-problems-client.js): all but the low battery of the roots,
     │   │                   #   which was asked before
@@ -323,7 +325,20 @@ them — see `server/CLAUDE.md` › Mission Planning System). The client side:
   the current one BY REFERENCE: any reducer that changes a route makes it an edit, with nothing to remember. So a
   reducer must not write a route when nothing changes (a `delete` of an absent value counts). `updateMission` clears
   it, and the id is never read from the data of a plan (a file or an LLM could carry another one).
-- **Wire format:** otherwise `commandLoadMission` sends `{ tasks }` built by `routesToTasks`
+- **The plan on screen rule** (`common/util/commandRule.js`, pure, `server/test/client/test-command-rule-client.js`):
+  nothing that sends a vehicle acts on a plan the operator is not looking at. `planBlock(planId, state.mission)` is the
+  check for any stored plan (schedules will use it too); `commandBlock` adds what a mission needs (`init`, a loaded
+  task, not expired) and `getCommandBlock` (store) is the ONE selector. Menu's Fly! and `CommandConfirm` (the only
+  confirmation that commands: Menu, MainPage, MainPage3D) show the reason and offer the mission's plan; it is asked
+  again when the swipe ends, for the mission selected when the card opened. Never compare missions or plans by name.
+- **What may replace the editor** (`canReplaceEditor`, `hasUnsavedWork`, same file): a plan the server pushes
+  (`missionPlan`) does not replace unsaved work nor the plan of a selected mission waiting for its command: it waits in
+  `state.mission.incomingPlan` (`IncomingPlanNotice`, "View plan"). The operator picking a mission or viewing that
+  plan over unsaved work is asked first (`useDiscardConfirm`, `useShowMissionPlan`). The auto-select of
+  `SocketController` on mount follows the same rule.
+- **A mission waiting for its command** (`WaitingMission`, in the tracking panel): its expiry (`expiresAt`), Cancel, and
+  Extend in the last 5 minutes. The store keeps `planId`, `expiresAt` and `errorMessage` of each mission.
+- **Wire format:** a plan is stored as `{ tasks }` built by `routesToTasks`
   (`common/util/missionConvert.js`); `RuteConvert` reads `tasks[]` (v4), `route[]` (v3) and legacy.
   A route keeps its task's `altitude_ref` (`TASK_META`): absent = heights over the takeoff point, which is what
   the editor writes; dropping an `amsl` would fly that plan its home altitude too high
@@ -449,8 +464,8 @@ GeoJSON source, and nothing reports an error. Two separate fixes, one per mode (
 ### `SwipeConfirm` scope — not a chat/agent confirmation gate
 
 `common/components/SwipeConfirm.jsx` is used ONLY for manual, human-initiated actions
-from the UI (loading a mission, in `Menu.jsx`/`MainPage.jsx`/`MainPage3D.jsx`). It has
-no relation to the LLM chat.
+from the UI (commanding a mission, through `components/mission/CommandConfirm.jsx`, and clearing the plan in
+`Menu.jsx`). It has no relation to the LLM chat.
 
 The chat agents have their own, separate gate: `components/chat/ApprovalCard.jsx`.
 Tools listed in `TOOL_APPROVAL_REQUIRED` (default `load_mission_to_uav`, `start_mission`, `request_mission`)

@@ -95,7 +95,7 @@ const PlanningPage = () => {
   const [tabValue, setTabValue] = useState(TABS.PLANNING);
   const [notification, setNotification] = useState('');
 
-  const { previewPlan, planAndFly, busy, SavePlanning, setDefaultPlanning } = usePlanningActions({
+  const { previewPlan, busy, SavePlanning, setDefaultPlanning } = usePlanningActions({
     missionRequest,
     markers,
     plannerId,
@@ -413,7 +413,6 @@ const PlanningPage = () => {
                 onGoToBase={goToBase}
                 busy={busy}
                 onPreview={previewPlan}
-                onPlanAndFly={planAndFly}
                 onSaveGlobalMarkers={handleSaveGlobalMarkers}
               />
             )}

@@ -1,10 +1,11 @@
-import React, { useCallback } from 'react';
+import React from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { Box, Chip, Collapse, List, ListItemButton, ListItemText, Typography } from '@mui/material';
 import { activeMissionsActions } from '../../store';
 import { missionStyle } from '../../common/util/styles/missionStatus';
-import { loadMissionPlanToEditor } from '../../common/util/missionPlanLoader';
+import { useShowMissionPlan } from './useShowMissionPlan';
 import TaskTrackingRow from './TaskTrackingRow';
+import WaitingMission from './WaitingMission';
 
 // One mission row, extracted (like TaskTrackingRow) so it only re-renders
 // when its own mission/selection data changes, not on every telemetry tick
@@ -37,6 +38,13 @@ const MissionTrackingRow = React.memo(({ mission, isSelected, devicesMap, onSele
         />
       </ListItemButton>
 
+      {mission.status === 'init' && <WaitingMission mission={mission} />}
+      {mission.errorMessage && (
+        <Typography variant="caption" color="error" sx={{ px: 2, pb: 0.5, display: 'block' }}>
+          {mission.errorMessage}
+        </Typography>
+      )}
+
       <Collapse in={isSelected} unmountOnExit>
         <Box sx={{ bgcolor: 'action.hover', pb: 0.5 }}>
           {tasks.length === 0 ? (
@@ -60,27 +68,15 @@ const MissionTrackingPanel = () => {
   const dispatch = useDispatch();
   const { items, selectedMissionId } = useSelector((state) => state.activeMissions);
   const devicesMap = useSelector((state) => state.devices.items);
-  const currentMissionName = useSelector((state) => state.mission.name);
+  const { showMissionPlan, discardDialog } = useShowMissionPlan();
 
   const missions = Object.values(items);
 
-  const handleSelect = useCallback(
-    async (mission) => {
-      const id = mission.id;
-      // Toggle collapse
-      dispatch(activeMissionsActions.selectMission(selectedMissionId === id ? null : id));
-
-      // Already selected — just collapse, don't reload
-      if (selectedMissionId === id) return;
-
-      // If this mission is already loaded in the mission store, don't re-fetch —
-      // just fly to it (the editor's route already has the data we need).
-      if (currentMissionName === mission.name) return;
-
-      await loadMissionPlanToEditor(id, dispatch);
-    },
-    [dispatch, selectedMissionId, currentMissionName],
-  );
+  const handleSelect = (mission) => {
+    // Already selected: just collapse, don't reload
+    if (selectedMissionId === mission.id) dispatch(activeMissionsActions.selectMission(null));
+    else showMissionPlan(mission);
+  };
 
   if (missions.length === 0) {
     return (
@@ -103,6 +99,7 @@ const MissionTrackingPanel = () => {
           onSelect={handleSelect}
         />
       ))}
+      {discardDialog}
     </List>
   );
 };

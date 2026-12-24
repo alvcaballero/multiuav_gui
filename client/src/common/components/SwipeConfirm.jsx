@@ -69,6 +69,9 @@ const SwipeConfirm = ({
   description = 'Send all devices to command the mission load',
   text = 'Slide to Command Mission',
   textUnlocked = 'Commanded',
+  // Why the action cannot be done now: shown, with `blockedAction`, in place of the swipe.
+  blocked = null,
+  blockedAction = null,
 }) => {
   const { classes, theme } = useStyles();
 
@@ -89,14 +92,23 @@ const SwipeConfirm = ({
             <Typography variant="body1" color="textSecondary">
               {description}
             </Typography>
-            <div style={{ marginTop: '10px', height: '50px' }}>
-              <ReactSwipeButton
-                text={text}
-                color={theme.palette.missionControl.swipe}
-                text_unlocked={textUnlocked}
-                onSuccess={onSucces}
-              />
-            </div>
+            {blocked ? (
+              <div style={{ marginTop: '10px' }}>
+                <Typography variant="body2" color="warning.main" sx={{ mb: 1 }}>
+                  {blocked}
+                </Typography>
+                {blockedAction}
+              </div>
+            ) : (
+              <div style={{ marginTop: '10px', height: '50px' }}>
+                <ReactSwipeButton
+                  text={text}
+                  color={theme.palette.missionControl.swipe}
+                  text_unlocked={textUnlocked}
+                  onSuccess={onSucces}
+                />
+              </div>
+            )}
           </CardContent>
         </Card>
       )}

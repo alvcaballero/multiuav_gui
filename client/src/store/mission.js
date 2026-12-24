@@ -46,6 +46,8 @@ const { reducer: missionReducerBase, actions } = createSlice({
     route: [],
     // The stored plan `route` comes from, `{ id, route }`, or null: see savedPlanIdOf (missionConvert.js)
     savedPlan: null,
+    // A plan the server pushed that could not replace the editor (canReplaceEditor), waiting for "View plan"
+    incomingPlan: null,
     attributes: {},
     selectpoint: { id: -1 },
     groupRouteMode: false,
@@ -97,10 +99,18 @@ const { reducer: missionReducerBase, actions } = createSlice({
       const { planId, route = state.route } = action.payload;
       state.savedPlan = { id: planId, route };
     },
+    // The server's `missionPlan` message as it came. Only the latest is kept.
+    planReceived(state, action) {
+      state.incomingPlan = action.payload;
+    },
+    dismissIncomingPlan(state) {
+      state.incomingPlan = null;
+    },
     clearMission(state) {
       state.name = NO_PLAN_NAME;
       state.description = '';
       state.route = [];
+      state.savedPlan = null;
       state.attributes = {};
       state.selectpoint = { id: -1 };
       state.routeSpeedMeta = {};
