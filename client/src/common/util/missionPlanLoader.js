@@ -35,6 +35,7 @@ export const loadPlanToEditor = async (planId, dispatch, name) => {
         name: name ?? plan.name ?? missionData.name ?? `plan ${plan.id}`,
       }),
     );
+    dispatch(missionActions.planSaved({ planId: plan.id }));
     flyToMission(missionData);
     return true;
   } catch {

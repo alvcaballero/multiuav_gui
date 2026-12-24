@@ -46,7 +46,7 @@ const CommandMissionSM = async (context) => {
   logger.debug(`CommandMissionSM response: ${JSON.stringify(response)}`);
   if (response.state == 'success') {
     logger.info('CommandMissionSM success');
-    // initMission creates the task in INIT; promote it to COMMANDED so
+    // The launch creates the task in INIT; promote it to COMMANDED so
     // missionWpTracking.checkProgress starts tracking waypoint progress.
     await missionController.editTask({ id: context.taskId, status: TASK_STATUS.COMMANDED });
     return response; // Resolve with the response

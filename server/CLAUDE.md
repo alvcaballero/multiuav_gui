@@ -232,7 +232,7 @@ validation (pure functions, tested in `test/mission/test-task-graph.js`).
 
 > Naming: "task" means a node of this graph. What the external system (ExtApp) or the
 > planning UI sends to ask for a mission is a **mission request** (`MissionRequest`,
-> `requestMission`, `POST /missions/requests`) — it used to be called "task".
+> `POST /missions/requests`) — it used to be called "task".
 
 **Mission format v4** (what planners/the editor send and what is stored in `MissionPlan`):
 
@@ -308,8 +308,12 @@ validation (pure functions, tested in `test/mission/test-task-graph.js`).
   is what lets device-only ROS signals resolve to a task. Errors are returned all at once;
   over HTTP they are a `400 { error, errors }`.
 
-**Request → plan → mission** (`models/mission/missionRequest.js`). What was asked, how to do it and each execution are
+**Request → plan → mission.** What was asked, how to do it and each execution are
 three rows, linked `Mission.planId` → `MissionPlan.requestId` → `MissionRequest`; a mission never copies the other two.
+In `models/mission/`, one file each: `missionRequest.js` (the rows of requests), `missionPlan.js` (store, check and show
+plans), `mission.js` (launch and follow missions and their tasks); `requestPlanning.js` is the road between them
+(request → planner → `onPlan` → launch). `mission.js` never imports `requestPlanning.js`.
+A plan is never edited (a changed one is another row), so a mission always points at exactly what it flew.
 `REQUEST_STATUS`: `planning` → `planned`, or `refused` (never reached a planner) / `error` (the planner failed, or its
 plan cannot be flown). **A request with no plan creates no mission**: its reason is in the row (`GET /missions/requests`,
 `/requests/:id`) and in an `error` event, which is how the operator finds out. A re-send with the same `externalId` is
@@ -321,7 +325,7 @@ request only. It runs AFTER `sync()`: it needs the new table. `objective` null =
 
 **Persistence:** `Mission` (1) → `MissionTask` (N, `taskKey` unique per mission, `dependsOn`,
 `action`, `status`, `currentWp`/`totalWp`) → `File.taskId`. `MissionPlan.missionData` is
-stored as received (`route[]` tagged `'3'`, `tasks[]` `'4'`), and `createMissionPlan` rejects
+stored as received (`route[]` tagged `'3'`, `tasks[]` `'4'`), and `missionPlanModel.create` rejects
 an invalid graph on every path, `POST /missions/plans` included; server code always reads it
 through `normalizeMission`. `POST /missions/convert/xyz-to-geodetic` converts the `wp` of
 `tasks[]` or `route[]` and keeps every other field. The schema migration (`MissionRoute`→`MissionTask`,
@@ -349,16 +353,25 @@ which coordinate frame a given consumer expects) or when rendering on the geo ma
 
 **Mission Execution Flow:**
 
+**`missionModel.launchPlan(planId, { trigger, name, awaitCommand, allowLowBattery })` is the ONE way a plan becomes a
+mission.** Each call is a new mission of the same plan, validated again (`missionPlanModel.assertFlyable`: graph,
+validator, at least one known device; it throws a 400 with nothing created). `launchNewPlan(missionData, …)` is the same
+for a plan not stored yet: it is stored only if it can fly. `awaitCommand` is the only difference between the flows:
+`true` (the default, so nothing takes off by omission) loads the roots and waits in `init` for `commandMissionManual`;
+`false` starts on its own through the dispatcher, which always checks the battery (`allowLowBattery` only covers the
+roots a launch loads itself). A failure once the mission exists marks it `error` and is thrown as `MissionLaunchError`
+(with its `missionId`). Whatever launches plans next (a schedule) calls this, never its own copy.
+
 Both flows create **every** task (`init`) first and then let the dispatcher send them out.
 Order matters: marking a task `error` skips its dependents, so they must already exist.
 A task whose device doesn't exist is still created (`deviceId` null) and then failed, so
 its dependents are skipped instead of waiting forever.
 
-- **Automatic** (ExtApp → `POST /missions/requests` → planner → `initMission`): validate the
-  graph **before** persisting anything (invalid plan → request `error`, no `MissionPlan` nor
-  `Mission` left behind) → create plan → create mission `running` → create tasks → `taskDispatcher.dispatchReady`.
-- **Manual** (editor → `POST /missions/load`, then `POST /missions/command`): `load`
-  validates, creates all tasks and loads only the **roots** (no `depends_on`); a root that
+- **Automatic** (ExtApp → `POST /missions/requests` → planner → `requestPlanningModel.onPlan` → `launchNewPlan` with
+  `awaitCommand: false`): an invalid plan fails the request, no `MissionPlan` nor `Mission` left behind.
+- **Manual** (editor → `POST /missions/load`, then `POST /missions/command`): `load` takes a mission (stored as a new
+  plan) or `{ planId }` (a stored plan, flown as it is: no copy; both at once is a 400) and
+  loads only the **roots** (no `depends_on`); a root that
   fails to load goes to `error`. `command` commands the `loaded` roots, attaches a state
   machine already in `RunningMission` to each (`AttachRunning`, so manual roots also
   download files and free their device), sets the mission `running` and hands over to the
@@ -425,8 +438,8 @@ external system: `POST /missions/sendTask` (ExtApp) — remove it once ExtApp mi
 the UAV-to-UAV separation check (4D: space + time, `findInterRouteCollisions` in
 `models/collision/collisionDetector.js`, called "inter-route": two segments of different UAVs closer than
 `SPATIAL_THRESHOLD` 10 m whose estimated times differ by ≤ `TIME_WINDOW` 10 s) runs behind
-`POST /missions/validate` and `/resolve` AND, as an ERROR that blocks, inside `missionValidator` (so on every load,
-`initMission`, `POST /missions/check` and preview: see "Mission safety" below). `/validate` returns the conflicts structured in `interRouteCollisions`
+`POST /missions/validate` and `/resolve` AND, as an ERROR that blocks, inside `missionValidator` (so on every launch,
+`POST /missions/check` and preview: see "Mission safety" below). `/validate` returns the conflicts structured in `interRouteCollisions`
 (`[{ routeA, routeB: { id (task_id), name, uav, segmentIndex, hold? }, point, distance, timeA, timeB, timeDiff }]`,
 `[]` when none; with `collision_objects: []` only the UAV separation can fail; test
 `test/mission/test-validate-collisions-api.js`). It reads `tasks[]` (through `normalizeMission`, via `missionLegs`) and the legacy `route[]`:
@@ -450,9 +463,9 @@ contract: `check() → {ok, reason?}`, `submit(request) → {warnings}` (throws 
 'running'|'done'|'failed', plan?, error?}` (never throws); `adapters/smartFlies.js` is the only one today and wraps
 the legacy `/mission_request` + `/get_plan` (its manifest is declared in the YAML: it cannot describe itself).
 `planRunner` submits, polls every 10 s and gives up after the planner's `timeoutS` (120); it calls `onResult(plan,
-opts)` ONCE (`requestMission` passes `initMission`, which owns what comes of it; `opts` = `{ timedOut }` or
+opts)` ONCE (`requestPlanningModel.request` passes `onPlan`, which owns what comes of it; `opts` = `{ timedOut }` or
 `{ errorMessage }`). A failure Smart-Flies writes as a string (`Planner failed: …`) fails the request at once instead
-of timing out. `requestMission` picks the planner BEFORE building the request: an unknown mission type, none
+of timing out. `request` picks the planner BEFORE building the request: an unknown mission type, none
 available, or none that plans it (`UNSUPPORTED`) → a `refused` request with the reason, `status: 'ERROR'`.
 **The id a planner gets is never used twice and is no row id** (`nextPlanningJobId`, from the clock; previews too):
 Smart-Flies keeps its plans on disk by it (`mission_<id>.yaml`) and is polled right after the submit, so a repeated id
@@ -462,7 +475,7 @@ would return, and fly, an old plan.
 `case`s it plans, each with optional `targetTypes` (the `type` of the mission types it takes for that case; one case
 covers tower `object` and vegetation `point`) and `vehicleTypes` / `capabilities` that narrow `requirements` for that
 case (vehicle types only narrow, capabilities add up). `select(requestedId, missionType)` keeps the planners that plan
-the mission type. `decodeMissionRequest({ missionType, planner })` sends a device only if it meets the mission type's
+the mission type. `requestPlanningModel.buildPlannerRequest({ missionType, planner })` sends a device only if it meets the mission type's
 requirements AND the planner's (`deviceMismatch`, same `requirementMismatch`, the reason names who asked). The names
 in a manifest are checked at boot (`manifestProblems`): an unknown vehicle type or capability disables the planner
 with the reason, instead of leaving it with no device. Each device of the request carries, besides `vehicle`,
@@ -475,16 +488,16 @@ profile default plus a warning; numbers are never changed). The mission type is 
 
 **API.** `GET /api/planners` lists them with `enabled`/`reason` and the manifest (never `headers`).
 `POST /api/missions/requests` takes an optional `planner` (id, a string; else the default among those that plan
-the type). The id is kept in `MissionRequest.planner`, not sent to the planner. `requestMission` returns
+the type). The id is kept in `MissionRequest.planner`, not sent to the planner. `requestPlanningModel.request` returns
 `{ status: 'ERROR', requestId, error: { code, message } }` for a refusal the caller can fix and the controller maps it
 (`requestErrorStatus`: 400 `UNKNOWN_MISSION_TYPE` / `UNKNOWN`, 422 `UNSUPPORTED`, 503 `DISABLED` / `NO_PLANNER`);
 the request is also stored `refused` with the reason. `requestErrorStatus` is a function because
-`controllers/mission.js` and `models/mission/mission.js` import each other. Test: `test/planners/test-planners-api.js`.
+`controllers/mission.js` and `models/mission/` import each other. Test: `test/planners/test-planners-api.js`.
 `GET /api/planners?missionType=<id>` adds `supports` and `unsupportedReason` to each one (the picker greys it out;
 the client never reimplements the manifest rules). Both `POST /missions/requests` and `/missions/preview` take an
 optional `assignments` (`[{ device: { id }, base: { id, latitude, longitude }, settings }]`): the pairs the operator has
 on screen, instead of the saved ones (`getBasesSettings`); the settings of an assignment win over the mission type's
-defaults, and only keys the type knows get through. **`POST /missions/preview`** (`missionModel.previewMission`) is the
+defaults, and only keys the type knows get through. **`POST /missions/preview`** (`requestPlanningModel.preview`) is the
 same road as a request (planner choice, candidate devices, `missionProfile`) but waits for the plan (up to the planner's
 `timeoutS`) and returns `{ planner, plan, problems }` (the validator's, `{ level, message }`; a plan it refuses still
 comes back so it can be seen): nothing is stored and nothing is sent to a device. Refusals: 400 `UNKNOWN_MISSION_TYPE`/`UNKNOWN`,
@@ -618,7 +631,7 @@ services, so the watchdog does not call them missing; `usv_aerosub` lists it, so
 `{ deviceModel, vehicleType, capabilities (effective), label, firmware, speeds, limits, vtol, physics, battery,
 obstacle_sensor }`, a block only when the model declares it (never a default: the planner then uses its own,
 as when it runs without the GCS). It goes out as `vehicle` on each device of the Smart-Flies request
-(`decodeMissionRequest`) and of `POST /missions/convert/geodetic-to-xyz` (LLM planner, mip via the evaluator);
+(`buildPlannerRequest`) and of `POST /missions/convert/geodetic-to-xyz` (LLM planner, mip via the evaluator);
 both also carry `missionProfile` per device (`leanMissionProfile`, see Mission planners: e.g. whether `speed` is an
 allowed waypoint param; absent when the interface has no profile);
 `category` still goes too, for planners that do not read `vehicle` yet, but it is no longer part of a
@@ -667,11 +680,12 @@ attributesdefaults/:type`) take `?deviceId=` for it (then the device's own inter
 `models/mission/missionValidator.js` is the ONE validator: an item the device cannot carry, a select option it is
 not offered, a number out of range, an unknown key → ERROR, located (`{ level, task, device, wp, field, message }`,
 `formatProblem` → `T1 · wp 2 · action.gimbal: …`). It refuses every load: manual (`/missions/load` → 400 with
-`problems`), automatic (`initMission` → mission error) and the bare `LoadMission` command (MCP; in
-`sendToDevice`). A device that does not exist is a WARNING (the task fails and skips its dependents, as before).
+`problems`), automatic (→ request `error`) and the bare `LoadMission` command (MCP; in
+`sendToDevice`). A device that does not exist is a WARNING (the task fails and skips its dependents), but a launch with
+no known device at all is refused.
 `POST /missions/check` returns `{ ok, problems }` without loading: the editor's Validate button. A manual load that the
 validator lets through answers `{ missionId, planId, results, warnings }`, `warnings` being its non-refusing problems
-(same located shape, `[]` when none); the other loads (`initMission`, the bare `LoadMission` command) do not report them.
+(same located shape, `[]` when none); the other loads (the automatic flow, the bare `LoadMission` command) do not report them.
 **Geometry on the wing** (VTOL / fixed wing) is a WARNING, never a refusal: estimates from the device model's
 `speeds.fixed_wing`, `limits.min_turn_radius` / `min_fixed_wing_altitude` and `vtol.*` (standard_vtol: PX4 SITL
 parameter values, each named in its file). Walking the route with its `vtol_transition`s, it checks room for the
@@ -680,7 +694,7 @@ loiter), braking back to the rotors (v²/2a) and the height on the wing (relativ
 numbers the model lacks is skipped, never guessed.
 
 **Mission safety** (`models/mission/missionSafety.js`, called by `missionProblems`; test `test/mission/test-mission-safety.js`).
-Two checks that need the WHOLE mission, so they run where it is validated (`/missions/load`, `initMission`,
+Two checks that need the WHOLE mission, so they run where it is validated (every launch of a plan,
 `POST /missions/check`, preview), not on the one-task `LoadMission` command. Positions are geodetic `[lat, lng, h]`.
 - **Separation between UAVs**: `findInterRouteCollisions` (see Known gaps) over the tasks, projected to a local plane.
   A conflict is an **ERROR** (the mission is not loaded): one per pair of tasks, the tightest leg pair plus how many there
@@ -1245,7 +1259,7 @@ When modifying mission flow, check all of:
 
 1. State machine definition (`models/mission/missionSM.js` / `missionExecutionSM.js`)
 2. Command handlers in `models/commands/commands.js`
-3. The dispatcher's readiness rules (`models/mission/taskDispatcher.js`) and the two flows in `models/mission/mission.js` (`initMission`, `loadMissionManual`/`commandMissionManual`)
+3. The dispatcher's readiness rules (`models/mission/taskDispatcher.js`) and the launch in `models/mission/mission.js` (`launchPlan`, `commandMissionManual`)
 4. Every task must end in a terminal status on every path (success, failure, cancel, restart): a task left in `init` of a dead mission keeps its device "busy" for new mission requests forever
 
 ### ROS Message Handling
@@ -1452,7 +1466,7 @@ que todavía use el estado dentro de una expresión sigue funcionando en la vist
 - `WS_PING_INTERVAL_MS` / `WS_POSITIONS_INTERVAL_MS` / `WS_STATE_INTERVAL_MS`: client WS timers (heartbeat, position-batch flush, server-state broadcast)
 - `DEVICE_CHECK_INTERVAL_MS` / `DEVICE_UPDATE_INTERVAL_MS` / `DEVICE_TIMEOUT_MS`: device health-check cadence and OFFLINE threshold
 - `BATTERY_LOW_PERCENT` (default 20) / `BATTERY_LOW_RESET_MARGIN` (5): a `battery_low` Event fires once when a device's battery drops below the limit (reducer in `positionReducers.js`) and re-arms after climbing back to limit + margin. `connection_lost` fires once when a device goes ONLINE → OFFLINE (`DeviceHealthMonitor`: position timeout or the transport's last will). Both are Event types of their own, not a severity: the client maps them (`eventSeverity`, `eventStyle.js`)
-- `BATTERY_MIN_TAKEOFF_PERCENT` (default 30): the lowest battery a task may take off with; a device model's `min_takeoff_battery` (%) wins, and a task's `min_battery` raises it for that task. `missionValidator.batteryProblems` is a LAUNCH rule: an ERROR when the task is loaded on the vehicle (`commandsModel.sendToDevice`, so every dispatched task is checked again with the battery of that moment), only a WARNING while planning (`missionProblems`: Validate, preview, `initMission`). A vehicle already in the air is not checked, and **no reading is not checked either: it fails open** so devices without battery telemetry still fly. "No reading" is `attributes.batteryLevel` null (what the position cache holds until the first sample), absent or not a number; **a 0 IS a reading** and is refused, so a source that always reports 0 % does not take off (the operator's override below is the way out; the automatic flow has none). The operator can take off anyway only through `POST /missions/load?allowLowBattery=true` (the QUERY, never the body: the body is the mission, which a planner or the LLM writes), which `loadMissionManual` passes as the SECOND argument of `sendCommand` (`POST /commands/send` hands `req.body` over as the first one, so no body can carry it). It covers the roots loaded by that request; the automatic flow has no override
+- `BATTERY_MIN_TAKEOFF_PERCENT` (default 30): the lowest battery a task may take off with; a device model's `min_takeoff_battery` (%) wins, and a task's `min_battery` raises it for that task. `missionValidator.batteryProblems` is a LAUNCH rule: an ERROR when the task is loaded on the vehicle (`commandsModel.sendToDevice`, so every dispatched task is checked again with the battery of that moment), only a WARNING while planning (`missionProblems`: Validate, preview, a launch before it loads anything). A vehicle already in the air is not checked, and **no reading is not checked either: it fails open** so devices without battery telemetry still fly. "No reading" is `attributes.batteryLevel` null (what the position cache holds until the first sample), absent or not a number; **a 0 IS a reading** and is refused, so a source that always reports 0 % does not take off (the operator's override below is the way out; the automatic flow has none). The operator can take off anyway only through `POST /missions/load?allowLowBattery=true` (the QUERY, never the body: the body is the mission, which a planner or the LLM writes), which `launchPlan` passes as the SECOND argument of `sendCommand` (`POST /commands/send` hands `req.body` over as the first one, so no body can carry it). It covers the roots loaded by that request; the automatic flow has no override
 - `WP_ACCEPTANCE_RADIUS_M`: how close (m) to a waypoint counts as reached in `missionWpTracking` (default 2). A device model's `wp_acceptance_radius` wins: a fixed wing cannot pass within 2 m of a waypoint
 - `TELEMETRY_CHECK_INTERVAL_MS` / `TELEMETRY_SLOT_TIMEOUT_MS`: per-slot telemetry watchdog tick (default 2s) and silence threshold (default 5s; per slot: `timeout_s`)
 - `RADIO_AP_HOST`: IP of the GCS's Ubiquiti access point, polled over SNMP for each drone's SNR. **Empty (default) = off**. `RADIO_AP_COMMUNITY` (default `public`), `RADIO_SNMP_VERSION` (`1` default, `2c`: the 2018 AirOS 8 answers v1 only), `RADIO_POLL_INTERVAL_MS` (3000), `RADIO_SNMP_TIMEOUT_MS` (2000). See Radio link quality

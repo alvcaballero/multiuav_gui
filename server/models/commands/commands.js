@@ -69,7 +69,7 @@ export class commandsModel {
   // command_schema  4. el encoder del endpoint arma el mensaje  5. el gateway del protocolo lo
   // manda por ESE endpoint. Un command local (SetLocalOrigin) corre en el server, sin endpoint.
   // LoadMission/CommandMission son POR-DEVICE: el fan-out de flota + plan/mission/tasks vive
-  // en missionModel (flujo manual) o initMission + missionExecutionSM (flujo automático).
+  // en missionModel.launchPlan (raíces de una misión que espera la orden) y missionExecutionSM (el resto).
   // `options` is the SECOND argument on purpose: `POST /commands/send` hands `req.body` over as the first one, so a flag
   // inside it would be reachable by any caller of the API (the MCP, the LLM). Only server code passes `options`.
   static async sendCommand({ deviceId, type, attributes }, { allowLowBattery = false } = {}) {

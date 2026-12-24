@@ -41,6 +41,8 @@ const { reducer: missionReducerBase, actions } = createSlice({
     description: '',
     home: null,
     route: [],
+    // The stored plan `route` comes from, `{ id, route }`, or null: see savedPlanIdOf (missionConvert.js)
+    savedPlan: null,
     attributes: {},
     selectpoint: { id: -1 },
     groupRouteMode: false,
@@ -79,11 +81,18 @@ const { reducer: missionReducerBase, actions } = createSlice({
       state.description = action.payload.description || '';
 
       state.route = RuteConvert(action.payload);
+      state.savedPlan = null;
       state.routeSpeedMeta = {};
 
       if (state.route.length > 0) {
         state.home = state.route[0].wp[0].pos;
       }
+    },
+    // `route` is the stored plan `planId`: by default the one just put in the editor; after a load, the one that was
+    // sent (an edit made meanwhile then counts as an edit). Never taken from the data of a plan (a file, an LLM).
+    planSaved(state, action) {
+      const { planId, route = state.route } = action.payload;
+      state.savedPlan = { id: planId, route };
     },
     clearMission(state) {
       state.name = 'Mission no loaded';
@@ -446,7 +455,9 @@ const { reducer: missionReducerBase, actions } = createSlice({
         const CATALOG_WP_KEYS = ['speed', 'gimbal', 'mode_turn'];
         for (const wp of route.wp ?? []) {
           for (const key of CATALOG_WP_KEYS) {
-            if (key in wp && !allowedWp.has(key)) {
+            // Not `key in wp`: RuteConvert leaves `gimbal: undefined`, and dropping that would count as an edit
+            // (savedPlan) of a plan nobody touched.
+            if (wp[key] !== undefined && !allowedWp.has(key)) {
               delete wp[key];
             }
           }

@@ -51,7 +51,7 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     camino completo y devuelve el plan con lo que dice el validador, sin crear misión ni mandar nada a un dron
 
 - [ ] **Página de planning: lo que quedó tras la revisión** (`client/src/pages/PlanningPage.jsx`, `components/planning/`)
-  - El modo de fin de misión no se elige: `decodeMissionRequest` fija `landing_mode = 2` (aterrizar). Si hace falta
+  - El modo de fin de misión no se elige: `buildPlannerRequest` fija `landing_mode = 2` (aterrizar). Si hace falta
     otro (volver a casa, quedarse en vuelo), es un setting del tipo de misión en `config.yaml`, y `BaseSettings`
     solo dibuja campos numéricos (un `select` necesita desplegable)
   - "Plan (preview)" deja la petición HTTP abierta hasta que el planner contesta (hasta su `timeoutS`, 120 s): con un
@@ -108,7 +108,7 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 - [ ] **Probar en el navegador el diálogo de warnings al cargar** (Client)
   - `POST /missions/load` ya responde `warnings` y `useLoadMission` los muestra en un diálogo tras cargar (sin los de
     batería baja de las raíces, que se preguntaron antes). Sin probar en el navegador: una misión con un dispositivo
-    inexistente, y que Menu y Navbar lo muestren una sola vez. Las otras vías de carga (`initMission`, MCP) no los
+    inexistente, y que Menu y Navbar lo muestren una sola vez. Las otras vías de carga (flujo automático, MCP) no los
     muestran: el warning solo queda en la respuesta
 
 - [ ] **Validar mientras se edita** (con debounce) y marcar el waypoint con error dentro del editor (Client)
@@ -127,7 +127,7 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
   - Entre dos tramos EN MOVIMIENTO el tiempo solo se compara en el punto de máximo acercamiento (±`TIME_WINDOW`); un
     dron detenido sí se compara por todo su intervalo `[arrive, depart]`. Dos UAVs
     que vuelan en paralelo a menos de `SPATIAL_THRESHOLD` durante un tramo largo se miran en un solo instante
-  - Terreno (`server/models/mission/missionSafety.js`): lo corren el validador de misiones (`/load`, `initMission`,
+  - Terreno (`server/models/mission/missionSafety.js`): lo corren el validador de misiones (todo lanzamiento,
     `/check`, preview) y `POST /missions/validate` (XYZ, necesita `global_origin`). Del `/validate` falta probar con
     el planner_sandbox real: que el gate de eve lea `terrain` / `valid` y que la espera del proveedor no lo alargue
   - El terreno usa opentopodata `eudem25m` (solo Europa, 25 m: una torre o un árbol no aparecen). Falta un proveedor
@@ -158,7 +158,7 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
       probarlo con datos reales, y que `ENUToGeodetic` con un `global_origin.alt` distinto de 0 no corra la altura relativa
 
 - [ ] **Gate de energía antes de ejecutar** (Server)
-  - Hoy `batteryLevel` solo viaja al planner externo como `settings.battery_level` (`server/models/mission/mission.js:404`);
+  - Hoy `batteryLevel` solo viaja al planner externo como `settings.battery_level` (`server/models/mission/requestPlanning.js`);
     `missionValidator.js` no valida energía: nadie comprueba que la misión alcance con la batería actual
   - Falta un modelo de consumo por vehículo (device model) y un check en el validador: estimar energía por ruta
     (distancia, velocidad, altura) contra `batteryLevel` más reserva de retorno a base

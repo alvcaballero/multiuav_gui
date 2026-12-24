@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import { plannersRouter } from '../../routes/planners.js';
 import { plannersRegistry, PLANNER_ERROR } from '../../models/planners/plannersRegistry.js';
-import { missionModel, REQUEST_ERROR, MissionRequestError } from '../../models/mission/mission.js';
+import { missionModel } from '../../models/mission/mission.js';
+import { requestPlanningModel, REQUEST_ERROR, MissionRequestError } from '../../models/mission/requestPlanning.js';
 import { missionController } from '../../controllers/mission.js';
 import { planningController } from '../../controllers/planning.js';
 import { eventsController } from '../../controllers/events.js';
@@ -92,7 +93,7 @@ describe('GET /api/planners', () => {
 });
 
 describe('POST /api/missions/requests: the planner it names', () => {
-  const requestMission = (result = { status: 'OK' }) => mock.method(missionModel, 'requestMission', async () => result);
+  const requestMission = (result = { status: 'OK' }) => mock.method(requestPlanningModel, 'request', async () => result);
 
   test('passes the named planner on, and none when it is not named', async () => {
     const spy = requestMission();
@@ -137,7 +138,7 @@ describe('POST /api/missions/requests: the planner it names', () => {
   });
 });
 
-describe('missionModel.requestMission: choosing and recording the planner', () => {
+describe('requestPlanningModel.request: choosing and recording the planner', () => {
   // No database: the rows it would create are recorded, and the planner is not really asked.
   const stub = () => {
     const created = []; // the requests
@@ -151,14 +152,14 @@ describe('missionModel.requestMission: choosing and recording the planner', () =
     const started = [];
     mock.method(planningController, 'startPlanning', (job) => started.push(job));
     const decoded = [];
-    mock.method(missionModel, 'decodeMissionRequest', async (args) => {
+    mock.method(requestPlanningModel, 'buildPlannerRequest', async (args) => {
       decoded.push(args);
       return { id: args.id, case: args.missionType.case, devices: [{ id: 'uav_1' }] };
     });
     return { created, started, decoded };
   };
   const request = (extra = {}) =>
-    missionModel.requestMission({ id: 7, name: 'm', objetivo: '1', locations: [], ...extra });
+    requestPlanningModel.request({ id: 7, name: 'm', objetivo: '1', locations: [], ...extra });
 
   test('without a planner named, the default one plans it and its id is kept with the request', async () => {
     const { created, started, decoded } = stub();
@@ -208,7 +209,7 @@ describe('missionModel.requestMission: choosing and recording the planner', () =
       [{ devices: [] }, /No hay dispositivos disponibles/],
     ]) {
       const { created, started } = stub();
-      missionModel.decodeMissionRequest.mock.mockImplementation(async () => answer);
+      requestPlanningModel.buildPlannerRequest.mock.mockImplementation(async () => answer);
       assert.deepEqual(await request(), { status: 'ERROR', requestId: 77 });
       assert.equal(created[0].status, REQUEST_STATUS.REFUSED);
       assert.equal(created[0].planner, 'towers');
@@ -268,7 +269,7 @@ describe('GET /api/planners?missionType=: which ones can be picked for a mission
   });
 });
 
-describe('missionModel.previewMission: the plan, with no mission and nothing sent', () => {
+describe('requestPlanningModel.preview: the plan, with no mission and nothing sent', () => {
   afterEach(() => mock.restoreAll());
   const plan = {
     tasks: [
@@ -284,7 +285,7 @@ describe('missionModel.previewMission: the plan, with no mission and nothing sen
   };
 
   // No database and no real planner: `startPlanning` answers with `outcome`; the rows it must NOT create are watched.
-  // `decoded: null` is what decodeMissionRequest gives when no base has a device. Mock a method ONCE per test:
+  // `decoded: null` is what buildPlannerRequest gives when no base has a device. Mock a method ONCE per test:
   // restoring two stacked mocks of the same method leaves the first one in place.
   const stub = ({ outcome = [plan, undefined], devices = [{ id: 'uav_1' }], decoded = 'request' } = {}) => {
     const spies = {
@@ -292,7 +293,7 @@ describe('missionModel.previewMission: the plan, with no mission and nothing sen
       decoded: [],
       started: [],
     };
-    mock.method(missionModel, 'decodeMissionRequest', async (args) => {
+    mock.method(requestPlanningModel, 'buildPlannerRequest', async (args) => {
       spies.decoded.push(args);
       return decoded === null ? null : { id: args.id, case: args.missionType.case, devices };
     });
@@ -303,7 +304,7 @@ describe('missionModel.previewMission: the plan, with no mission and nothing sen
     mock.method(devicesController, 'getByName', async () => null);
     return spies;
   };
-  const preview = (extra = {}) => missionModel.previewMission({ name: 'm', objetivo: '0', locations: [], ...extra });
+  const preview = (extra = {}) => requestPlanningModel.preview({ name: 'm', objetivo: '0', locations: [], ...extra });
 
   test('plans like a request and returns the plan with its format version, creating no mission', async () => {
     const spies = stub();
@@ -396,7 +397,7 @@ describe('POST /api/missions/preview', () => {
     });
 
   test('returns what the model planned and passes the request on, assignments renamed for the planner request', async () => {
-    const spy = mock.method(missionModel, 'previewMission', async () => ({
+    const spy = mock.method(requestPlanningModel, 'preview', async () => ({
       planner: 'towers',
       plan: { tasks: [] },
       problems: [],
@@ -414,7 +415,7 @@ describe('POST /api/missions/preview', () => {
   });
 
   test('a malformed request is a 400 before anything is planned', async () => {
-    const spy = mock.method(missionModel, 'previewMission', async () => ({}));
+    const spy = mock.method(requestPlanningModel, 'preview', async () => ({}));
     for (const [body, code] of [
       [{ planner: 5 }, 'INVALID_PLANNER'],
       [{ locations: 'x' }, 'INVALID_LOCATIONS'],
@@ -439,7 +440,7 @@ describe('POST /api/missions/preview', () => {
       [REQUEST_ERROR.PLANNING_TIMEOUT]: 504,
     };
     for (const [code, status] of Object.entries(expected)) {
-      mock.method(missionModel, 'previewMission', async () => {
+      mock.method(requestPlanningModel, 'preview', async () => {
         throw new MissionRequestError(code, `because ${code}`);
       });
       const response = await previewRequest({});
@@ -450,7 +451,7 @@ describe('POST /api/missions/preview', () => {
   });
 
   test('an unexpected error is a 500, not a crash', async () => {
-    mock.method(missionModel, 'previewMission', async () => {
+    mock.method(requestPlanningModel, 'preview', async () => {
       throw new Error('disk on fire');
     });
     const response = await previewRequest({});
@@ -459,7 +460,7 @@ describe('POST /api/missions/preview', () => {
   });
 });
 
-describe('decodeMissionRequest: the settings of an assignment', () => {
+describe('buildPlannerRequest: the settings of an assignment', () => {
   afterEach(() => mock.restoreAll());
   const device = {
     id: 1,
@@ -473,7 +474,7 @@ describe('decodeMissionRequest: the settings of an assignment', () => {
     mock.method(devicesController, 'getAllDevices', async () => [device]);
     mock.method(missionModel, 'getTasks', async () => []);
     mock.method(positionsController, 'getByDeviceId', async () => null);
-    return missionModel.decodeMissionRequest({
+    return requestPlanningModel.buildPlannerRequest({
       id: 1,
       name: 'm',
       locations: [],

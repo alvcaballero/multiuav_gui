@@ -314,7 +314,13 @@ them — see `server/CLAUDE.md` › Mission Planning System). The client side:
   - The "Depends on" field only offers the OTHER routes. Everything else about the graph
     (cycles, two unordered tasks on one UAV) is validated by the server on load; its `400`
     message is shown to the user — don't duplicate those rules here.
-- **Wire format:** `commandLoadMission` always sends `{ tasks }` built by `routesToTasks`
+- **A stored plan nobody edited is flown by its id** (`{ planId }`), so flying it again does not store a copy.
+  `state.mission.savedPlan` = `{ id, route }`, set by `planSaved` when a stored plan enters the editor
+  (`missionPlanLoader`, the server's `missionPlan` push) and after a load; `savedPlanIdOf` compares its `route` with
+  the current one BY REFERENCE: any reducer that changes a route makes it an edit, with nothing to remember. So a
+  reducer must not write a route when nothing changes (a `delete` of an absent value counts). `updateMission` clears
+  it, and the id is never read from the data of a plan (a file or an LLM could carry another one).
+- **Wire format:** otherwise `commandLoadMission` sends `{ tasks }` built by `routesToTasks`
   (`common/util/missionConvert.js`); `RuteConvert` reads `tasks[]` (v4), `route[]` (v3) and legacy.
   A route keeps its task's `altitude_ref` (`TASK_META`): absent = heights over the takeoff point, which is what
   the editor writes; dropping an `amsl` would fly that plan its home altitude too high

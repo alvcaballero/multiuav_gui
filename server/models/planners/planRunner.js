@@ -1,9 +1,9 @@
 import { missionLogger as logger } from '../../common/logger.js';
 
 // Asks a planner for a plan and waits for it. The planner owns NO mission-editing logic: whatever the
-// outcome, `onResult` is called ONCE with the plan, or with null and why, and the caller (initMission)
-// decides what comes of it. The `id` of a job is not the id of any row: see nextPlanningJobId in
-// models/mission/mission.js. Polling cadence is the runner's; how long to wait is the planner's `timeoutS`.
+// outcome, `onResult` is called ONCE with the plan, or with null and why, and the caller
+// (requestPlanningModel.onPlan) decides what comes of it. The `id` of a job is not the id of any row: see
+// nextPlanningJobId in models/mission/requestPlanning.js. Polling cadence is the runner's; how long to wait is the planner's `timeoutS`.
 
 const POLL_MS = 10000;
 
@@ -19,7 +19,7 @@ export function createPlanRunner({ pollMs = POLL_MS, log = logger } = {}) {
     if (!job) return;
     clearInterval(job.timer);
     jobs.delete(id);
-    // onResult is initMission, designed never to reject; this only keeps a bug of a caller from becoming an
+    // onResult is requestPlanningModel.onPlan, designed never to reject; this only keeps a bug of a caller from becoming an
     // unhandled rejection of a detached timer.
     Promise.resolve(job.onResult(plan, opts)).catch((err) =>
       log.error(`plan result of ${id} was not handled: ${err.message}`)

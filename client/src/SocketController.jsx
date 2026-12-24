@@ -132,8 +132,10 @@ const SocketController = () => {
         dispatch(chatActions.setChatBusy(data.chatBusy));
       }
       if (data.missionPlan) {
-        console.log(data.missionPlan);
-        dispatch(missionActions.updateMission(data.missionPlan));
+        const { planId, ...plan } = data.missionPlan;
+        dispatch(missionActions.updateMission(plan));
+        // The server says it only for a plan it has stored.
+        if (planId != null) dispatch(missionActions.planSaved({ planId }));
         // Server pushed a mission into the editor — drop any active selection.
         dispatch(activeMissionsActions.selectMission(null));
       }

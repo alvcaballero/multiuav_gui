@@ -10,7 +10,7 @@ import { missionLogger as logger } from '../common/logger.js';
 import { deviceModelsModel } from './deviceModels/deviceModels.js';
 import { requirementProblems } from './planningRequirements.js';
 
-// Each mission type says which vehicle types and capabilities can fly it (decodeMissionRequest
+// Each mission type says which vehicle types and capabilities can fly it (buildPlannerRequest
 // filters on them).
 const planningProblems = requirementProblems(configPlanning, Object.keys(deviceModelsModel.getCapabilities()));
 if (planningProblems.length) {

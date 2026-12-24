@@ -65,6 +65,12 @@ export const routesToTasks = (routes) =>
     };
   });
 
+// The stored plan (MissionPlan id) the editor shows, or null once it was edited or if it never was one. `savedPlan`
+// keeps the very `route` the plan was loaded with: Redux (immer) gives a new one on any change, so the same reference
+// means nobody touched it. An edit undone by hand counts as an edit: it only costs storing one more plan.
+export const savedPlanIdOf = ({ savedPlan, route }) =>
+  savedPlan && savedPlan.route === route ? savedPlan.id : null;
+
 export const RuteConvertv3 = (route) => {
   const rt = [];
   let latlongError = false;

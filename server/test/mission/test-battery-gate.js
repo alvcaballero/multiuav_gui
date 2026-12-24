@@ -97,8 +97,8 @@ describe('planning is not launching', () => {
 describe('who can ask to take off anyway', () => {
   test('only the query of POST /missions/load: a flag in the body (the mission is the body) is not theirs', async () => {
     const calls = [];
-    const real = missionModel.loadMissionManual;
-    missionModel.loadMissionManual = async (_mission, options) => {
+    const { launchNewPlan, launchPlan } = missionModel;
+    missionModel.launchNewPlan = missionModel.launchPlan = async (_plan, options) => {
       calls.push(options.allowLowBattery);
       return {};
     };
@@ -108,10 +108,12 @@ describe('who can ask to take off anyway', () => {
       await missionController.loadMissionManual({ body: { mission: { tasks: [], allowLowBattery: true } }, query: {} }, res);
       await missionController.loadMissionManual({ body: { tasks: [] }, query: { allowLowBattery: 'yes' } }, res);
       await missionController.loadMissionManual({ body: { tasks: [] }, query: { allowLowBattery: 'true' } }, res);
+      await missionController.loadMissionManual({ body: { planId: 1, allowLowBattery: true }, query: {} }, res);
+      await missionController.loadMissionManual({ body: { planId: 1 }, query: { allowLowBattery: 'true' } }, res);
     } finally {
-      missionModel.loadMissionManual = real;
+      Object.assign(missionModel, { launchNewPlan, launchPlan });
     }
-    assert.deepEqual(calls, [false, false, false, true]);
+    assert.deepEqual(calls, [false, false, false, true, false, true]);
   });
 
   test('the command endpoint hands the body over as the FIRST argument and nothing as the options', async () => {

@@ -1,4 +1,4 @@
-import { routesToTasks } from './missionConvert';
+import { routesToTasks, savedPlanIdOf } from './missionConvert';
 import { CommandType } from './commandTypes';
 import { lowBatteryOfRoots } from './lowBattery';
 
@@ -25,12 +25,8 @@ export const commandMission = async (missionId) => {
   throw new Error('Error in commandMission: ' + (await response.text()));
 };
 
-// Load a mission: creates MissionPlan + Mission + every task, and loads the root
-// tasks (no dependencies) on their devices. The editor's routes are sent as tasks[]
-// so dependencies of a plan loaded from a task graph survive the round trip.
-// Returns { missionId, planId, results: [{ deviceId, name, taskKey, state, msg }] }.
 // What the server would refuse in this mission, without loading it (the editor's Validate button):
-// the SAME body commandLoadMission sends, checked by the same validator the load runs. Resolves to
+// the tasks on screen, checked by the same validator the load runs. Resolves to
 // { ok, problems: [{ level: 'error' | 'warning', task, device, wp, field, message }] }.
 export const checkMission = async (missions) => {
   const data = { name: missions.name, tasks: routesToTasks(missions.route) };
@@ -57,10 +53,16 @@ export const lowBatteryProblems = async (missions) => {
   }
 };
 
+// Load a mission: creates Mission + every task, and loads the root tasks (no dependencies) on their devices.
+// A stored plan nobody edited is flown by its id; anything else is sent as tasks[] (so the dependencies of a plan
+// loaded from a task graph survive the round trip) and the server stores it as a new plan.
+// Returns { missionId, planId, results: [{ deviceId, name, taskKey, state, msg }], warnings }.
 // `allowLowBattery`: the operator confirmed taking off under the battery minimum. It goes in the QUERY: the body is the
 // mission itself, which a planner or the LLM may write (the server reads it only from the query).
 export const commandLoadMission = async (missions, { allowLowBattery = false } = {}) => {
-  const data = { name: missions.name, tasks: routesToTasks(missions.route) };
+  const planId = savedPlanIdOf(missions);
+  const data =
+    planId != null ? { planId } : { name: missions.name, tasks: routesToTasks(missions.route) };
 
   const response = await fetch(
     `/api/missions/load${allowLowBattery ? '?allowLowBattery=true' : ''}`,

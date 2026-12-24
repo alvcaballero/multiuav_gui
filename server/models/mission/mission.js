@@ -1,8 +1,6 @@
 import { devicesController } from '../../controllers/devices.js';
-import { positionsController } from '../../controllers/positions.js';
 import { missionSMModel } from './missionSM.js';
 import { ExtAppController } from '../../controllers/ExtApp.js';
-import { planningController } from '../../controllers/planning.js';
 import { filesController } from '../../controllers/files.js';
 import { eventsController } from '../../controllers/events.js';
 import { commandsController } from '../../controllers/commands.js';
@@ -10,11 +8,8 @@ import { sleep, withRetry } from '../../common/utils.js';
 import sequelize from '../../common/sequelize.js';
 import { Op } from 'sequelize';
 import { eventBus, EVENTS } from '../../common/eventBus.js';
-import { convertMissionXYZToLatLong, convertMissionBriefingToXYZ } from './coordinateConverter.js';
 import { missionLogger as logger } from '../../common/logger.js';
 import {
-  DEVICE_STATUS,
-  REQUEST_STATUS,
   MISSION_STATUS,
   TASK_STATUS,
   MISSION_ALIVE_STATUS,
@@ -23,57 +18,29 @@ import {
   TASK_FAILED_STATUS,
 } from '../../config/status.js';
 import { missionRequestModel } from './missionRequest.js';
-import { normalizeMission, missionForTask, TASK_GRAPH_VERSION } from './taskGraph.js';
-import { assertMissionValid, missionProblems, formatProblem, PROBLEM_LEVEL } from './missionValidator.js';
-import { terrainProvider } from '../terrain/terrainProvider.js';
+import { missionPlanModel } from './missionPlan.js';
+import { missionForTask } from './taskGraph.js';
 import { taskDispatcher } from './taskDispatcher.js';
 import { CommandType } from '../../config/commandTypes.js';
 import { commandsModel } from '../commands/commands.js';
-import { deviceModelsModel } from '../deviceModels/deviceModels.js';
-import { requirementsOf } from '../planningRequirements.js';
-import { deviceMismatch, leanMissionProfile } from '../planners/plannerSupport.js';
-import { categoryModel } from '../category.js';
 
-// Why requestMission refused a request the caller can fix, besides the PLANNER_ERROR codes of the planners registry.
-export const REQUEST_ERROR = Object.freeze({
-  UNKNOWN_MISSION_TYPE: 'UNKNOWN_MISSION_TYPE',
-  // Only for previewMission, which answers with an error and stores nothing:
-  NO_BASES: 'NO_BASES', // no base assigned to a device
-  NO_DEVICES: 'NO_DEVICES', // no device can fly this mission with this planner (offline, busy, unable)
-  PLANNING_FAILED: 'PLANNING_FAILED', // the planner refused the request, failed, or gave nothing usable
-  PLANNING_TIMEOUT: 'PLANNING_TIMEOUT', // the planner did not answer in its `timeoutS`
-});
-
-/** A request previewMission refuses; `code` is a REQUEST_ERROR or a PLANNER_ERROR (see controllers/mission.js). */
-export class MissionRequestError extends Error {
-  constructor(code, message) {
-    super(message);
-    this.name = 'MissionRequestError';
-    this.code = code;
+/** The plan to launch does not exist. */
+export class PlanNotFoundError extends Error {
+  constructor(planId) {
+    super(`MissionPlan ${planId} not found`);
+    this.name = 'PlanNotFoundError';
+    this.status = 404;
   }
 }
 
-// The id a planning is sent to the planner under, NEVER used twice, not even after a restart or with a new database.
-// It is not a primary key on purpose: Smart-Flies keeps every plan on disk by this id and answers with it at once,
-// so an id used again would give back (and fly) the old plan before the new one is computed.
-let lastPlanningJobId = 0;
-const nextPlanningJobId = () => {
-  lastPlanningJobId = Math.max(lastPlanningJobId + 1, Date.now());
-  return lastPlanningJobId;
-};
-
-// externalId -> the promise of the request being taken (see requestMission).
-const requestsComingIn = new Map();
-
-// The cached position of a device (battery, flight phase): what the validator's battery check reads.
-const positionOfDevice = (device) => positionsController.getByDeviceId(device.id);
-
-// Plans are stored as received, tagged with their format: consumers (client RuteConvert)
-// parse route[] as '3' and tasks[] as '4'.
-const withFormatVersion = (missionData) => ({
-  ...missionData,
-  version: missionData.tasks ? TASK_GRAPH_VERSION : '3',
-});
+/** A launch that failed AFTER creating its mission: that mission (`missionId`) already says why. */
+export class MissionLaunchError extends Error {
+  constructor(missionId, cause) {
+    super(cause.message, { cause });
+    this.name = 'MissionLaunchError';
+    this.missionId = missionId;
+  }
+}
 
 /**
  * @typedef Mission
@@ -160,15 +127,6 @@ export class missionModel {
   // round-trip.
   static emitTaskSignals(task, signals = {}) {
     eventBus.emitSafe(EVENTS.TASK_UPDATED, { ...task, ...signals });
-  }
-
-  static async broadcastMission(mission) {
-    const hasPlan = (mission?.route?.length ?? 0) > 0 || (mission?.tasks?.length ?? 0) > 0;
-    if (!hasPlan) {
-      return { success: false };
-    }
-    eventBus.emitSafe(EVENTS.MISSION_PLAN_SHOWN, { ...mission, name: mission.name ? mission.name : 'name' });
-    return { success: true };
   }
 
   static async createMission({
@@ -279,387 +237,116 @@ export class missionModel {
   }
 
   /**
-   * The request the planner gets: the devices that can fly this mission type WITH this planner (both must agree:
-   * what the mission type needs of a device and what the planner needs of it) and, for each, what it is and which
-   * mission keys it can carry.
-   * @param {object} args
-   * @param {object} args.missionType the entry of config/planning/config.yaml (`planningController.getMissionType`)
-   * @param {{ id: string, manifest?: object }} args.planner the planner it goes to (`planningController.selectPlanner`)
-   * @param {object[]} [args.assignments] the device ↔ base pairs to plan with, `{ devices: { id }, base: { id,
-   *   latitude, longitude }, settings }` (what `getBasesSettings` returns). Without them, the ones saved.
+   * Launches a stored plan: the ONE way a plan becomes a mission, whoever asks for it. Each call is a new mission of
+   * the same plan, checked again now: the fleet may have changed since the plan was saved.
+   * @param {number} planId
+   * @param {object} [options]
+   * @param {string} [options.trigger] who asked for it ('manual' | 'automatic'), kept with the mission
+   * @param {string} [options.name] name of the mission
+   * @param {boolean} [options.awaitCommand] true (the default: nothing takes off unless told to): the root tasks are
+   *   loaded on their vehicles and the mission waits in INIT for commandMissionManual. False: it starts on its own,
+   *   through the dispatcher.
+   * @param {boolean} [options.allowLowBattery] the operator's explicit "take off anyway", only for the roots loaded
+   *   by THIS call. The tasks the dispatcher loads (dependents, and a mission that starts on its own) are always
+   *   checked.
+   * @returns {Promise<{ missionId: number, planId: number, results: object[], warnings: object[] }>} `results`: one
+   *   per root loaded (empty when it starts on its own); `warnings`: what the validator found and did not refuse
+   * @throws {PlanNotFoundError} and what missionPlanModel.assertFlyable throws, with nothing created;
+   *   {MissionLaunchError} once there is a mission
    */
-  static async decodeMissionRequest({ id, name, locations, meteo, missionType, planner, assignments }) {
-    let missionRequest = {};
-    missionRequest.id = id;
-    missionRequest.name = name ? name : 'automatic';
-    missionRequest.locations = locations;
-    missionRequest.case = missionType.case;
-    missionRequest.meteo = meteo;
-
-    let devices = await devicesController.getAllDevices();
-    // get settings of the requested objective
-    let param = missionType.data;
-    const requirements = requirementsOf(param);
-    let auxconfig = {};
-    Object.keys(param['settings']).forEach((key1) => {
-      auxconfig[key1] = param['settings'][key1].default;
-    });
-    logger.debug(`param devices: ${JSON.stringify(param['devices'])}`);
-
-    let baseSettings = assignments ?? (await planningController.getBasesSettings());
-    if (!baseSettings || baseSettings.length === 0) {
-      logger.warn('no base assignments found');
-      return null;
-    }
-    let devicesSettings = [];
-    for (const setting of baseSettings) {
-      logger.debug(`bases setting: ${JSON.stringify(setting)}`);
-      let config = { settings: {} };
-      let myDevice = Object.values(devices).find((device) => device.id == setting.devices.id);
-      // The settings of this assignment (the operator's) over the defaults of the mission type; only keys the
-      // mission type knows, so a stale key saved with the assignment never reaches the planner.
-      const own = setting.settings && typeof setting.settings === 'object' ? setting.settings : {};
-      for (const value of Object.keys(auxconfig)) {
-        value !== 'base' ? (config.settings[value] = own[value] ?? auxconfig[value]) : null;
-      }
-      // filter devices are online
-      if (myDevice == null || myDevice.status === DEVICE_STATUS.OFFLINE) {
-        logger.info(`device ${myDevice?.name ?? 'unknown'} is not online, skipped`);
-        continue;
-      }
-      // verify the device can fly this mission type with this planner (its vehicle type and capabilities)
-      const vehicle = deviceModelsModel.planningProfileOf(myDevice);
-      const mismatch = deviceMismatch({ vehicle, missionRequirements: requirements, planner, missionType });
-      if (mismatch) {
-        logger.info(`device ${myDevice.name} cannot fly this mission with planner ${planner.id}: ${mismatch}, skipped`);
-        continue;
-      }
-      // filter devices are free
-      // INIT counts as busy: the device is already committed to a task of a live mission.
-      const busyTasks = await this.getTasks({
-        deviceId: myDevice.id,
-        status: [TASK_STATUS.INIT, ...TASK_ACTIVE_STATUS],
-      });
-      if (busyTasks.length > 0) {
-        logger.info(`device ${myDevice.name} is busy`);
-        continue;
-      }
-
-      config.id = myDevice.name;
-      config.category = myDevice.category;
-      // What the device is and its model's numbers: the planner plans with these over its own
-      // (docs/decisions/vehicle-platforms.md › F6). `category` stays for a planner that does not
-      // read it yet.
-      // Not the obstacle sensors: Smart-Flies is a high-level planner, it does not avoid obstacles.
-      const { obstacle_sensor: _obstacleSensor, ...vehicleForPlanner } = vehicle;
-      config.vehicle = vehicleForPlanner;
-      // What its mission may carry (its interface ∩ its vehicle): a plan with any other key is refused by
-      // missionValidator, so the planner writes only these. Absent when the interface has no profile.
-      const missionProfile = leanMissionProfile(
-        categoryModel.missionProfile(myDevice.category, deviceModelsModel.missionRestrictionOf(myDevice))
-      );
-      if (missionProfile) config.missionProfile = missionProfile;
-      // The external planner expects exactly [latitude, longitude, id] (see
-      // server/test/api/json/missionRequest*.json) — build it explicitly
-      // instead of Object.values(), whose order/length depends on the shape
-      // of `setting.base` (a Sequelize Base instance has more fields now).
-      config.settings.base = setting.base
-        ? [setting.base.latitude, setting.base.longitude, setting.base.id]
-        : [];
-      config.settings.landing_mode = 2;
-      let uavData = await positionsController.getByDeviceId(myDevice.id);
-      logger.debug(`uavData: ${JSON.stringify(uavData)}`);
-      if (uavData && uavData?.attributes?.batteryLevel) {
-        if (!Number.isNaN(Number.parseFloat(uavData.attributes.batteryLevel))) {
-          logger.debug(`device ${myDevice.name} battery ${uavData.attributes.batteryLevel}`);
-          config.settings.battery_level = uavData.attributes.batteryLevel / 100;
-        }
-      }
-      devicesSettings.push(config);
-    }
-    missionRequest.devices = devicesSettings.filter((item) => item != null);
-    logger.info(
-      `MissionRequest ${missionRequest.id} ${missionRequest.name} ${missionRequest.case} devices: ${missionRequest.devices.map((item) => item.id).flat()}`
-    );
-    logger.debug(`missionRequest devices: ${JSON.stringify(missionRequest.devices)}`);
-    logger.debug(`missionRequest locations: ${JSON.stringify(missionRequest.locations)}`);
-    return missionRequest;
+  static async launchPlan(planId, options) {
+    const plan = await missionPlanModel.get(planId);
+    if (!plan) throw new PlanNotFoundError(planId);
+    return await this._launch(plan, await missionPlanModel.assertFlyable(plan.missionData), options);
   }
 
-  // Stores what was asked (MissionRequest) and sends it to a planner. The mission is created only when its plan
-  // arrives (initMission): a request that gets no plan leaves no mission behind.
-  // `id` is the one the requesting external system (ExtApp) gave it, kept as `externalId`; ours autoincrements.
-  // Returns `{ status: 'OK' | 'ERROR', requestId }`.
-  // `planner` (optional) is the id of the planner that must plan it (planners.yaml); without it, the default one.
-  // A refusal that the caller can fix (unknown mission type, planner unknown / down / not planning this type) comes
-  // back as `{ status: 'ERROR', error: { code, message } }`: the controller answers it with an HTTP error.
-  // `assignments` (optional, see decodeMissionRequest): the device ↔ base pairs to plan with instead of the saved ones.
-  static async requestMission({ id: rawExternalId, ...asked }) {
-    logger.info('requestMission');
-
-    // Normalize the external id to a number at the boundary. The column is INTEGER but
-    // SQLite is loosely typed: if the external system posts the id as a string ("118"),
-    // an un-coerced value would be stored/queried as text and dedup (missionRequestModel.findAlive)
-    // would silently miss a later numeric re-send. Coerce once here so every downstream
-    // use (dedup, persistence, ExtApp addressing) sees the same numeric value. Treat
-    // null/undefined/'' (Number('') is 0, not NaN) as "no external id".
-    const externalId =
-      rawExternalId != null && rawExternalId !== '' && !Number.isNaN(Number(rawExternalId))
-        ? Number(rawExternalId)
-        : null;
-    if (externalId == null) return this._takeRequest({ externalId, ...asked });
-
-    // The same request twice at once (a double click): the second gets the answer of the first, whose row does not
-    // exist yet, so findAlive could not tell.
-    if (!requestsComingIn.has(externalId)) {
-      const taking = this._takeRequest({ externalId, ...asked }).finally(() => requestsComingIn.delete(externalId));
-      requestsComingIn.set(externalId, taking);
-    }
-    return requestsComingIn.get(externalId);
+  /** launchPlan for a plan not stored yet: stores it first, but only if it can fly. */
+  static async launchNewPlan(missionData, { source = 'manual', requestId = null, ...options } = {}) {
+    const flight = await missionPlanModel.assertFlyable(missionData);
+    const plan = await missionPlanModel.create(missionData, { source, requestId });
+    return await this._launch(plan, flight, options);
   }
 
-  static async _takeRequest({ externalId, name, objetivo, locations, meteo, planner: plannerId, assignments }) {
-    // Idempotency: the external system may re-send the same request (same externalId).
-    // Only dedup against one still being planned or flown: a re-send of it must not
-    // spawn a second planning. But a re-send AFTER it ended (refused/failed — e.g. the
-    // first attempt refused because every UAV was busy) is a legitimate new attempt
-    // and must be allowed to re-plan, so we do NOT short-circuit on those.
-    const existing = await missionRequestModel.findAlive(externalId);
-    if (existing) {
-      logger.warn(`requestMission: externalId=${externalId} already active as request ${existing.id}, ignoring re-send`);
-      return { status: 'OK', requestId: existing.id };
-    }
+  static async _launch(
+    plan,
+    { graph, devices, warnings },
+    { trigger = 'manual', name = `${trigger}_${plan.id}`, awaitCommand = true, allowLowBattery = false } = {}
+  ) {
+    const uav = [...devices.values()].map((d) => d.id);
+    // Idempotency: a drone can't have two not-yet-commanded missions at once.
+    // Cancel any INIT mission that overlaps with this load's devices before
+    // creating the new one, so double-clicks / repeated loads don't pile up
+    // orphaned Mission/Task rows or re-send configure_mission redundantly.
+    if (awaitCommand) await this._cancelStaleInitMissions(uav);
 
-    const asked = { externalId, name, objective: objetivo, locations, assignments };
-    const refused = (errorMessage, extra = {}) =>
-      missionRequestModel.create({ ...asked, ...extra, status: REQUEST_STATUS.REFUSED, errorMessage });
-    // Which planner plans it, decided first: with none available there is nothing to build a request for.
-    const refuse = async (code, errorMessage) => {
-      const { id: requestId } = await refused(errorMessage);
-      return { status: 'ERROR', requestId, error: { code, message: errorMessage } };
-    };
-    const missionType = planningController.getMissionType(objetivo);
-    if (!missionType) return refuse(REQUEST_ERROR.UNKNOWN_MISSION_TYPE, `Tipo de misión desconocido: '${objetivo}'`);
-    let planner;
-    try {
-      planner = planningController.selectPlanner(plannerId, missionType);
-    } catch (err) {
-      return refuse(err.code, err.message);
-    }
-
-    const jobId = nextPlanningJobId();
-    const missionRequest = await this.decodeMissionRequest({
-      id: jobId,
+    const { id: missionId } = await this.createMission({
       name,
-      locations,
-      meteo,
-      missionType,
-      planner,
-      assignments,
+      planId: plan.id,
+      trigger,
+      uav,
+      status: awaitCommand ? MISSION_STATUS.INIT : MISSION_STATUS.RUNNING,
     });
-    if (missionRequest == null) {
-      const { id: requestId } = await refused('No hay ningún dispositivo asignado a una base', { planner: planner.id });
-      return { status: 'ERROR', requestId };
-    }
-
-    if (missionRequest.devices.length == 0) {
-      const { id: requestId } = await refused('No hay dispositivos disponibles para ejecutar esta misión', {
-        planner: planner.id,
-        devices: [],
-      });
-      return { status: 'ERROR', requestId };
-    }
-
-    const request = await missionRequestModel.create({
-      ...asked,
-      planner: planner.id,
-      devices: missionRequest.devices,
-    });
-    logger.info(`mission request ${request.id} goes to planner ${planner.id} as job ${jobId}`);
-
-    // Detached: the plan arrives later (or never) and initMission owns what happens then.
-    planningController.startPlanning({
-      id: jobId,
-      planner,
-      missionRequest,
-      onResult: (plan, opts) => this.initMission(request.id, plan, opts),
-    });
-
-    eventsController.addEvent({
-      type: 'info',
-      deviceId: null,
-      attributes: { action: 'MissionRequest', message: 'Received a mission request and sent it to the planner.' },
-    });
-
-    return { status: 'OK', requestId: request.id };
-  }
-
-  /**
-   * Plans a mission request and gives the plan back, WITHOUT storing anything or sending anything to a device:
-   * for the operator to look at it (and then send it by the manual flow). It takes the same road as
-   * `requestMission` (planner choice, candidate devices, `missionProfile`), so what is shown is what would be
-   * planned. It waits for the planner (up to its `timeoutS`) and answers with `{ planner, plan, problems }`:
-   * `problems` are what missionValidator says about the plan (`level` error | warning), the plan is returned
-   * either way so a refused one can still be seen.
-   * @throws {MissionRequestError|import('../planners/plannersRegistry.js').PlannerError}
-   */
-  static async previewMission({ name, objetivo, locations, planner: plannerId, assignments }) {
-    const missionType = planningController.getMissionType(objetivo);
-    if (!missionType) {
-      throw new MissionRequestError(REQUEST_ERROR.UNKNOWN_MISSION_TYPE, `Tipo de misión desconocido: '${objetivo}'`);
-    }
-    const planner = planningController.selectPlanner(plannerId, missionType);
-    const previewId = nextPlanningJobId();
-
-    const missionRequest = await this.decodeMissionRequest({
-      id: previewId,
-      name,
-      locations,
-      meteo: [],
-      missionType,
-      planner,
-      assignments,
-    });
-    if (missionRequest == null) {
-      throw new MissionRequestError(REQUEST_ERROR.NO_BASES, 'No hay ningún dispositivo asignado a una base');
-    }
-    if (missionRequest.devices.length === 0) {
-      throw new MissionRequestError(
-        REQUEST_ERROR.NO_DEVICES,
-        `Ningún dispositivo asignado puede volar esta misión con el planificador ${planner.id} (offline, ocupado o sin lo que pide)`
-      );
-    }
-
-    const { plan, opts } = await new Promise((resolve) => {
-      planningController.startPlanning({
-        id: previewId,
-        planner,
-        missionRequest,
-        onResult: (result, resultOpts) => resolve({ plan: result, opts: resultOpts ?? {} }),
-      });
-    });
-    const hasPlan = (plan?.tasks?.length ?? 0) > 0 || (plan?.route?.length ?? 0) > 0;
-    if (!hasPlan) {
-      if (opts.timedOut) {
-        throw new MissionRequestError(
-          REQUEST_ERROR.PLANNING_TIMEOUT,
-          `El planificador ${planner.id} no respondió en ${planner.timeoutS} s`
-        );
-      }
-      throw new MissionRequestError(
-        REQUEST_ERROR.PLANNING_FAILED,
-        opts.errorMessage ?? `El planificador ${planner.id} no devolvió tareas válidas para esta misión`
-      );
-    }
-
-    const { problems } = await missionProblems(plan, (deviceName) => devicesController.getByName(deviceName), positionOfDevice, {
-      terrain: terrainProvider(),
-    });
-    return {
-      planner: planner.id,
-      plan: withFormatVersion(plan),
-      problems: problems.map((problem) => ({ level: problem.level, message: formatProblem(problem) })),
-    };
-  }
-
-  /**
-   * Entry point from the planning flow: the planner's answer to a request. A plan that can be flown
-   * is stored and its mission created and started; anything else fails the REQUEST and creates no
-   * mission. The planner NEVER edits any of them itself: it hands over whatever it has (a plan, or
-   * null on timeout) and this method decides the outcome. `opts.timedOut` tells apart "planner ran
-   * out of time" from "planner replied but the plan was unusable", so the persisted errorMessage
-   * reflects the real cause.
-   * @param {number} requestId
-   * @param {object|null} mission - planner result, or null when the wait timed out
-   * @param {{ timedOut?: boolean, errorMessage?: string }} [opts] why there is no plan, when the planner said
-   * @returns {Promise<{ missionId: number, status: 'OK' }|false>}
-   */
-  static async initMission(requestId, mission, { timedOut = false, errorMessage: reason = null } = {}) {
-    logger.info('===== initMission =====');
-    logger.debug(`initMission data: ${JSON.stringify(mission)}`);
-    const hasPlan = (mission?.route?.length ?? 0) > 0 || (mission?.tasks?.length ?? 0) > 0;
-    if (!hasPlan) {
-      const errorMessage =
-        reason ??
-        (timedOut
-          ? 'El planificador no respondió en el tiempo esperado'
-          : 'El planificador no devolvió tareas válidas para esta misión');
-      await missionRequestModel.fail(requestId, errorMessage);
-      return false;
-    }
-    // From here on any unexpected failure (DB error, etc.) must NOT propagate: the
-    // planner calls this detached and has no business handling mission errors. Own the
-    // failure here: it goes to the request while there is no mission, and to the mission
-    // from then on, so neither gets stuck and the caller never sees a rejected promise.
-    let missionId = null;
     try {
-      // Validate the graph before persisting anything: an invalid plan fails the
-      // request (catch below) without leaving a MissionPlan behind.
-      const { tasks } = normalizeMission(mission);
-      // A plan asking a device for what it cannot do fails the request (catch below), same rule
-      // as a manual load.
-      await assertMissionValid(mission, (name) => devicesController.getByName(name), positionOfDevice, {
-        terrain: terrainProvider(),
-      });
-      const devices = await this._resolveDevices(tasks);
-
-      // Every task pointed at an unknown device → nothing to fly. Fail it explicitly
-      // instead of leaving it alive with nothing that can ever run.
-      if (devices.size === 0) {
-        await missionRequestModel.fail(
-          requestId,
-          'Ninguna tarea del planificador corresponde a un dispositivo conocido'
-        );
-        return false;
-      }
-
-      const plan = await this.createMissionPlan(mission, { source: 'automatic', requestId });
-      const request = await missionRequestModel.get(requestId);
-      const created = await this.createMission({
-        name: request?.name ?? undefined,
-        planId: plan.id,
-        uav: [...devices.values()].map((d) => d.id),
-        status: MISSION_STATUS.RUNNING,
-      });
-      missionId = created.id;
-      // After the mission exists, not before: in between, a re-send would find neither a planning nor a mission alive.
-      await missionRequestModel.markPlanned(requestId);
-      logger.info(`mission request ${requestId}: plan ${plan.id}, mission ${missionId}`);
-
-      await this._createTasks(missionId, tasks, devices);
-      await taskDispatcher.dispatchReady(missionId);
-
-      const externalId = await this._resolveExternalId(missionId);
-      ExtAppController.missionReqStart(externalId, mission);
-
-      eventsController.addEvent({
-        type: 'info',
-        deviceId: null,
-        attributes: { action: 'initMission', message: `Init mission ${missionId}` },
-      });
-
-      // Emitir evento al EventBus para que los subscribers lo manejen
-      eventBus.emitSafe(EVENTS.MISSION_PLAN_SHOWN, { ...mission, name: 'name' });
-
-      return { missionId, status: 'OK' };
+      const created = await this._createTasks(missionId, graph.tasks, devices);
+      let results = [];
+      if (awaitCommand) results = await this._loadRoots(missionId, graph, devices, created, { allowLowBattery });
+      else await taskDispatcher.dispatchReady(missionId);
+      logger.info(
+        `launched plan ${plan.id} as mission ${missionId} (${trigger}, ${awaitCommand ? 'awaiting command' : 'running'}) devices=[${uav.join(',')}] warnings=${warnings.length}`
+      );
+      return { missionId, planId: plan.id, results, warnings };
     } catch (err) {
-      logger.error(`initMission(request ${requestId}, mission ${missionId}) failed: ${err.message}`, err.stack);
+      logger.error(`launch of plan ${plan.id} failed in mission ${missionId}: ${err.message}`, err.stack);
       const errorMessage = `Fallo al inicializar la misión: ${err.message}`;
-      if (missionId == null) await missionRequestModel.fail(requestId, errorMessage);
-      else await this.editMission({ id: missionId, status: MISSION_STATUS.ERROR, errorMessage });
-      return false;
+      await this.editMission({ id: missionId, status: MISSION_STATUS.ERROR, errorMessage });
+      throw new MissionLaunchError(missionId, err);
     }
   }
 
-  // Device rows by name, for the devices of `tasks` that exist.
-  static async _resolveDevices(tasks) {
-    const devices = new Map();
-    for (const name of new Set(tasks.map((t) => t.device))) {
-      const device = await devicesController.getByName(name);
-      if (device) devices.set(name, device);
-      else logger.warn(`Task device '${name}' not found in DB`);
+  /**
+   * Loads only the ROOT tasks (no depends_on) on their vehicles, each with its one-task mission. Dependents stay
+   * INIT: the dispatcher loads them once the mission runs. A root that fails to load (after one retry) goes to
+   * ERROR, which skips its dependents. Returns one result per root.
+   */
+  static async _loadRoots(missionId, graph, devices, created, { allowLowBattery }) {
+    const results = [];
+    for (const task of graph.tasks.filter((t) => t.depends_on.length === 0)) {
+      const device = devices.get(task.device);
+      if (!device) {
+        results.push({ deviceId: null, name: task.device, taskKey: task.task_id, state: 'warning', msg: `device ${task.device} not found` });
+        continue;
+      }
+      let response;
+      try {
+        response = await withRetry(() =>
+          commandsController.sendCommandDevice(
+            {
+              deviceId: device.id,
+              type: CommandType.LOAD_MISSION,
+              attributes: missionForTask(graph, task.task_id),
+            },
+            { allowLowBattery }
+          )
+        );
+      } catch (err) {
+        response = { state: 'error', msg: err instanceof Error ? err.message : String(err) };
+      }
+      const ok = response.state !== 'error';
+      await this.editTask({
+        id: created.get(task.task_id).id,
+        status: ok ? TASK_STATUS.LOADED : TASK_STATUS.ERROR,
+        errorMessage: ok ? null : `Fallo al cargar la tarea en el dispositivo: ${response.msg ?? 'error desconocido'}`,
+      });
+      results.push({ deviceId: device.id, name: device.name, taskKey: task.task_id, state: response.state, msg: response.msg });
     }
-    return devices;
+
+    // If no root loaded (e.g. the only drone failed), the mission is unusable → ERROR.
+    // Otherwise it stays INIT and command will start the roots that did load.
+    const anyLoaded = results.some((r) => r.state !== 'error' && r.deviceId != null);
+    if (!anyLoaded) {
+      await this.editMission({ id: missionId, status: MISSION_STATUS.ERROR, errorMessage: 'Ninguna tarea se pudo cargar' });
+    }
+    return results;
   }
 
   // Every task is created (INIT) before any is marked failed: marking one ERROR makes
@@ -880,126 +567,7 @@ export class missionModel {
   }
 
   /**
-   * Every stored plan is a valid task graph (tasks[] or legacy route[]): validated here
-   * so a plan saved straight over HTTP can't fail only later, when it is executed.
-   * Throws TaskGraphError (status 400) on an invalid graph.
-   */
-  static async createMissionPlan(missionData, { name = null, source = 'manual', requestId = null } = {}) {
-    normalizeMission(missionData);
-    return await sequelize.models.MissionPlan.create({
-      missionData: withFormatVersion(missionData),
-      name,
-      source,
-      requestId,
-    });
-  }
-
-  static async createMissionFromPlan(planId, { trigger = 'manual', uav = [] } = {}) {
-    const plan = await sequelize.models.MissionPlan.findOne({ where: { id: planId } });
-    if (!plan) return null;
-    const initTime = new Date();
-    const name = plan.name ?? `mission_plan_${planId}_${initTime.getTime()}`;
-    return await this.createMission({
-      name,
-      planId,
-      trigger,
-      uav,
-      status: MISSION_STATUS.RUNNING,
-      initTime,
-    });
-  }
-
-  /**
-   * MANUAL flow — load. Validates the task graph, creates MissionPlan + Mission +
-   * every task, and loads only the ROOT tasks (no depends_on), each with its one-task
-   * mission. Dependents stay INIT: the dispatcher loads them once the mission runs.
-   * A root that fails to load (after one retry) goes to ERROR, which skips its
-   * dependents. Returns { missionId, planId, results, warnings } (one result per root; `warnings` are the validator's
-   * problems that did not stop the load, located like POST /missions/check gives them: the load used to throw them away).
-   * Throws TaskGraphError (status 400) on an invalid graph.
-   * @param {object} missionData - { tasks: [...] } or legacy { route: [...] }
-   * @param {{ allowLowBattery?: boolean }} [options] the operator's explicit "take off anyway" for the roots loaded
-   *   by THIS request. The tasks the dispatcher loads later (dependents) are checked again, and the automatic flow
-   *   has no such option at all.
-   */
-  static async loadMissionManual(missionData, { allowLowBattery = false } = {}) {
-    logger.info('===== loadMissionManual =====');
-    const graph = normalizeMission(missionData);
-    // What a task asks of its device that it cannot do refuses the whole load, before anything
-    // is persisted (400 with every problem, the same list POST /missions/check gives the editor).
-    const problems = await assertMissionValid(missionData, (name) => devicesController.getByName(name), positionOfDevice, {
-      terrain: terrainProvider(),
-    });
-    const warnings = problems.filter((problem) => problem.level === PROBLEM_LEVEL.WARNING);
-
-    const plan = await this.createMissionPlan(missionData, { source: 'manual' });
-    logger.info(`loadMissionManual: MissionPlan created id=${plan.id}`);
-
-    const devices = await this._resolveDevices(graph.tasks);
-    const listUAV = [...devices.values()].map((d) => d.id);
-
-    // Idempotency: a drone can't have two not-yet-commanded missions at once.
-    // Cancel any INIT mission that overlaps with this load's devices before
-    // creating the new one, so double-clicks / repeated loads don't pile up
-    // orphaned Mission/Task rows or re-send configure_mission redundantly.
-    await this._cancelStaleInitMissions(listUAV);
-
-    const mission = await this.createMission({
-      name: `manual_${plan.id}`,
-      planId: plan.id,
-      trigger: 'manual',
-      uav: listUAV,
-      // Loaded, not yet commanded: INIT until commandMissionManual promotes it.
-      status: MISSION_STATUS.INIT,
-    });
-    logger.info(`loadMissionManual: Mission created id=${mission.id} devices=[${listUAV.join(',')}]`);
-
-    const created = await this._createTasks(mission.id, graph.tasks, devices);
-
-    const results = [];
-    for (const task of graph.tasks.filter((t) => t.depends_on.length === 0)) {
-      const device = devices.get(task.device);
-      if (!device) {
-        results.push({ deviceId: null, name: task.device, taskKey: task.task_id, state: 'warning', msg: `device ${task.device} not found` });
-        continue;
-      }
-      let response;
-      try {
-        response = await withRetry(() =>
-          commandsController.sendCommandDevice(
-            {
-              deviceId: device.id,
-              type: CommandType.LOAD_MISSION,
-              attributes: missionForTask(graph, task.task_id),
-            },
-            { allowLowBattery }
-          )
-        );
-      } catch (err) {
-        response = { state: 'error', msg: err instanceof Error ? err.message : String(err) };
-      }
-      const ok = response.state !== 'error';
-      await this.editTask({
-        id: created.get(task.task_id).id,
-        status: ok ? TASK_STATUS.LOADED : TASK_STATUS.ERROR,
-        errorMessage: ok ? null : `Fallo al cargar la tarea en el dispositivo: ${response.msg ?? 'error desconocido'}`,
-      });
-      results.push({ deviceId: device.id, name: device.name, taskKey: task.task_id, state: response.state, msg: response.msg });
-    }
-
-    // If no root loaded (e.g. the only drone failed), the mission is unusable → ERROR.
-    // Otherwise it stays INIT and command will start the roots that did load.
-    const anyLoaded = results.some((r) => r.state !== 'error' && r.deviceId != null);
-    if (!anyLoaded) {
-      await this.editMission({ id: mission.id, status: MISSION_STATUS.ERROR, errorMessage: 'Ninguna tarea se pudo cargar' });
-    }
-
-    logger.info(`loadMissionManual finished mission=${mission.id} anyLoaded=${anyLoaded} warnings=${warnings.length}`);
-    return { missionId: mission.id, planId: plan.id, results, warnings };
-  }
-
-  /**
-   * MANUAL flow — command. Tasks already exist (created in load). Commands each
+   * Starts a mission launched with `awaitCommand`. Its tasks already exist. Commands each
    * LOADED root and promotes it to COMMANDED (so missionWpTracking picks it up), with
    * a state machine attached in RunningMission so it downloads files and frees its
    * device like any dispatched task. A root that can't be commanded goes to ERROR
@@ -1084,53 +652,10 @@ export class missionModel {
     }
   }
 
-  static async getMissionPlan(id) {
-    return await sequelize.models.MissionPlan.findOne({ where: { id } });
-  }
-
   /** The plan a mission flies. */
   static async getPlanOfMission(missionId) {
     const mission = await this.getMissionValue(missionId);
-    return mission && (await this.getMissionPlan(mission.planId));
-  }
-
-  static async getAllMissionPlans() {
-    return await sequelize.models.MissionPlan.findAll({ order: [['createdAt', 'DESC']] });
-  }
-
-  static async convertBriefingToXYZ(missionBriefing) {
-    return await convertMissionBriefingToXYZ(missionBriefing);
-  }
-
-  /**
-   * Every problem of a mission against its devices, without loading anything: what the mission
-   * editor's Validate button shows. `{ ok, problems: [{ level, task, device, wp, field, message }] }`.
-   */
-  static async checkMission(missionData) {
-    return missionProblems(missionData, (name) => devicesController.getByName(name), positionOfDevice, {
-      terrain: terrainProvider(),
-    });
-  }
-
-  static convertXYZToGeodetic(missionDataXYZ) {
-    return convertMissionXYZToLatLong(missionDataXYZ);
-  }
-
-  static async showMissionXYZ(missionDataXYZ) {
-    logger.info(`[MissionShowXYZ] Starting mission show in XYZ coordinates`);
-    let missionxyz = { ...missionDataXYZ, version: '3' };
-    try {
-      logger.debug(`[MissionShowXYZ] Input data:`, JSON.stringify(missionDataXYZ, null, 2));
-      const mission = convertMissionXYZToLatLong(missionxyz);
-      logger.debug(`[MissionShowXYZ] Converted mission:`, JSON.stringify(mission, null, 2));
-      const response = await this.broadcastMission(mission);
-      logger.info(`[MissionShowXYZ] Mission show completed`);
-      return response;
-    } catch (error) {
-      logger.error(`[MissionShowXYZ] Error processing mission:`, error.message);
-      logger.error(`[MissionShowXYZ] Stack:`, error.stack);
-      throw error;
-    }
+    return mission && (await missionPlanModel.get(mission.planId));
   }
 }
 

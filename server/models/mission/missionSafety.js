@@ -2,7 +2,7 @@
 //
 // missionValidator checks each task against its own device. These two checks look at the mission as a
 // whole and are part of the same validation (the same `{ level, task, device, wp, field, message }`
-// problems, so `/missions/load`, `initMission` and `/missions/check` all get them):
+// problems, so every launch of a plan and `/missions/check` get them):
 //
 //  - separation between UAVs: the 4D (space + estimated time, following `depends_on`) check of
 //    collision/collisionDetector.js. A conflict is an ERROR: the mission is not loaded.

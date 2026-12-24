@@ -83,9 +83,7 @@ export class missionWpTracking {
       return;
     }
 
-    const mission = await missionModel.getMissionValue(task.missionId);
-    if (!mission?.planId) return;
-    const plan = await missionModel.getMissionPlan(mission.planId);
+    const plan = await missionModel.getPlanOfMission(task.missionId);
     if (!plan?.missionData) return;
 
     let taskDef;

@@ -1,7 +1,16 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RuteConvert, routesToTasks } from '../../../client/src/common/util/missionConvert.js';
+import { RuteConvert, routesToTasks, savedPlanIdOf } from '../../../client/src/common/util/missionConvert.js';
 import { ALTITUDE_REF } from '../../models/mission/taskGraph.js';
+
+describe('client missionConvert: the stored plan the editor shows', () => {
+  test('it is that plan while its route is the one it was loaded with, and none after any change', () => {
+    const route = [{ task_id: 'T1' }];
+    assert.equal(savedPlanIdOf({ savedPlan: { id: 7, route }, route }), 7);
+    assert.equal(savedPlanIdOf({ savedPlan: { id: 7, route }, route: [...route] }), null);
+    assert.equal(savedPlanIdOf({ savedPlan: null, route }), null);
+  });
+});
 
 // The mission editor (client) loads a plan with RuteConvert and sends it back with routesToTasks.
 // A task's altitude_ref has to survive that trip: absent means relative (the editor's height over

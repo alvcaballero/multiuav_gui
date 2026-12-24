@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import sequelize from '../../common/sequelize.js';
 import { createMissionRouter } from '../../routes/mission.js';
-import { missionModel } from '../../models/mission/mission.js';
+import { missionPlanModel } from '../../models/mission/missionPlan.js';
 import { plannersRegistry } from '../../models/planners/plannersRegistry.js';
 import { BUILTIN_MANIFEST } from '../../models/planners/builtin/nearestNeighbor.js';
 import { taskDispatcher } from '../../models/mission/taskDispatcher.js';
@@ -118,7 +118,7 @@ describe('a mission request, from HTTP to the device', () => {
     assert.equal(request.status, REQUEST_STATUS.PLANNED);
     assert.equal(request.objective, '4');
     assert.equal(request.devices[0].id, 'uav_e2e');
-    const [plan] = await missionModel.getAllMissionPlans();
+    const [plan] = await missionPlanModel.getAll();
     assert.equal(plan.requestId, request.id);
     const mission = await sequelize.models.Mission.findOne({ where: { planId: plan.id } });
     assert.equal(mission.status, MISSION_STATUS.RUNNING);

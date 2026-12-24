@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import sequelize from '../../common/sequelize.js';
 import { eventBus, EVENTS } from '../../common/eventBus.js';
 import { missionModel } from '../../models/mission/mission.js';
+import { missionPlanModel } from '../../models/mission/missionPlan.js';
+import { requestPlanningModel } from '../../models/mission/requestPlanning.js';
+import { missionController } from '../../controllers/mission.js';
 import { missionSMModel } from '../../models/mission/missionSM.js';
 import { taskDispatcher } from '../../models/mission/taskDispatcher.js';
 import { commandsController } from '../../controllers/commands.js';
@@ -68,9 +71,12 @@ const maritime = () => ({
 });
 const deviceId = async (name) => (await sequelize.models.Device.findOne({ where: { name } })).id;
 
+// What POST /missions/load does with a mission.
+const load = (missionData) => missionModel.launchNewPlan(missionData, { trigger: 'manual', awaitCommand: true });
+
 describe('manual flow', () => {
   test('load creates every task but loads only the roots, each with its one-task mission', async () => {
-    const { missionId, results } = await missionModel.loadMissionManual(maritime());
+    const { missionId, results } = await load(maritime());
     const t = await byKey(missionId);
 
     assert.deepEqual(results.map((r) => [r.taskKey, r.state]), [['T1', 'success']]);
@@ -88,7 +94,7 @@ describe('manual flow', () => {
   });
 
   test('command starts the roots with an attached state machine, then the dispatcher runs the rest', async () => {
-    const { missionId } = await missionModel.loadMissionManual(maritime());
+    const { missionId } = await load(maritime());
     const { results } = await missionModel.commandMissionManual(missionId);
     const t = await byKey(missionId);
 
@@ -108,7 +114,7 @@ describe('manual flow', () => {
   });
 
   test('a task is stamped with its real start the first time it is commanded, not with the graph creation', async () => {
-    const { missionId } = await missionModel.loadMissionManual(maritime());
+    const { missionId } = await load(maritime());
     const created = (await byKey(missionId)).T2.initTime.getTime();
     await new Promise((r) => setTimeout(r, 15));
 
@@ -132,7 +138,7 @@ describe('manual flow', () => {
   });
 
   test('a repeated command does not touch a running mission', async () => {
-    const { missionId } = await missionModel.loadMissionManual(maritime());
+    const { missionId } = await load(maritime());
     await missionModel.commandMissionManual(missionId);
     const again = await missionModel.commandMissionManual(missionId);
     assert.equal(again.state, 'warning');
@@ -142,7 +148,7 @@ describe('manual flow', () => {
 
   test('a root that fails to load goes to ERROR and skips its whole downstream', async () => {
     failFor.set(await deviceId(usv), CommandType.LOAD_MISSION);
-    const { missionId, results } = await missionModel.loadMissionManual(maritime());
+    const { missionId, results } = await load(maritime());
     assert.equal(results[0].state, 'error');
     const t = await byKey(missionId);
     assert.equal(t.T1.status, T.ERROR);
@@ -155,7 +161,7 @@ describe('manual flow', () => {
     const mission = maritime();
     mission.tasks.push({ task_id: 'T4', device: uav2, depends_on: [], params: {}, wp: wp(9) });
     failFor.set(await deviceId(usv), CommandType.COMMAND_MISSION);
-    const { missionId } = await missionModel.loadMissionManual(mission);
+    const { missionId } = await load(mission);
     await missionModel.commandMissionManual(missionId);
     assert.ok(await until(async () => (await byKey(missionId)).T3.status === T.SKIPPED));
     const t = await byKey(missionId);
@@ -165,7 +171,7 @@ describe('manual flow', () => {
   });
 
   test('legacy route[] still loads, one independent task per route', async () => {
-    const { missionId, results } = await missionModel.loadMissionManual({
+    const { missionId, results } = await load({
       route: [
         { uav: usv, id: 0, attributes: { max_vel: 7 }, wp: wp(1) },
         { uav: uav, id: 0, attributes: {}, wp: wp(2) },
@@ -175,16 +181,16 @@ describe('manual flow', () => {
     const t = await byKey(missionId);
     assert.equal(t.T1.status, T.LOADED);
     assert.equal(t.T2.status, T.LOADED);
-    const plan = await missionModel.getMissionPlan((await missionModel.getMissionValue(missionId)).planId);
+    const plan = await missionPlanModel.get((await missionModel.getMissionValue(missionId)).planId);
     assert.equal(plan.missionData.version, '3', 'stored as received, tagged v3 for the client');
     assert.equal(cmds.find((c) => c.type === CommandType.LOAD_MISSION).attributes.tasks[0].params.max_vel, 7);
   });
 
   test('load answers with the validator warnings that did not stop it, located like /missions/check', async () => {
-    const clean = await missionModel.loadMissionManual(maritime());
+    const clean = await load(maritime());
     assert.deepEqual(clean.warnings, [], 'a mission with nothing to say carries an empty list, not a missing one');
 
-    const { missionId, warnings } = await missionModel.loadMissionManual({
+    const { missionId, warnings } = await load({
       name: 'one ghost',
       tasks: [
         { task_id: 'T1', device: 'no_such_drone', depends_on: [], params: {}, wp: wp(1) },
@@ -200,22 +206,101 @@ describe('manual flow', () => {
   });
 
   test('an invalid graph is rejected with a 400 before anything is persisted', async () => {
-    const plansBefore = (await missionModel.getAllMissionPlans()).length;
+    const plansBefore = (await missionPlanModel.getAll()).length;
     const bad = maritime();
     bad.tasks[0].depends_on = ['T3'];
-    await assert.rejects(missionModel.loadMissionManual(bad), (err) => err instanceof TaskGraphError && err.status === 400);
-    assert.equal((await missionModel.getAllMissionPlans()).length, plansBefore);
+    await assert.rejects(load(bad), (err) => err instanceof TaskGraphError && err.status === 400);
+    assert.equal((await missionPlanModel.getAll()).length, plansBefore);
   });
 });
 
-describe('automatic flow (initMission)', () => {
+describe('launching a stored plan (launchPlan)', () => {
+  const counts = async () => [(await missionPlanModel.getAll()).length, await sequelize.models.Mission.count()];
+  const post = async (body, query = {}) => {
+    const answer = { code: 200 };
+    const res = { status: (code) => ((answer.code = code), res), json: (json) => ((answer.json = json), res) };
+    await missionController.loadMissionManual({ body, query }, res);
+    return answer;
+  };
+
+  test('flying it twice gives two missions of ONE plan, each with its own tasks', async () => {
+    const { id: planId } = await missionPlanModel.create(maritime());
+    const [plans, missions] = await counts();
+    const first = await missionModel.launchPlan(planId);
+    await missionModel.commandMissionManual(first.missionId);
+    const second = await missionModel.launchPlan(planId);
+
+    assert.deepEqual(await counts(), [plans, missions + 2]);
+    assert.deepEqual([first.planId, second.planId], [planId, planId]);
+    assert.notEqual(first.missionId, second.missionId);
+    assert.equal(Object.keys(await byKey(second.missionId)).length, 3);
+    assert.equal((await missionModel.getMissionValue(first.missionId)).status, M.RUNNING, 'the one flying is not touched');
+  });
+
+  test('by default nothing takes off: it is loaded and waits for the command', async () => {
+    const { id: planId } = await missionPlanModel.create(maritime());
+    const { missionId } = await missionModel.launchPlan(planId);
+    assert.equal((await missionModel.getMissionValue(missionId)).status, M.INIT);
+    assert.deepEqual([...new Set(cmds.map((c) => c.type))], [CommandType.LOAD_MISSION]);
+    assert.ok(!actors.has((await byKey(missionId)).T1.id));
+  });
+
+  test('awaitCommand: false starts it on its own, through the dispatcher', async () => {
+    const { id: planId } = await missionPlanModel.create(maritime());
+    const { missionId, results } = await missionModel.launchPlan(planId, { trigger: 'automatic', awaitCommand: false });
+    const mission = await missionModel.getMissionValue(missionId);
+    assert.deepEqual([mission.status, mission.trigger, results], [M.RUNNING, 'automatic', []]);
+    assert.ok(actors.has((await byKey(missionId)).T1.id));
+  });
+
+  test('a stored plan is checked again when it is launched, and one that cannot fly creates nothing', async () => {
+    const { id: planId } = await missionPlanModel.create(maritime());
+    await sequelize.models.Device.destroy({ where: { name: [usv, uav] } });
+    const before = await counts();
+    await assert.rejects(missionModel.launchPlan(planId), (err) => err.status === 400 && /dispositivo conocido/.test(err.message));
+    await assert.rejects(missionModel.launchPlan(999999), (err) => err.status === 404);
+    assert.deepEqual(await counts(), before);
+  });
+
+  test('POST /missions/load takes { planId } or a mission, never both', async () => {
+    const { id: planId } = await missionPlanModel.create(maritime());
+    const [plans] = await counts();
+    const { code, json } = await post({ planId });
+    assert.equal(code, 200);
+    assert.equal(json.planId, planId);
+    assert.equal(json.results[0].state, 'success');
+    assert.equal((await missionModel.getMissionValue(json.missionId)).trigger, 'manual');
+
+    assert.equal((await post({ planId, ...maritime() })).code, 400);
+    assert.equal((await post({ planId, mission: maritime() })).code, 400);
+    assert.equal((await post({ planId: 'x' })).code, 400);
+    assert.equal((await post({ planId: 999999 })).code, 404);
+    assert.equal((await counts())[0], plans, 'no plan was stored by any of them');
+
+    assert.notEqual((await post(maritime())).json.planId, planId, 'a mission in the body is a new plan');
+  });
+
+  test('a plan shown to the clients says which stored plan it is, and only the server can say it', async () => {
+    const shown = [];
+    const stop = eventBus.onSafe(EVENTS.MISSION_PLAN_SHOWN, (plan) => shown.push(plan.planId));
+    const { id } = await missionPlanModel.create(maritime());
+    const res = { json: () => {} };
+    await missionController.showMissionPlan({ params: { id } }, res);
+    await missionController.createMission({ body: { ...maritime(), planId: id } }, res);
+    assert.ok(await until(() => shown.length === 2));
+    assert.deepEqual(shown, [id, null]);
+    if (typeof stop === 'function') stop();
+  });
+});
+
+describe('automatic flow (requestPlanningModel.onPlan)', () => {
   const requested = async () =>
     (await missionRequestModel.create({ name: 'auto', externalId: 1000 + ++n, objective: 1 })).id;
   const missionCount = () => sequelize.models.Mission.count();
 
   test('runs the mission and dispatches only the roots through the dispatcher', async () => {
     const requestId = await requested();
-    const { missionId } = await missionModel.initMission(requestId, maritime());
+    const { missionId } = await requestPlanningModel.onPlan(requestId, maritime());
     const m = await missionModel.getMissionValue(missionId);
     assert.equal(m.status, M.RUNNING);
     assert.equal(m.name, 'auto');
@@ -230,7 +315,7 @@ describe('automatic flow (initMission)', () => {
   });
 
   test('legacy planner route[] runs every route at once (no dependencies)', async () => {
-    const { missionId } = await missionModel.initMission(await requested(), {
+    const { missionId } = await requestPlanningModel.onPlan(await requested(), {
       route: [
         { uav: usv, id: 0, attributes: {}, wp: wp(1) },
         { uav: uav, id: 1, attributes: {}, wp: wp(2) },
@@ -244,7 +329,7 @@ describe('automatic flow (initMission)', () => {
     const mission = maritime();
     mission.tasks[1].device = 'ghost_uav';
     mission.tasks.push({ task_id: 'T4', device: uav2, depends_on: [], params: {}, wp: wp(9) });
-    const { missionId } = await missionModel.initMission(await requested(), mission);
+    const { missionId } = await requestPlanningModel.onPlan(await requested(), mission);
     assert.ok(await until(async () => (await byKey(missionId)).T3.status === T.SKIPPED));
     const t = await byKey(missionId);
     assert.equal(t.T2.status, T.ERROR);
@@ -266,12 +351,12 @@ describe('automatic flow (initMission)', () => {
       [null, { errorMessage: 'Planner failed: infeasibility' }, /infeasibility/],
     ]) {
       const requestId = await requested();
-      const [plans, missions] = [(await missionModel.getAllMissionPlans()).length, await missionCount()];
-      assert.equal(await missionModel.initMission(requestId, plan, opts), false);
+      const [plans, missions] = [(await missionPlanModel.getAll()).length, await missionCount()];
+      assert.equal(await requestPlanningModel.onPlan(requestId, plan, opts), false);
       const request = await missionRequestModel.get(requestId);
       assert.equal(request.status, REQUEST_STATUS.ERROR);
       assert.match(request.errorMessage, reason);
-      assert.equal((await missionModel.getAllMissionPlans()).length, plans);
+      assert.equal((await missionPlanModel.getAll()).length, plans);
       assert.equal(await missionCount(), missions);
       const told = await sequelize.models.Event.findAll({ where: { type: 'error' } });
       assert.ok(told.some((e) => e.attributes.message.startsWith(`Mission request ${requestId}:`)), 'the operator is told');
@@ -285,11 +370,11 @@ describe('automatic flow (initMission)', () => {
       throw new Error('disk on fire');
     };
     try {
-      assert.equal(await missionModel.initMission(requestId, maritime()), false);
+      assert.equal(await requestPlanningModel.onPlan(requestId, maritime()), false);
     } finally {
       missionModel._createTasks = real;
     }
-    const plan = (await missionModel.getAllMissionPlans()).find((p) => p.requestId === requestId);
+    const plan = (await missionPlanModel.getAll()).find((p) => p.requestId === requestId);
     const mission = await sequelize.models.Mission.findOne({ where: { planId: plan.id } });
     assert.equal(mission.status, M.ERROR);
     assert.match(mission.errorMessage, /disk on fire/);
@@ -300,7 +385,7 @@ describe('automatic flow (initMission)', () => {
     const requestId = await requested();
     const { externalId } = await missionRequestModel.get(requestId);
     assert.equal((await missionRequestModel.findAlive(externalId)).id, requestId, 'being planned');
-    const { missionId } = await missionModel.initMission(requestId, maritime());
+    const { missionId } = await requestPlanningModel.onPlan(requestId, maritime());
     assert.equal((await missionRequestModel.findAlive(externalId)).id, requestId, 'being flown');
     await missionModel.editMission({ id: missionId, status: M.ERROR });
     assert.equal(await missionRequestModel.findAlive(externalId), null, 'its mission ended');
@@ -314,7 +399,7 @@ describe('automatic flow (initMission)', () => {
   test('ExtApp is addressed by the id of its request; a request being planned at a restart fails', async () => {
     const requestId = await requested();
     const { externalId } = await missionRequestModel.get(requestId);
-    const { missionId } = await missionModel.initMission(requestId, maritime());
+    const { missionId } = await requestPlanningModel.onPlan(requestId, maritime());
     assert.equal(await missionModel._resolveExternalId(missionId), externalId);
 
     const waiting = await requested();
@@ -326,17 +411,17 @@ describe('automatic flow (initMission)', () => {
 
 describe('mission plans (POST /missions/plans)', () => {
   test('a tasks[] plan is stored as received with its dependencies, tagged v4', async () => {
-    const { id } = await missionModel.createMissionPlan(maritime(), { source: 'agent' });
-    const { missionData } = await missionModel.getMissionPlan(id);
+    const { id } = await missionPlanModel.create(maritime(), { source: 'agent' });
+    const { missionData } = await missionPlanModel.get(id);
     assert.equal(missionData.version, '4');
     assert.deepEqual(missionData.tasks.map((t) => t.depends_on), [[], ['T1'], ['T2']]);
   });
 
   test('an invalid graph is rejected with a 400 and nothing is stored', async () => {
-    const plansBefore = (await missionModel.getAllMissionPlans()).length;
+    const plansBefore = (await missionPlanModel.getAll()).length;
     const bad = maritime();
     bad.tasks[1].depends_on = ['T9'];
-    await assert.rejects(missionModel.createMissionPlan(bad), (err) => err instanceof TaskGraphError && err.status === 400);
-    assert.equal((await missionModel.getAllMissionPlans()).length, plansBefore);
+    await assert.rejects(missionPlanModel.create(bad), (err) => err instanceof TaskGraphError && err.status === 400);
+    assert.equal((await missionPlanModel.getAll()).length, plansBefore);
   });
 });

@@ -2,7 +2,7 @@
 // types that can fly it and the capabilities it needs. It replaced a list of category NAMES, which
 // named interfaces (how a device is talked to), not what can do the job
 // (docs/decisions/vehicle-platforms.md › F6).
-// Pure: decodeMissionRequest filters with it, the boot checks the config with it.
+// Pure: buildPlannerRequest filters with it, the boot checks the config with it.
 import { VEHICLE_TYPE } from '../config/status.js';
 
 /** @returns {{ vehicleTypes: string[], capabilities: string[] }} [] = no requirement */

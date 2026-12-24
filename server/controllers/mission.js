@@ -1,5 +1,7 @@
-import { missionModel, REQUEST_ERROR } from '../models/mission/mission.js';
+import { missionModel } from '../models/mission/mission.js';
+import { missionPlanModel } from '../models/mission/missionPlan.js';
 import { missionRequestModel } from '../models/mission/missionRequest.js';
+import { requestPlanningModel, REQUEST_ERROR } from '../models/mission/requestPlanning.js';
 import { PLANNER_ERROR } from '../models/planners/plannersRegistry.js';
 import {
   validateMissionCollission,
@@ -13,7 +15,7 @@ import { resolveInspectionTargets } from '../models/markers/inspectionTargets.js
 import { devicesController } from './devices.js';
 import { missionLogger as logger } from '../common/logger.js';
 import { missionTerrainProblems, formatProblem, PROBLEM_LEVEL } from '../models/mission/missionValidator.js';
-import { convertMissionXYZToLatLong } from '../models/mission/coordinateConverter.js';
+import { convertMissionXYZToLatLong, convertMissionBriefingToXYZ } from '../models/mission/coordinateConverter.js';
 import { terrainProvider } from '../models/terrain/terrainProvider.js';
 
 /**
@@ -35,8 +37,8 @@ async function checkTerrainOfXYZ(mission) {
 
 // How a refusal of requestMission that the caller can fix is answered. The planner being unreachable is the
 // server's problem (503), not the request's.
-// A function, not a constant: models/mission/mission.js and this file import each other, so REQUEST_ERROR does not
-// exist yet when this module is evaluated.
+// A function, not a constant: models/mission/ and this file import each other (the state machine calls the
+// controller), so REQUEST_ERROR may not exist yet when this module is evaluated.
 const requestErrorStatus = (code) =>
   ({
     [REQUEST_ERROR.UNKNOWN_MISSION_TYPE]: 400,
@@ -51,10 +53,13 @@ const requestErrorStatus = (code) =>
   })[code] ?? 500;
 
 // The `assignments` of a request body (`[{ device: { id }, base: { id, latitude, longitude }, settings }]`: the
-// device ↔ base pairs of the planning page, saved or not) in the shape decodeMissionRequest reads
+// device ↔ base pairs of the planning page, saved or not) in the shape buildPlannerRequest reads
 // (`getBasesSettings`: `devices`, not `device`). undefined = the saved ones.
 const assignmentsOf = (assignments) =>
   assignments?.map(({ device, base, settings }) => ({ devices: device, base, settings }));
+
+// The mission of a body: itself ({ tasks: [...] } or legacy { route: [...] }), or wrapped as { mission: {...} }.
+const missionOf = (body) => (body?.tasks || body?.route ? body : (body?.mission ?? {}));
 
 /**
  * Build a single unambiguous reason string for the OVERALL verdict, combining
@@ -89,7 +94,7 @@ class missionController {
 
   static createMission = async (req, res) => {
     try {
-      const response = await missionModel.broadcastMission(req.body);
+      const response = await missionPlanModel.broadcast(req.body);
       res.json(response);
     } catch (err) {
       logger.error(`createMission: ${err.message}`);
@@ -120,7 +125,7 @@ class missionController {
       return res.status(400).json({ error: "'assignments' must be a list", code: 'INVALID_ASSIGNMENTS' });
     }
     try {
-      const result = await missionModel.previewMission({
+      const result = await requestPlanningModel.preview({
         name,
         objetivo,
         locations,
@@ -170,7 +175,7 @@ class missionController {
       }
     }
     logger.debug(`requestMission id=${id}`);
-    const result = await missionModel.requestMission({
+    const result = await requestPlanningModel.request({
       id,
       name,
       objetivo,
@@ -197,14 +202,9 @@ class missionController {
     res.json(response);
   };
 
-  static showMission = async (mission_data) => {
-    let response = await missionModel.broadcastMission(mission_data);
-    return response;
-  };
-
   static showMissionXYZ = async (req, res) => {
     try {
-      const response = await missionModel.showMissionXYZ(req.body);
+      const response = await missionPlanModel.broadcastXYZ(req.body);
       res.json(response);
     } catch (error) {
       logger.error(`Error in showMissionXYZ: ${error.message}`);
@@ -212,15 +212,31 @@ class missionController {
     }
   };
 
-  // Manual flow — load. Body: the mission ({ tasks: [...] } or legacy { route: [...] }),
-  // or wrapped as { mission: {...} }. Returns { missionId, planId, results, warnings } (`warnings`: what the validator
-  // found that did not stop the load, located as POST /missions/check gives it).
+  // Manual flow — load. Body: `{ planId }`, a stored plan to fly (again) as it is, or a mission (see missionOf), which
+  // is stored as a new plan. Both at once is a 400: they may differ, and guessing would fly the wrong one.
+  // Returns { missionId, planId, results, warnings } (`warnings`: what the validator found that did not stop the load,
+  // located as POST /missions/check gives it).
   static loadMissionManual = async (req, res) => {
-    const missionData = req.body?.tasks || req.body?.route ? req.body : (req.body?.mission ?? {});
+    const planId = req.body?.planId;
+    const missionData = missionOf(req.body);
+    if (planId != null && (missionData.tasks || missionData.route)) {
+      return res.status(400).json({ error: "send either 'planId' (a stored plan) or a mission, not both" });
+    }
+    if (planId != null && !Number.isInteger(planId)) {
+      return res.status(400).json({ error: "'planId' must be the id of a stored plan (an integer)" });
+    }
+    // `?allowLowBattery=true`: the operator's confirmation in the UI. In the QUERY, never the body: the body IS the
+    // mission (or wraps it), which a planner or the LLM writes, so a flag there would be theirs to set.
+    const options = {
+      trigger: 'manual',
+      awaitCommand: true,
+      allowLowBattery: req.query?.allowLowBattery === 'true',
+    };
     try {
-      // `?allowLowBattery=true`: the operator's confirmation in the UI. In the QUERY, never the body: the body IS the
-      // mission (or wraps it), which a planner or the LLM writes, so a flag there would be theirs to set.
-      const response = await missionModel.loadMissionManual(missionData, { allowLowBattery: req.query?.allowLowBattery === 'true' });
+      const response =
+        planId != null
+          ? await missionModel.launchPlan(planId, options)
+          : await missionModel.launchNewPlan(missionData, { source: 'manual', ...options });
       res.json(response);
     } catch (error) {
       logger.error(`Error in loadMissionManual: ${error.message}`);
@@ -234,13 +250,12 @@ class missionController {
     }
   };
 
-  // Validate without loading (the mission editor's Validate button). Same body as /load.
+  // Validate without loading (the mission editor's Validate button). Body: a mission (see missionOf).
   // Returns { ok, problems: [{ level, task, device, wp, field, message }] }: 200 even when not ok,
   // the problems ARE the answer.
   static checkMission = async (req, res) => {
-    const missionData = req.body?.tasks || req.body?.route ? req.body : (req.body?.mission ?? {});
     try {
-      res.json(await missionModel.checkMission(missionData));
+      res.json(await missionPlanModel.check(missionOf(req.body)));
     } catch (error) {
       logger.error(`Error in checkMission: ${error.message}`);
       res.status(500).json({ error: error.message || 'Failed to check mission.' });
@@ -308,7 +323,7 @@ class missionController {
       return res.status(400).json({ error: 'selected_devices and targets are required.' });
     }
     try {
-      const missionDataXYZ = await missionModel.convertBriefingToXYZ(missionBriefing);
+      const missionDataXYZ = await convertMissionBriefingToXYZ(missionBriefing);
       res.json(missionDataXYZ);
     } catch (error) {
       logger.error(`Error in convertGeodeticToXYZ: ${error.message}`);
@@ -322,7 +337,7 @@ class missionController {
       return res.status(400).json({ error: 'tasks (or legacy route) is required.' });
     }
     try {
-      const missionGeodetic = missionModel.convertXYZToGeodetic(missionDataXYZ);
+      const missionGeodetic = convertMissionXYZToLatLong(missionDataXYZ);
       res.json(missionGeodetic);
     } catch (error) {
       logger.error(`Error in convertXYZToGeodetic: ${error.message}`);
@@ -336,7 +351,7 @@ class missionController {
       return res.status(400).json({ error: 'missionData is required.' });
     }
     try {
-      const saved = await missionModel.createMissionPlan(missionData, { name, source });
+      const saved = await missionPlanModel.create(missionData, { name, source });
       res.status(201).json({ id: saved.id, name: saved.name, createdAt: saved.createdAt });
     } catch (error) {
       logger.error(`Error in createMissionPlan: ${error.message}`);
@@ -346,20 +361,20 @@ class missionController {
   };
 
   static getMissionPlans = async (req, res) => {
-    const response = await missionModel.getAllMissionPlans();
+    const response = await missionPlanModel.getAll();
     res.json(response);
   };
 
   static getMissionPlanById = async (req, res) => {
-    const response = await missionModel.getMissionPlan(req.params.id);
+    const response = await missionPlanModel.get(req.params.id);
     if (!response) return res.status(404).json({ error: 'MissionPlan not found' });
     res.json(response);
   };
 
   static showMissionPlan = async (req, res) => {
-    const plan = await missionModel.getMissionPlan(req.params.id);
+    const plan = await missionPlanModel.get(req.params.id);
     if (!plan) return res.status(404).json({ error: 'MissionPlan not found' });
-    await missionModel.broadcastMission(plan.missionData);
+    await missionPlanModel.broadcast(plan.missionData, { planId: plan.id });
     res.json({ ok: true });
   };
 

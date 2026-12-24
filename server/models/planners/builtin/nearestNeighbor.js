@@ -85,7 +85,7 @@ const baseOf = (device) => {
 };
 
 /**
- * @param {object} request what decodeMissionRequest builds: `{ id, name, case, locations, devices }`
+ * @param {object} request what buildPlannerRequest builds: `{ id, name, case, locations, devices }`
  * @returns {{ tasks: object[], warnings: string[] }}
  * @throws {BuiltinPlanError} the request cannot be planned (unknown case, too many targets, nothing to do it with)
  */

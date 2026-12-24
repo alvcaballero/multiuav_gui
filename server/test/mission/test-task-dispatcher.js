@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import sequelize from '../../common/sequelize.js';
 import { eventBus, EVENTS } from '../../common/eventBus.js';
 import { missionModel } from '../../models/mission/mission.js';
+import { missionPlanModel } from '../../models/mission/missionPlan.js';
 import { missionSMModel } from '../../models/mission/missionSM.js';
 import { taskDispatcher } from '../../models/mission/taskDispatcher.js';
 import { positionsModel } from '../../models/positions/positions.js';
@@ -60,7 +61,7 @@ beforeEach(async () => {
 
 // A mission always flies a plan; what this one says does not matter here, the tasks are created by hand.
 async function newMission(status) {
-  const plan = await missionModel.createMissionPlan({
+  const plan = await missionPlanModel.create({
     tasks: [{ task_id: 'T1', device: 'any', depends_on: [], params: {}, wp: [{ type: 'takeoff', pos: [0, 0, 10] }] }],
   });
   return missionModel.createMission({ name: 'sched', planId: plan.id, trigger: 'manual', status });

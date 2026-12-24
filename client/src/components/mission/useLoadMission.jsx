@@ -13,7 +13,7 @@ import { commandLoadMission, lowBatteryProblems } from '../../common/util/fetchs
 import { routesToTasks } from '../../common/util/missionConvert';
 import { loadWarningsToShow, problemWhere } from '../../common/util/missionProblems';
 import { useCatchCallback } from '../../reactHelper';
-import { activeMissionsActions } from '../../store';
+import { activeMissionsActions, missionActions } from '../../store';
 
 // What "Load mission" does in every place that offers it: load the mission being edited and select the one the
 // server created, so it is the one the Command button flies. Before that, if a vehicle that is about to take off is
@@ -52,6 +52,9 @@ export function useLoadMission() {
       if (lowBattery.length > 0 && !(await confirmTakeOff(lowBattery))) return undefined;
       const res = await commandLoadMission(mission, { allowLowBattery: lowBattery.length > 0 });
       if (res?.missionId != null) dispatch(activeMissionsActions.selectMission(res.missionId));
+      // Loading it again without editing it flies this same plan.
+      if (res?.planId != null)
+        dispatch(missionActions.planSaved({ planId: res.planId, route: mission.route }));
       // The low battery of the roots was answered before the load: it is not told again.
       setWarnings(loadWarningsToShow(res?.warnings, routesToTasks(mission.route)));
       return res;
