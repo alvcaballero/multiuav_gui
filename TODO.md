@@ -96,6 +96,19 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 
 ## Server — Misiones
 
+- [ ] **Volar en SITL el modelo solicitud → plan → misión** (antes de usarlo en vuelo real)
+  - Manual: dibujar, cargar, comandar; volver a volar el mismo plan sin editarlo (tiene que ser otra misión del mismo
+    `planId`, sin plan nuevo) y después editado (plan nuevo)
+  - Automática: `POST /missions/requests` hasta `finish`, y el reporte con su solicitud. Con un planner que falla: la
+    solicitud queda en `error`, sin misión
+
+- [ ] **El MCP carga y arranca misiones sin crear una `Mission`** (MCP + Server)
+  - `load_mission_to_uav` lee el plan y manda el comando `LoadMission` suelto, y `start_mission` manda
+    `CommandMission`: el dron vuela, pero no hay misión, tareas, seguimiento ni reporte
+  - Pasarlos a `POST /missions/load` con `{ planId }` y `POST /missions/command` con el `missionId`. Cambia lo que
+    reciben (hoy `deviceId`: un plan puede tener varios), así que toca también los prompts, la guarda de movimiento y
+    la aprobación del operador
+
 - [ ] **Verificar en el M300 qué tramo controla la velocidad por waypoint**
   - Regla del GCS: `wp[i].speed` es la velocidad del tramo `wp[i-1] → wp[i]` (sin ella, `idle_vel`; no se arrastra).
     En los encoders DJI (PSDK, `ConfigMission` de ROS1) está ASUMIDA, sin probar en hardware

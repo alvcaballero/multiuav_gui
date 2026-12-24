@@ -179,11 +179,29 @@ Content-Type: application/json
 
 < ./json/sendtask_alarma_meteo.json
 
-### setMission
-POST http://localhost:4000/api/missions/setMission
+### Show a plan in the editor of every client (stores nothing, sends nothing to a device)
+POST http://localhost:4000/api/missions
 Content-Type: application/json
 
 < ./json/mission.json
+
+### Stored plans
+GET  http://localhost:4000/api/missions/plans
+
+### Load a stored plan by hand: creates the mission and sends it to its devices (it does not take off)
+POST http://localhost:4000/api/missions/load
+Content-Type: application/json
+
+{ "planId": 1 }
+
+### Command a loaded mission: IT TAKES OFF
+POST http://localhost:4000/api/missions/command
+Content-Type: application/json
+
+{ "missionId": 1 }
+
+### Mission requests
+GET  http://localhost:4000/api/missions/requests
 
 ### variables
 @uav_id = 3
@@ -195,17 +213,11 @@ GET  http://localhost:4000/api/missions
 ### get mission by id
 GET  http://localhost:4000/api/missions?id=72510181
 
-### get mission routes
+### get mission tasks
 GET  http://localhost:4000/api/missions/tasks
 
-### get mission route by missionId
+### get the tasks of a mission
 GET  http://localhost:4000/api/missions/tasks?missionId=72510181
-
-### update files
-GET  http://localhost:4000/api/missions/updateFiles/{{uav_id}}/{{mission_id}}
-
-### list files
-GET  http://localhost:4000/api/missions/listFiles/{{mission_id}}/{{uav_id}}
 
 ### ============================================
 ### Files API
@@ -636,9 +648,6 @@ Content-Type: application/json
 
 ### get plan from external
 GET http://192.168.1.180:8004/get_plan?IDs=1234
-
-### missions test
-GET  http://localhost:4000/api/missions/test
 
 ### get plan local
 GET http://127.0.0.1:8004/get_plan?IDs=76327900
