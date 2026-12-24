@@ -445,7 +445,8 @@ its dependents are skipped instead of waiting forever.
   `resetUAV`, `return2home`, `stopMission`, `END` — not a simple linear pipeline.
 
 **Endpoints:** `GET /missions/tasks` (tasks, filters `id`/`missionId`/`deviceId`/`status`),
-`POST /missions/requests`, `/load`, `/command`. Deprecated alias of `/requests` kept for the
+`POST /missions/requests`, `/load`, `/command`, and `/show` / `/showXYZ`, which only draw a plan in the editor of every
+client (nothing stored, loaded or flown; there is no `POST /missions`). Deprecated alias of `/requests` kept for the
 external system: `POST /missions/sendTask` (ExtApp) — remove it once ExtApp migrates.
 
 **Known gaps:** planners still emit `route[]` (no dependencies in the automatic flow);

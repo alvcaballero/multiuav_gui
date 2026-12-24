@@ -290,7 +290,7 @@ describe('launching a stored plan (launchPlan)', () => {
     const { id } = await missionPlanModel.create(maritime());
     const res = { json: () => {} };
     await missionController.showMissionPlan({ params: { id } }, res);
-    await missionController.createMission({ body: { ...maritime(), planId: id } }, res);
+    await missionController.showMission({ body: { ...maritime(), planId: id } }, res);
     assert.ok(await until(() => shown.length === 2));
     assert.deepEqual(shown, [id, null]);
     if (typeof stop === 'function') stop();

@@ -180,7 +180,7 @@ Content-Type: application/json
 < ./json/sendtask_alarma_meteo.json
 
 ### Show a plan in the editor of every client (stores nothing, sends nothing to a device)
-POST http://localhost:4000/api/missions
+POST http://localhost:4000/api/missions/show
 Content-Type: application/json
 
 < ./json/mission.json

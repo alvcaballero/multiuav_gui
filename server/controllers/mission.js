@@ -93,12 +93,12 @@ class missionController {
     res.json(response);
   };
 
-  static createMission = async (req, res) => {
+  static showMission = async (req, res) => {
     try {
       const response = await missionPlanModel.broadcast(req.body);
       res.json(response);
     } catch (err) {
-      logger.error(`createMission: ${err.message}`);
+      logger.error(`showMission: ${err.message}`);
       res.status(500).json({ error: err.message });
     }
   };

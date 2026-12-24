@@ -5,7 +5,6 @@ export const createMissionRouter = () => {
   const missionRouter = Router();
 
   missionRouter.get('/', missionController.getMission);
-  missionRouter.post('/', missionController.createMission);
   missionRouter.get('/tasks', missionController.getTasks);
   // What was asked, with the reason of the ones that got no mission.
   missionRouter.get('/requests', missionController.getMissionRequests);
@@ -15,6 +14,8 @@ export const createMissionRouter = () => {
   missionRouter.post('/preview', missionController.previewMission);
   // Deprecated alias: the external ExtApp still posts here. Remove once it uses /requests.
   missionRouter.post('/sendTask', missionController.requestMission);
+  // Draw a plan in the editor of every client: nothing is stored, loaded or flown.
+  missionRouter.post('/show', missionController.showMission);
   missionRouter.post('/showXYZ', missionController.showMissionXYZ);
 
   // Manual mission execution: load creates Plan+Mission+Tasks and loads the root
