@@ -98,6 +98,8 @@ const { reducer: missionReducerBase, actions } = createSlice({
     planSaved(state, action) {
       const { planId, route = state.route } = action.payload;
       state.savedPlan = { id: planId, route };
+      // On screen by another way than its notice: there is nothing left to tell.
+      if (state.incomingPlan?.planId === planId) state.incomingPlan = null;
     },
     // The server's `missionPlan` message as it came. Only the latest is kept.
     planReceived(state, action) {
