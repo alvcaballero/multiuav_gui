@@ -184,7 +184,7 @@ Location: `server/schemas/database/`
 | ---------------- | ------------------------------------------------------- |
 | User              | Auth/user registry                                     |
 | Device            | UAV registry                                           |
-| MissionRequest    | WHAT was asked (objective, locations, planner, `externalId`) and whether it got a plan |
+| MissionRequest    | WHAT was asked (objective, locations, planner, `externalId`), who asked (`requestedBy`) and whether it got a plan |
 | MissionPlan       | HOW to do it: the task graph. Never edited. `requestId` = the request it answers, null if nobody asked (drawn by hand, saved by an agent) |
 | Mission           | One EXECUTION of a plan (`planId`, always): status, devices, results |
 | MissionTask       | One node of the mission's task graph (`taskKey`, `dependsOn`, `action`) |
@@ -318,6 +318,12 @@ A plan is never edited (a changed one is another row), so a mission always point
 plan cannot be flown). **A request with no plan creates no mission**: its reason is in the row (`GET /missions/requests`,
 `/requests/:id`) and in an `error` event, which is how the operator finds out. A re-send with the same `externalId` is
 ignored while its request is being planned or its mission is alive; after that it is a new attempt.
+**Who asked** is `requestedBy` (`REQUESTED_BY`: `external` | `operator` | `agent`; the body of `POST /missions/requests`
+says it, absent = `external`, unknown = 400). The id cannot tell: the planning page and the MCP send one too. Only
+the mission launched by an `external` request is told to ExtApp (`requestNotices.js`): `start`, ONE `result` (code 0)
+when the mission closes as `finish` / `finish_errors`, and `media`. Not a manual mission, nor that plan flown again
+by hand. Notices go through one queue, in order and awaited by nobody: an ExtApp that is down (10 s timeout) is
+logged and never holds a flight. A mission that ends `error` / `cancelled` tells nothing (see `TODO.md`).
 `common/migrations/missionModel.js` converts an old database (one `Mission` row with everything) at startup, once:
 missions, plans, tasks and photos keep their ids and links, and what was never written is worked out (`objective` from
 the `case` and settings, `planner` = `smart-flies` before planners.yaml). A mission that never had a plan is left as a

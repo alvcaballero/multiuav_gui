@@ -1,8 +1,12 @@
 import { devicesController } from '../controllers/devices.js';
 import { extApp, extAppUrl, extAppUser, extAppPWD } from '../config/config.js';
 import { logger } from '../common/logger.js';
+import { normalizeMission } from './mission/taskGraph.js';
 
 const accessToken = { token: null, date: '' };
+
+// The notices go one after another (requestNotices): one that never answers must not hold the next ones.
+const TIMEOUT_MS = 10000;
 
 const AppFetch = async (url, attributes) => {
   if (!extApp) {
@@ -14,7 +18,7 @@ const AppFetch = async (url, attributes) => {
     const myOptions = { status: 200, statusText: 'SuperSmashingGreat!' };
     return new Response(myBlob, myOptions);
   }
-  return await fetch(url, attributes);
+  return await fetch(url, { ...attributes, signal: AbortSignal.timeout(TIMEOUT_MS) });
 };
 
 export class ExtApp {
@@ -41,8 +45,32 @@ export class ExtApp {
   }
 
   // `externalId` is the request id the external system assigned — it is what ExtApp
-  // must be addressed by, NOT our internal mission PK. Callers (missionModel)
-  // translate PK → externalId before invoking these methods.
+  // must be addressed by, NOT our internal mission PK. The caller (requestNotices)
+  // translates PK → externalId before invoking these methods.
+
+  /**
+   * The `routes` of a mission start: one per task (tasks[] or legacy route[]), without those of unknown devices.
+   * ⚠ A plan's `pos` is [latitude, longitude, height], so `latitude` and `longitude` go out SWAPPED. It has been so
+   * since 2023 and the external system may already undo it: do not change it without checking there (see TODO.md).
+   */
+  static async startRoutes(mission) {
+    const routes = [];
+    for (const task of normalizeMission(mission).tasks) {
+      const device = await devicesController.getByName(task.device);
+      if (!device) {
+        logger.warn(`missionStart: device '${task.device}' is unknown, its task ${task.task_id} is left out`);
+        continue;
+      }
+      const wp = task.wp.map(({ pos }) => ({
+        latitude: pos[1],
+        longitude: pos[0],
+        altitude: Number(pos[2]).toFixed(),
+      }));
+      routes.push({ deviceId: device.id, wp });
+    }
+    return routes;
+  }
+
   static async missionStart(externalId, mission) {
     logger.info(`missionStart externalId=${externalId}`);
     if (accessToken.token) {
@@ -52,17 +80,7 @@ export class ExtApp {
     } else {
       await this.UpdateToken();
     }
-    let myMission = [];
-    for (let route of mission.route) {
-      let myWP = route.wp.map((wp) => ({
-        latitude: wp.pos[1],
-        longitude: wp.pos[0],
-        altitude: Number(wp.pos[2]).toFixed(),
-      }));
-
-      let myDevice = await devicesController.getByName(route.uav);
-      myMission.push({ deviceId: myDevice.id, wp: myWP });
-    }
+    const myMission = await this.startRoutes(mission);
 
     logger.debug(`missionStart sending mission_id=${externalId} routes: ${JSON.stringify(myMission)}`);
 

@@ -108,7 +108,10 @@ export const usePlanningActions = ({
     if (!readyToPlan()) return;
     setBusy(true);
     try {
-      await postJson('/api/missions/requests', requestBody(missionRequest, markers, plannerId));
+      await postJson('/api/missions/requests', {
+        ...requestBody(missionRequest, markers, plannerId),
+        requestedBy: 'operator', // not the external system, which would be told about this mission
+      });
       setNotification(
         'Mission requested: the planner is working on it and the devices will fly it.',
       );

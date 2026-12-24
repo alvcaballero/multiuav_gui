@@ -157,6 +157,16 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     - `POST /missions/validate` con una misión XYZ del gate del planner_sandbox: ya mira terreno (con `global_origin`);
       probarlo con datos reales, y que `ENUToGeodetic` con un `global_origin.alt` distinto de 0 no corra la altura relativa
 
+- [ ] **Avisos al sistema externo (ExtApp): lo que falta acordar con ellos** (Server)
+  - **Latitud y longitud salen cruzadas** en `/drones/mission/start` (`ExtApp.startRoutes`: `latitude: pos[1]`, y `pos` es
+    `[lat, lon, h]`). Es así desde 2023: confirmar si el otro lado ya lo compensa antes de tocarlo
+  - Una misión que termina en `error` o `cancelled`, y una solicitud rechazada o sin plan, no avisan nada: el sistema
+    externo queda esperando. Falta saber qué `resolution_code` espera para un fallo (solo se conoce el 0)
+  - `finish_errors` (algo no voló) avisa 0, igual que una misión completa
+  - `media` no sale si lo último que pasa en la misión es una tarea que falla cuando las otras ya cerraron: solo
+    `endTask` la manda
+  - Un aviso que falla se loguea y se pierde: sin reintento
+
 - [ ] **Gate de energía antes de ejecutar** (Server)
   - Hoy `batteryLevel` solo viaja al planner externo como `settings.battery_level` (`server/models/mission/requestPlanning.js`);
     `missionValidator.js` no valida energía: nadie comprueba que la misión alcance con la batería actual

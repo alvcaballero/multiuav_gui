@@ -113,6 +113,18 @@ describe('POST /api/missions/requests: the planner it names', () => {
     assert.equal(spy.mock.callCount(), 0);
   });
 
+  test('who asks is passed on, the external system when it is not said; an unknown one is a 400', async () => {
+    const spy = requestMission();
+    await post({});
+    await post({ requestedBy: 'operator' });
+    const asked = spy.mock.calls.map((call) => call.arguments[0].requestedBy);
+    assert.deepEqual(asked, ['external', 'operator']);
+    const response = await post({ requestedBy: 'nobody' });
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).code, 'INVALID_REQUESTED_BY');
+    assert.equal(spy.mock.callCount(), 2);
+  });
+
   test('a refusal the caller can fix is an HTTP error with its code', async () => {
     const expected = {
       [REQUEST_ERROR.UNKNOWN_MISSION_TYPE]: 400,

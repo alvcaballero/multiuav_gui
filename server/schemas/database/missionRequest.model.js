@@ -11,10 +11,15 @@ const MissionRequestSchema = {
     primaryKey: true,
     type: DataTypes.INTEGER,
   },
-  // The id the external system (ExtApp) gave its request: how a re-send is recognised and how the mission is
-  // addressed back to it. Not unique: a re-send after a failure is a new attempt. Null when nobody external asked.
+  // The id whoever asked gave its request: how a re-send is recognised and, for the external system, how the mission is
+  // addressed back to it. Not unique: a re-send after a failure is a new attempt.
   externalId: {
     type: DataTypes.INTEGER,
+    allowNull: true,
+  },
+  // REQUESTED_BY (config/status.js). Null = unknown, a request from before this was kept.
+  requestedBy: {
+    type: DataTypes.STRING,
     allowNull: true,
   },
   name: {

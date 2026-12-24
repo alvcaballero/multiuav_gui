@@ -14,6 +14,13 @@ export const REQUEST_STATUS = Object.freeze({
   ERROR: 'error', // the planner failed, did not answer, or gave a plan that cannot be flown
 });
 
+// Who asked for a mission (`requestedBy` of a request). Everyone sends an id of their own, so the id does not tell.
+export const REQUESTED_BY = Object.freeze({
+  EXTERNAL: 'external', // another system (ExtApp), which is told how its mission goes. It does not say so: the default
+  OPERATOR: 'operator', // the planning page
+  AGENT: 'agent', // an LLM agent, through the MCP
+});
+
 export const MISSION_STATUS = Object.freeze({
   INIT: 'init',
   RUNNING: 'running',

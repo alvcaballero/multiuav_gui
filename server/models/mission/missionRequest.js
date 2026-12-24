@@ -1,12 +1,13 @@
 import sequelize, { Op } from '../../common/sequelize.js';
 import { missionLogger as logger } from '../../common/logger.js';
 import { eventsController } from '../../controllers/events.js';
-import { MISSION_ALIVE_STATUS, REQUEST_STATUS } from '../../config/status.js';
+import { MISSION_ALIVE_STATUS, REQUEST_STATUS, REQUESTED_BY } from '../../config/status.js';
 
 /** The stored mission requests (schemas/database/missionRequest.model.js): what was asked, and whether it got a plan. */
 export class missionRequestModel {
   static async create({
     externalId = null,
+    requestedBy = REQUESTED_BY.EXTERNAL,
     name = null,
     objective,
     locations = [],
@@ -18,6 +19,7 @@ export class missionRequestModel {
   }) {
     const request = await sequelize.models.MissionRequest.create({
       externalId,
+      requestedBy,
       name,
       objective: objective == null ? null : String(objective),
       locations,

@@ -14,6 +14,7 @@ import {
 import { resolveInspectionTargets } from '../models/markers/inspectionTargets.js';
 import { devicesController } from './devices.js';
 import { missionLogger as logger } from '../common/logger.js';
+import { REQUESTED_BY } from '../config/status.js';
 import { missionTerrainProblems, formatProblem, PROBLEM_LEVEL } from '../models/mission/missionValidator.js';
 import { convertMissionXYZToLatLong, convertMissionBriefingToXYZ } from '../models/mission/coordinateConverter.js';
 import { terrainProvider } from '../models/terrain/terrainProvider.js';
@@ -158,6 +159,14 @@ class missionController {
     if (assignments != null && !Array.isArray(assignments)) {
       return res.status(400).json({ error: "'assignments' must be a list", code: 'INVALID_ASSIGNMENTS' });
     }
+    // Who asks (REQUESTED_BY). Without it, the external system: it is told how its mission goes.
+    const requestedBy = req.body.requestedBy ?? REQUESTED_BY.EXTERNAL;
+    if (!Object.values(REQUESTED_BY).includes(requestedBy)) {
+      return res.status(400).json({
+        error: `'requestedBy' must be one of: ${Object.values(REQUESTED_BY).join(', ')}`,
+        code: 'INVALID_REQUESTED_BY',
+      });
+    }
     let locations = req.body.locations || req.body.loc;
     let meteo = []; // req.body.meteo;
     for (let i = 0; i < locations.length; i++) {
@@ -177,6 +186,7 @@ class missionController {
     logger.debug(`requestMission id=${id}`);
     const result = await requestPlanningModel.request({
       id,
+      requestedBy,
       name,
       objetivo,
       locations,

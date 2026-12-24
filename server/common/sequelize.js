@@ -116,6 +116,8 @@ const migrations = [
   `ALTER TABLE Mission ADD COLUMN errorMessage TEXT DEFAULT NULL`,
   // the request a plan answers (common/migrations/missionModel.js)
   `ALTER TABLE MissionPlan ADD COLUMN requestId INTEGER DEFAULT NULL REFERENCES MissionRequest (id)`,
+  // who asked (REQUESTED_BY): null in the requests from before it was kept
+  `ALTER TABLE MissionRequest ADD COLUMN requestedBy TEXT DEFAULT NULL`,
   // route-level error tracking: mirror Mission.errorMessage on each route so a
   // per-UAV failure (load failed, SFTP download empty/unreachable) is persisted.
   `ALTER TABLE MissionTask ADD COLUMN errorMessage TEXT DEFAULT NULL`,

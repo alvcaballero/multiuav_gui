@@ -1,6 +1,5 @@
 import { devicesController } from '../../controllers/devices.js';
 import { missionSMModel } from './missionSM.js';
-import { ExtAppController } from '../../controllers/ExtApp.js';
 import { filesController } from '../../controllers/files.js';
 import { eventsController } from '../../controllers/events.js';
 import { commandsController } from '../../controllers/commands.js';
@@ -19,6 +18,7 @@ import {
 } from '../../config/status.js';
 import { missionRequestModel } from './missionRequest.js';
 import { missionPlanModel } from './missionPlan.js';
+import { requestNotices } from './requestNotices.js';
 import { missionForTask } from './taskGraph.js';
 import { taskDispatcher } from './taskDispatcher.js';
 import { CommandType } from '../../config/commandTypes.js';
@@ -69,14 +69,6 @@ export class missionModel {
         initTime: { [Op.gte]: since },
       },
     });
-  }
-
-  // Translate an internal mission PK into the external system's request id for ExtApp
-  // callbacks. Falls back to the PK itself when the mission has no external origin
-  // (e.g. manual missions that somehow reach an ExtApp callback).
-  static async _resolveExternalId(missionId) {
-    const request = await missionRequestModel.ofMission(await this.getMissionValue(missionId));
-    return request?.externalId ?? missionId;
   }
 
   static async getTask(id) {
@@ -219,21 +211,20 @@ export class missionModel {
     if (tasks.length === 0 || !tasks.every((t) => TASK_TERMINAL_STATUS.includes(t.status))) return;
 
     const failed = tasks.filter((t) => TASK_FAILED_STATUS.includes(t.status));
-    if (failed.length === tasks.length) {
-      await this.editMission({
-        id: missionId,
-        status: MISSION_STATUS.ERROR,
-        endTime: new Date(),
-        errorMessage: 'Ninguna tarea de la misión se completó',
-      });
-      logger.info(`Mission ${missionId} finished status=${MISSION_STATUS.ERROR} (no task completed)`);
-      return;
-    }
+    const noneFlown = failed.length === tasks.length;
+    let status = MISSION_STATUS.COMPLETED;
+    if (noneFlown) status = MISSION_STATUS.ERROR;
+    else if (failed.length > 0) status = MISSION_STATUS.COMPLETED_WITH_ERRORS;
 
-    const status = failed.length > 0 ? MISSION_STATUS.COMPLETED_WITH_ERRORS : MISSION_STATUS.COMPLETED;
-    // editMission() emits MISSION_UPDATED with the final status — no separate event needed.
-    await this.editMission({ id: missionId, status, endTime: new Date() });
+    // Two tasks ending together both get here: only the one whose update finds the mission still alive closes it.
+    const [closed] = await sequelize.models.Mission.update(
+      { status, endTime: new Date(), ...(noneFlown && { errorMessage: 'Ninguna tarea de la misión se completó' }) },
+      { where: { id: missionId, status: { [Op.in]: MISSION_ALIVE_STATUS } } }
+    );
+    if (!closed) return;
+    this._emitMissionUpdated(await this.getMissionValue(missionId));
     logger.info(`Mission ${missionId} finished status=${status} (failedTasks=${failed.length})`);
+    if (!noneFlown) requestNotices.result(missionId);
   }
 
   /**
@@ -443,9 +434,6 @@ export class missionModel {
       deviceId: task.deviceId,
       attributes: { action: 'MissionComplete', message: `Task ${task.taskKey} complete for UAV ${task.deviceId}` },
     });
-
-    const externalId = await this._resolveExternalId(task.missionId);
-    await ExtAppController.missionReqResult(externalId, 0);
     return true;
   }
 
@@ -512,19 +500,15 @@ export class missionModel {
 
   static async notifyFinishProcessfiles(missionId) {
     logger.info('===== notifyFinishProcessfiles whole mission =====');
-    let code = 0;
-    let result = { files: [], data: {} };
-    let myfiles = await filesController.getFilesInfo({ missionId });
-    result.files = myfiles.map((file) => `${file.path}${file.name}`);
+    const files = (await filesController.getFilesInfo({ missionId })).map((file) => `${file.path}${file.name}`);
     const tasks = await this.getTasks({ missionId });
-    result.data = tasks.filter((t) => t.result).map((t) => ({ deviceId: t.deviceId, result: t.result }));
+    const data = tasks.filter((t) => t.result).map((t) => ({ deviceId: t.deviceId, result: t.result }));
     eventsController.addEvent({
       type: 'info',
       deviceId: null,
       attributes: { action: 'Mission', message: `Finish process files for mission ${missionId}` },
     });
-    const externalId = await this._resolveExternalId(missionId);
-    ExtAppController.missionReqMedia(externalId, { code, files: result.files, data: result.data });
+    requestNotices.media(missionId, { files, data });
     return true;
   }
 

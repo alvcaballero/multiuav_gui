@@ -1,6 +1,5 @@
 import { devicesController } from '../../controllers/devices.js';
 import { positionsController } from '../../controllers/positions.js';
-import { ExtAppController } from '../../controllers/ExtApp.js';
 import { planningController } from '../../controllers/planning.js';
 import { eventsController } from '../../controllers/events.js';
 import { missionLogger as logger } from '../../common/logger.js';
@@ -12,6 +11,7 @@ import { categoryModel } from '../category.js';
 import { missionModel } from './mission.js';
 import { missionPlanModel, withFormatVersion } from './missionPlan.js';
 import { missionRequestModel } from './missionRequest.js';
+import { requestNotices } from './requestNotices.js';
 import { formatProblem } from './missionValidator.js';
 
 // Why request() refused a request the caller can fix, besides the PLANNER_ERROR codes of the planners registry.
@@ -52,7 +52,8 @@ const requestsComingIn = new Map();
 export class requestPlanningModel {
   // Stores what was asked (MissionRequest) and sends it to a planner. The mission is created only when its plan
   // arrives (onPlan): a request that gets no plan leaves no mission behind.
-  // `id` is the one the requesting external system (ExtApp) gave it, kept as `externalId`; ours autoincrements.
+  // `id` is the one whoever asks gave it, kept as `externalId`; ours autoincrements. `requestedBy`: REQUESTED_BY, the
+  // external system when it is not said.
   // Returns `{ status: 'OK' | 'ERROR', requestId }`.
   // `planner` (optional) is the id of the planner that must plan it (planners.yaml); without it, the default one.
   // A refusal that the caller can fix (unknown mission type, planner unknown / down / not planning this type) comes
@@ -80,7 +81,7 @@ export class requestPlanningModel {
     return requestsComingIn.get(externalId);
   }
 
-  static async _take({ externalId, name, objetivo, locations, meteo, planner: plannerId, assignments }) {
+  static async _take({ externalId, requestedBy, name, objetivo, locations, meteo, planner: plannerId, assignments }) {
     // Idempotency: the external system may re-send the same request (same externalId).
     // Only dedup against one still being planned or flown: a re-send of it must not
     // spawn a second planning. But a re-send AFTER it ended (refused/failed — e.g. the
@@ -92,7 +93,7 @@ export class requestPlanningModel {
       return { status: 'OK', requestId: existing.id };
     }
 
-    const asked = { externalId, name, objective: objetivo, locations, assignments };
+    const asked = { externalId, requestedBy, name, objective: objetivo, locations, assignments };
     const refused = (errorMessage, extra = {}) =>
       missionRequestModel.create({ ...asked, ...extra, status: REQUEST_STATUS.REFUSED, errorMessage });
     // Which planner plans it, decided first: with none available there is nothing to build a request for.
@@ -261,7 +262,7 @@ export class requestPlanningModel {
       await missionRequestModel.markPlanned(requestId);
       logger.info(`mission request ${requestId}: plan ${planId}, mission ${missionId}`);
 
-      ExtAppController.missionReqStart(request?.externalId ?? missionId, missionData);
+      requestNotices.start(missionId, missionData);
       eventsController.addEvent({
         type: 'info',
         deviceId: null,

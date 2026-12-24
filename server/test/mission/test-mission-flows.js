@@ -5,6 +5,8 @@ import { eventBus, EVENTS } from '../../common/eventBus.js';
 import { missionModel } from '../../models/mission/mission.js';
 import { missionPlanModel } from '../../models/mission/missionPlan.js';
 import { requestPlanningModel } from '../../models/mission/requestPlanning.js';
+import { requestNotices } from '../../models/mission/requestNotices.js';
+import { ExtApp } from '../../models/ExtApp.js';
 import { missionController } from '../../controllers/mission.js';
 import { missionSMModel } from '../../models/mission/missionSM.js';
 import { taskDispatcher } from '../../models/mission/taskDispatcher.js';
@@ -16,7 +18,9 @@ import { missionRequestModel } from '../../models/mission/missionRequest.js';
 import { MISSION_STATUS as M, TASK_STATUS as T, REQUEST_STATUS } from '../../config/status.js';
 
 // --- nothing leaves the process ---
-for (const k of ['missionReqStart', 'missionReqResult', 'missionReqMedia']) ExtAppController[k] = async () => {};
+const notices = []; // what the external system is told: [kind, its id]
+for (const kind of ['Start', 'Result', 'Media'])
+  ExtAppController[`missionReq${kind}`] = async (externalId) => notices.push([kind, externalId]);
 let cmds = [];
 const failFor = new Map(); // deviceId -> command type that fails
 commandsController.sendCommandDevice = async ({ deviceId, type, attributes }) => {
@@ -396,16 +400,104 @@ describe('automatic flow (requestPlanningModel.onPlan)', () => {
     assert.equal(await missionRequestModel.findAlive(null), null, 'no external id is never a duplicate');
   });
 
-  test('ExtApp is addressed by the id of its request; a request being planned at a restart fails', async () => {
+  test('a request being planned at a restart fails', async () => {
     const requestId = await requested();
-    const { externalId } = await missionRequestModel.get(requestId);
-    const { missionId } = await requestPlanningModel.onPlan(requestId, maritime());
-    assert.equal(await missionModel._resolveExternalId(missionId), externalId);
+    await requestPlanningModel.onPlan(requestId, maritime());
 
     const waiting = await requested();
     await missionRequestModel.failInterrupted();
     assert.equal((await missionRequestModel.get(waiting)).status, REQUEST_STATUS.ERROR);
     assert.equal((await missionRequestModel.get(requestId)).status, REQUEST_STATUS.PLANNED, 'one already planned is left alone');
+  });
+});
+
+describe('what the external system is told (requestNotices)', () => {
+  // Two independent tasks, so that both can end at once.
+  const pair = () => ({
+    tasks: [
+      { task_id: 'T1', device: uav, depends_on: [], params: {}, wp: wp(1) },
+      { task_id: 'T2', device: uav2, depends_on: [], params: {}, wp: wp(2) },
+    ],
+  });
+  const flown = async (requestedBy) => {
+    const { id, externalId } = await missionRequestModel.create({ externalId: 5000 + ++n, requestedBy, objective: 1 });
+    const { missionId } = await requestPlanningModel.onPlan(id, pair());
+    return { externalId, missionId, tasks: Object.values(await byKey(missionId)) };
+  };
+  const told = async () => {
+    await requestNotices._send(null, 'flush', () => {}); // whatever was queued before is out
+    return notices.splice(0);
+  };
+  beforeEach(told);
+
+  test('start, ONE result when the whole mission ends, and its media, in that order and by its own id', async () => {
+    const { externalId, tasks } = await flown();
+    await finish(tasks[0].id);
+    await missionModel.finishTask(tasks[0].id);
+    assert.deepEqual(await told(), [['Start', externalId]], 'one task of two is not the mission');
+    await finish(tasks[1].id);
+    for (const { id } of tasks) await missionModel.finishTask(id); // the state machine closes what tracking already did
+    for (const { id } of tasks) await missionModel.endTask(id);
+    assert.deepEqual(await told(), [
+      ['Result', externalId],
+      ['Media', externalId],
+    ]);
+  });
+
+  test('two tasks ending at the same time close the mission once', async () => {
+    const { externalId, tasks } = await flown();
+    await Promise.all(tasks.map((task) => finish(task.id)));
+    assert.deepEqual(await told(), [
+      ['Start', externalId],
+      ['Result', externalId],
+    ]);
+  });
+
+  test('nothing is told about a mission it did not ask for: the operator’s, an agent’s, or its plan flown again by hand', async () => {
+    for (const who of ['operator', 'agent']) {
+      const { tasks } = await flown(who);
+      for (const task of tasks) await finish(task.id);
+      for (const task of tasks) await missionModel.endTask(task.id);
+    }
+    assert.deepEqual(await told(), []);
+
+    const { missionId, tasks } = await flown('external');
+    for (const task of tasks) await finish(task.id);
+    await told();
+    const { planId } = await missionModel.getMissionValue(missionId);
+    const again = await missionModel.launchPlan(planId);
+    await missionModel.commandMissionManual(again.missionId);
+    for (const task of Object.values(await byKey(again.missionId))) await finish(task.id);
+    assert.equal((await missionModel.getMissionValue(again.missionId)).status, M.COMPLETED);
+    assert.deepEqual(await told(), []);
+  });
+
+  test('an external system that is down does not stop the mission nor the next notices', async () => {
+    const real = ExtAppController.missionReqStart;
+    ExtAppController.missionReqStart = async () => {
+      throw new Error('ECONNREFUSED');
+    };
+    try {
+      const { externalId, missionId, tasks } = await flown();
+      for (const task of tasks) await finish(task.id);
+      assert.equal((await missionModel.getMissionValue(missionId)).status, M.COMPLETED);
+      assert.deepEqual(await told(), [['Result', externalId]]);
+    } finally {
+      ExtAppController.missionReqStart = real;
+    }
+  });
+
+  test('the start of a tasks[] plan has one route per task with a known device', async () => {
+    const plan = pair();
+    plan.tasks.push({ task_id: 'T3', device: 'ghost_uav', depends_on: [], params: {}, wp: wp(3) });
+    const routes = await ExtApp.startRoutes(plan);
+    const known = [await deviceId(uav), await deviceId(uav2)];
+    assert.deepEqual(
+      routes.map((route) => [route.deviceId, route.wp.length]),
+      known.map((id) => [id, 1])
+    );
+    const legacy = await ExtApp.startRoutes({ route: [{ uav, attributes: {}, wp: wp(1) }] });
+    assert.equal(legacy.length, 1);
   });
 });
 

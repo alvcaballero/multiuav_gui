@@ -18,15 +18,15 @@ export class ExtAppController {
     res.json(response);
   }
   // These *Req* methods are the internal (server → external) callbacks. They receive
-  // the EXTERNAL request id (already translated from the internal PK by missionModel),
+  // the EXTERNAL request id (already translated from the internal PK by requestNotices),
   // because ExtApp must address the external system by the id it assigned.
-  static missionReqStart(externalId, mission) {
-    ExtApp.missionStart(externalId, mission);
+  static async missionReqStart(externalId, mission) {
+    return await ExtApp.missionStart(externalId, mission);
   }
   static async missionReqResult(externalId, resultCode) {
     return await ExtApp.missionResult(externalId, resultCode);
   }
-  static missionReqMedia(externalId, attributes) {
-    ExtApp.missionMedia(externalId, attributes);
+  static async missionReqMedia(externalId, attributes) {
+    return await ExtApp.missionMedia(externalId, attributes);
   }
 }
