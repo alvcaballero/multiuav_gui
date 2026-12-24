@@ -11,6 +11,7 @@ import { ChatUsage, ChatUsageSchema } from './chatUsage.model.js';
 import { ChatToolApproval, ChatToolApprovalSchema } from './chatToolApproval.model.js';
 import { ChatToolRun, ChatToolRunSchema } from './chatToolRun.model.js';
 import { ChatInputAudit, ChatInputAuditSchema } from './chatInputAudit.model.js';
+import { MissionRequest, MissionRequestSchema } from './missionRequest.model.js';
 import { MissionPlan, MissionPlanSchema } from './missionPlan.model.js';
 import { PositionHistory, PositionHistorySchema } from './positionHistory.model.js';
 import { ElementType, ElementTypeSchema } from './elementType.model.js';
@@ -22,6 +23,7 @@ import { Assignment, AssignmentSchema } from './assignment.model.js';
 export function setupModels(sequelize) {
   User.init(UserSchema, User.config(sequelize));
   Device.init(DeviceSchema, Device.config(sequelize));
+  MissionRequest.init(MissionRequestSchema, MissionRequest.config(sequelize));
   MissionPlan.init(MissionPlanSchema, MissionPlan.config(sequelize));
   Mission.init(MissionSchema, Mission.config(sequelize));
   MissionTask.init(MissionTaskSchema, MissionTask.config(sequelize));
@@ -42,6 +44,8 @@ export function setupModels(sequelize) {
   Assignment.init(AssignmentSchema, Assignment.config(sequelize));
 
   // Associations
+  MissionPlan.belongsTo(MissionRequest, { foreignKey: 'requestId', as: 'request' });
+  MissionRequest.hasMany(MissionPlan, { foreignKey: 'requestId', as: 'plans' });
   Mission.belongsTo(MissionPlan, { foreignKey: 'planId', as: 'plan' });
   MissionPlan.hasMany(Mission, { foreignKey: 'planId', as: 'missions' });
   PositionHistory.belongsTo(Device, { foreignKey: 'deviceId' });

@@ -2,7 +2,8 @@ import { missionLogger as logger } from '../../common/logger.js';
 
 // Asks a planner for a plan and waits for it. The planner owns NO mission-editing logic: whatever the
 // outcome, `onResult` is called ONCE with the plan, or with null and why, and the caller (initMission)
-// decides the mission's fate. Polling cadence is the runner's; how long to wait is the planner's `timeoutS`.
+// decides what comes of it. The `id` of a job is not the id of any row: see nextPlanningJobId in
+// models/mission/mission.js. Polling cadence is the runner's; how long to wait is the planner's `timeoutS`.
 
 const POLL_MS = 10000;
 

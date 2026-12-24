@@ -4,6 +4,7 @@ import { useExternalDb, dbType, dbName, dbHost, dbPort, dbUser, dbPassword, dbSt
 import { setupModels } from '../schemas/database/index.js';
 import { logger } from './logger.js';
 import { migrateMissionTaskGraph } from './migrations/missionTaskGraph.js';
+import { migrateMissionModel } from './migrations/missionModel.js';
 import { migrateDeviceAttributes } from './migrations/deviceAttributes.js';
 import { migrateDeviceCameraHost } from './migrations/deviceCameraHost.js';
 import { migrateDeviceSlowRelay } from './migrations/deviceSlowRelay.js';
@@ -113,8 +114,8 @@ const migrations = [
   `ALTER TABLE MissionPlan ADD COLUMN name TEXT DEFAULT NULL`,
   `ALTER TABLE MissionPlan ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'`,
   `ALTER TABLE Mission ADD COLUMN errorMessage TEXT DEFAULT NULL`,
-  // externalId split: the external system's request id no longer lives in the PK.
-  `ALTER TABLE Mission ADD COLUMN externalId INTEGER DEFAULT NULL`,
+  // the request a plan answers (common/migrations/missionModel.js)
+  `ALTER TABLE MissionPlan ADD COLUMN requestId INTEGER DEFAULT NULL REFERENCES MissionRequest (id)`,
   // route-level error tracking: mirror Mission.errorMessage on each route so a
   // per-UAV failure (load failed, SFTP download empty/unreachable) is persisted.
   `ALTER TABLE MissionTask ADD COLUMN errorMessage TEXT DEFAULT NULL`,
@@ -359,14 +360,10 @@ if (sequelize.getDialect() === 'sqlite') {
   }
 }
 
-// Data backfill (idempotent via WHERE externalId IS NULL): historical automatic
-// missions stored the external request id AS their primary key. Copy it into the new
-// externalId column so ExtApp callbacks keep addressing them by the external id.
-// Manual missions (trigger='manual') have no external origin and stay NULL.
 try {
-  await sequelize.query(`UPDATE Mission SET externalId = id WHERE trigger = 'automatic' AND externalId IS NULL`);
-} catch (e) {
-  logger.error('Migration failed: backfill Mission.externalId', e.message);
+  await migrateMissionModel(sequelize, logger);
+} catch (error) {
+  logger.error('Migration failed: mission request/plan/mission split', error.message);
 }
 
 try {

@@ -184,9 +184,10 @@ Location: `server/schemas/database/`
 | ---------------- | ------------------------------------------------------- |
 | User              | Auth/user registry                                     |
 | Device            | UAV registry                                           |
-| Mission           | Mission tracking (`request` = the originating mission request) |
+| MissionRequest    | WHAT was asked (objective, locations, planner, `externalId`) and whether it got a plan |
+| MissionPlan       | HOW to do it: the task graph. Never edited. `requestId` = the request it answers, null if nobody asked (drawn by hand, saved by an agent) |
+| Mission           | One EXECUTION of a plan (`planId`, always): status, devices, results |
 | MissionTask       | One node of the mission's task graph (`taskKey`, `dependsOn`, `action`) |
-| MissionPlan       | LLM/MIP-planner-generated plan, pre-execution           |
 | PositionHistory   | Sampled position history for the map's time slider      |
 | File              | Downloaded mission artifacts (logs, images), `taskId` → MissionTask |
 | Event             | Device/mission event log                                |
@@ -230,7 +231,7 @@ USV navigates back). `models/mission/taskGraph.js` is the SSOT for the format an
 validation (pure functions, tested in `test/mission/test-task-graph.js`).
 
 > Naming: "task" means a node of this graph. What the external system (ExtApp) or the
-> planning UI sends to ask for a mission is a **mission request** (`Mission.request`,
+> planning UI sends to ask for a mission is a **mission request** (`MissionRequest`,
 > `requestMission`, `POST /missions/requests`) — it used to be called "task".
 
 **Mission format v4** (what planners/the editor send and what is stored in `MissionPlan`):
@@ -307,6 +308,17 @@ validation (pure functions, tested in `test/mission/test-task-graph.js`).
   is what lets device-only ROS signals resolve to a task. Errors are returned all at once;
   over HTTP they are a `400 { error, errors }`.
 
+**Request → plan → mission** (`models/mission/missionRequest.js`). What was asked, how to do it and each execution are
+three rows, linked `Mission.planId` → `MissionPlan.requestId` → `MissionRequest`; a mission never copies the other two.
+`REQUEST_STATUS`: `planning` → `planned`, or `refused` (never reached a planner) / `error` (the planner failed, or its
+plan cannot be flown). **A request with no plan creates no mission**: its reason is in the row (`GET /missions/requests`,
+`/requests/:id`) and in an `error` event, which is how the operator finds out. A re-send with the same `externalId` is
+ignored while its request is being planned or its mission is alive; after that it is a new attempt.
+`common/migrations/missionModel.js` converts an old database (one `Mission` row with everything) at startup, once:
+missions, plans, tasks and photos keep their ids and links, and what was never written is worked out (`objective` from
+the `case` and settings, `planner` = `smart-flies` before planners.yaml). A mission that never had a plan is left as a
+request only. It runs AFTER `sync()`: it needs the new table. `objective` null = could not be known.
+
 **Persistence:** `Mission` (1) → `MissionTask` (N, `taskKey` unique per mission, `dependsOn`,
 `action`, `status`, `currentWp`/`totalWp`) → `File.taskId`. `MissionPlan.missionData` is
 stored as received (`route[]` tagged `'3'`, `tasks[]` `'4'`), and `createMissionPlan` rejects
@@ -343,15 +355,15 @@ A task whose device doesn't exist is still created (`deviceId` null) and then fa
 its dependents are skipped instead of waiting forever.
 
 - **Automatic** (ExtApp → `POST /missions/requests` → planner → `initMission`): validate the
-  graph **before** persisting anything (invalid plan → mission `error`, no `MissionPlan`
-  left behind) → create plan → mission `running` → create tasks → `taskDispatcher.dispatchReady`.
+  graph **before** persisting anything (invalid plan → request `error`, no `MissionPlan` nor
+  `Mission` left behind) → create plan → create mission `running` → create tasks → `taskDispatcher.dispatchReady`.
 - **Manual** (editor → `POST /missions/load`, then `POST /missions/command`): `load`
   validates, creates all tasks and loads only the **roots** (no `depends_on`); a root that
   fails to load goes to `error`. `command` commands the `loaded` roots, attaches a state
   machine already in `RunningMission` to each (`AttachRunning`, so manual roots also
   download files and free their device), sets the mission `running` and hands over to the
   dispatcher. A repeated `command` on a mission that is not `init` is a no-op warning.
-- **After a restart** (`failInterruptedMissions`): alive missions go to `error` first (so
+- **After a restart** (`failInterruptedMissions`): requests being planned go to `error`; alive missions go to `error` first (so
   closing their tasks can't re-close them), then `init` tasks → `skipped`, active → `error`.
   No resume.
 
@@ -438,10 +450,13 @@ contract: `check() → {ok, reason?}`, `submit(request) → {warnings}` (throws 
 'running'|'done'|'failed', plan?, error?}` (never throws); `adapters/smartFlies.js` is the only one today and wraps
 the legacy `/mission_request` + `/get_plan` (its manifest is declared in the YAML: it cannot describe itself).
 `planRunner` submits, polls every 10 s and gives up after the planner's `timeoutS` (120); it calls `onResult(plan,
-opts)` ONCE (`requestMission` passes `initMission`, which owns the mission's fate; `opts` = `{ timedOut }` or
-`{ errorMessage }`). A failure Smart-Flies writes as a string (`Planner failed: …`) fails the mission at once instead
+opts)` ONCE (`requestMission` passes `initMission`, which owns what comes of it; `opts` = `{ timedOut }` or
+`{ errorMessage }`). A failure Smart-Flies writes as a string (`Planner failed: …`) fails the request at once instead
 of timing out. `requestMission` picks the planner BEFORE building the request: an unknown mission type, none
-available, or none that plans it (`UNSUPPORTED`) → a `cancelled` mission with the reason, `status: 'ERROR'`.
+available, or none that plans it (`UNSUPPORTED`) → a `refused` request with the reason, `status: 'ERROR'`.
+**The id a planner gets is never used twice and is no row id** (`nextPlanningJobId`, from the clock; previews too):
+Smart-Flies keeps its plans on disk by it (`mission_<id>.yaml`) and is polled right after the submit, so a repeated id
+would return, and fly, an old plan.
 
 **What a planner plans, and what it is sent** (`models/planners/plannerSupport.js`, pure). The manifest lists the mission
 `case`s it plans, each with optional `targetTypes` (the `type` of the mission types it takes for that case; one case
@@ -460,10 +475,10 @@ profile default plus a warning; numbers are never changed). The mission type is 
 
 **API.** `GET /api/planners` lists them with `enabled`/`reason` and the manifest (never `headers`).
 `POST /api/missions/requests` takes an optional `planner` (id, a string; else the default among those that plan
-the type). The id is kept in `Mission.request.planner`, not sent to the planner. `requestMission` returns
-`{ status: 'ERROR', error: { code, message } }` for a refusal the caller can fix and the controller maps it
+the type). The id is kept in `MissionRequest.planner`, not sent to the planner. `requestMission` returns
+`{ status: 'ERROR', requestId, error: { code, message } }` for a refusal the caller can fix and the controller maps it
 (`requestErrorStatus`: 400 `UNKNOWN_MISSION_TYPE` / `UNKNOWN`, 422 `UNSUPPORTED`, 503 `DISABLED` / `NO_PLANNER`);
-the mission is also stored `cancelled` with the reason. `requestErrorStatus` is a function because
+the request is also stored `refused` with the reason. `requestErrorStatus` is a function because
 `controllers/mission.js` and `models/mission/mission.js` import each other. Test: `test/planners/test-planners-api.js`.
 `GET /api/planners?missionType=<id>` adds `supports` and `unsupportedReason` to each one (the picker greys it out;
 the client never reimplements the manifest rules). Both `POST /missions/requests` and `/missions/preview` take an
@@ -472,8 +487,7 @@ on screen, instead of the saved ones (`getBasesSettings`); the settings of an as
 defaults, and only keys the type knows get through. **`POST /missions/preview`** (`missionModel.previewMission`) is the
 same road as a request (planner choice, candidate devices, `missionProfile`) but waits for the plan (up to the planner's
 `timeoutS`) and returns `{ planner, plan, problems }` (the validator's, `{ level, message }`; a plan it refuses still
-comes back so it can be seen): no Mission, no MissionPlan, nothing sent to a device. It plans under an id of its own
-(≥ 2e9, `PREVIEW_ID_BASE`) since the planner keys its results by it. Refusals: 400 `UNKNOWN_MISSION_TYPE`/`UNKNOWN`,
+comes back so it can be seen): nothing is stored and nothing is sent to a device. Refusals: 400 `UNKNOWN_MISSION_TYPE`/`UNKNOWN`,
 422 `UNSUPPORTED`/`NO_BASES`/`NO_DEVICES`, 502 `PLANNING_FAILED`, 503 `DISABLED`/`NO_PLANNER`, 504 `PLANNING_TIMEOUT`.
 The browser never calls a planner: the GCS is the bridge.
 
@@ -1426,7 +1440,7 @@ que todavía use el estado dentro de una expresión sigue funcionando en la vist
 - **Ollama context window**: `num_ctx` CANNOT be set over the OpenAI-compatible endpoint — it is ignored silently. Set `OLLAMA_CONTEXT_LENGTH` on the Ollama server (or bake `PARAMETER num_ctx` into a Modelfile), otherwise long prompts are truncated with no error. The handler logs this warning on every boot.
 - **llama.cpp**: start `llama-server` with `--jinja` so tool calling uses a tool-enabled chat template.
 - `TOOL_APPROVAL_ENFORCE`: human-in-the-loop gate for flight tools. **Default ON** — set to `'false'` to disable (opt-out, so a missing var never silently removes the gate)
-- `TOOL_APPROVAL_REQUIRED`: comma-separated tools that need approval (default `load_mission_to_uav,start_mission`)
+- `TOOL_APPROVAL_REQUIRED`: comma-separated tools that need approval (default `load_mission_to_uav,start_mission,request_mission`)
 - `TOOL_APPROVAL_TTL_MS` / `TOOL_APPROVAL_SWEEP_INTERVAL_MS`: how long an approval stays answerable (default 5 min) and how often expired ones are swept (default 30s)
 - `MCP_ENABLE`: Enable/disable MCP server integration (default false)
 - `MCP_TOOL_TIMEOUT_MS`: how long one MCP tool call may run (default 330000). The SDK's own default is 60 s, which cut `wait_seconds` (max 300 s) with `-32001 Request timed out`; keep it above the longest tool

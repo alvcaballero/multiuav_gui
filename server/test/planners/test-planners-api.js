@@ -10,7 +10,8 @@ import { eventsController } from '../../controllers/events.js';
 import { devicesController } from '../../controllers/devices.js';
 import { positionsController } from '../../controllers/positions.js';
 import { BUILTIN_MANIFEST } from '../../models/planners/builtin/nearestNeighbor.js';
-import { MISSION_STATUS, DEVICE_STATUS } from '../../config/status.js';
+import { missionRequestModel } from '../../models/mission/missionRequest.js';
+import { REQUEST_STATUS, DEVICE_STATUS } from '../../config/status.js';
 
 // The planner of a mission request: `GET /api/planners`, `planner` in `POST /api/missions/requests`, and the id of
 // the planner kept with the mission (docs/decisions/planner-api.md › Fases 3).
@@ -129,7 +130,7 @@ describe('POST /api/missions/requests: the planner it names', () => {
   });
 
   test('the refusals that already existed (no devices…) keep answering 200, as before', async () => {
-    requestMission({ response: null, status: 'ERROR' });
+    requestMission({ requestId: 1, status: 'ERROR' });
     const response = await post({});
     assert.equal(response.status, 200);
     assert.equal(await response.json(), 'all ok');
@@ -139,12 +140,13 @@ describe('POST /api/missions/requests: the planner it names', () => {
 describe('missionModel.requestMission: choosing and recording the planner', () => {
   // No database: the rows it would create are recorded, and the planner is not really asked.
   const stub = () => {
-    const created = [];
-    mock.method(missionModel, 'createMission', async (row) => {
+    const created = []; // the requests
+    mock.method(missionRequestModel, 'create', async (row) => {
       created.push(row);
       return { id: 77, ...row };
     });
-    mock.method(missionModel, 'getMissionByExternalId', async () => null);
+    mock.method(missionRequestModel, 'findAlive', async () => null);
+    mock.method(missionModel, 'createMission', async () => assert.fail('no mission before there is a plan'));
     mock.method(eventsController, 'addEvent', () => {});
     const started = [];
     mock.method(planningController, 'startPlanning', (job) => started.push(job));
@@ -158,12 +160,15 @@ describe('missionModel.requestMission: choosing and recording the planner', () =
   const request = (extra = {}) =>
     missionModel.requestMission({ id: 7, name: 'm', objetivo: '1', locations: [], ...extra });
 
-  test('without a planner named, the default one plans it and its id is kept with the mission', async () => {
+  test('without a planner named, the default one plans it and its id is kept with the request', async () => {
     const { created, started, decoded } = stub();
     const result = await request();
-    assert.equal(result.status, 'OK');
+    assert.deepEqual(result, { status: 'OK', requestId: 77 });
     assert.equal(decoded[0].planner.id, 'towers');
-    assert.equal(created[0].request.planner, 'towers');
+    assert.equal(created[0].planner, 'towers');
+    assert.equal(created[0].externalId, 7);
+    assert.equal(created[0].objective, '1');
+    assert.deepEqual(created[0].devices, [{ id: 'uav_1' }]);
     assert.equal(started[0].planner.id, 'towers');
     assert.equal('planner' in started[0].missionRequest, false, 'the planner is not told about itself');
   });
@@ -171,11 +176,49 @@ describe('missionModel.requestMission: choosing and recording the planner', () =
   test('the planner named plans it, even when it is not the default', async () => {
     const { created, started } = stub();
     assert.equal((await request({ planner: 'other', objetivo: '0' })).status, 'OK');
-    assert.equal(created[0].request.planner, 'other');
+    assert.equal(created[0].planner, 'other');
     assert.equal(started[0].planner.id, 'other');
   });
 
-  test('every refusal is a cancelled mission with the reason and a code, and nothing is sent to a planner', async () => {
+  // Smart-Flies keeps its plans on disk by the id it was sent: one used again answers with the old plan at once.
+  test('every planning goes under an id never used before, that is no row id, a preview included', async () => {
+    const { started } = stub();
+    const before = Date.now();
+    await request();
+    await request();
+    const ids = started.map((job) => job.id);
+    assert.equal(new Set(ids).size, 2);
+    assert.ok(ids.every((id) => id >= before), 'later than any id of a previous run');
+    assert.equal(started[0].missionRequest.id, started[0].id, 'the planner gets the id it is polled by');
+  });
+
+  test('the same request twice at once is planned once', async () => {
+    const { created, started } = stub();
+    const results = await Promise.all([request(), request({ id: '7' })]);
+    assert.deepEqual(results.map((r) => r.requestId), [77, 77]);
+    assert.equal(created.length, 1);
+    assert.equal(started.length, 1);
+    await request();
+    assert.equal(started.length, 2, 'later on it is findAlive that decides');
+  });
+
+  test('no base or no device available refuses the request, with the planner it would have gone to', async () => {
+    for (const [answer, reason] of [
+      [null, /asignado a una base/],
+      [{ devices: [] }, /No hay dispositivos disponibles/],
+    ]) {
+      const { created, started } = stub();
+      missionModel.decodeMissionRequest.mock.mockImplementation(async () => answer);
+      assert.deepEqual(await request(), { status: 'ERROR', requestId: 77 });
+      assert.equal(created[0].status, REQUEST_STATUS.REFUSED);
+      assert.equal(created[0].planner, 'towers');
+      assert.match(created[0].errorMessage, reason);
+      assert.equal(started.length, 0);
+      mock.restoreAll();
+    }
+  });
+
+  test('every refusal is a refused request with the reason and a code, and nothing is sent to a planner', async () => {
     const cases = [
       [{ objetivo: '99' }, REQUEST_ERROR.UNKNOWN_MISSION_TYPE, /Tipo de misión desconocido: '99'/],
       [{ planner: 'ghost' }, PLANNER_ERROR.UNKNOWN, /'ghost' no está registrado/],
@@ -194,7 +237,7 @@ describe('missionModel.requestMission: choosing and recording the planner', () =
       assert.equal(result.error.code, code, JSON.stringify(extra));
       assert.match(result.error.message, message);
       assert.equal(created.length, 1);
-      assert.equal(created[0].status, MISSION_STATUS.CANCELLED);
+      assert.equal(created[0].status, REQUEST_STATUS.REFUSED);
       assert.equal(created[0].errorMessage, result.error.message);
       assert.equal(started.length, 0);
       mock.restoreAll();

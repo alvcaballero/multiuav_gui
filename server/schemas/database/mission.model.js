@@ -3,6 +3,7 @@ import { MissionPlan } from './missionPlan.model.js';
 
 const Mission_TABLE = 'Mission';
 
+// One execution of a MissionPlan: its state and results. Flying the same plan twice is two missions.
 const MissionSchema = {
   id: {
     allowNull: false,
@@ -14,15 +15,9 @@ const MissionSchema = {
     allowNull: false,
     type: DataTypes.STRING,
   },
-  // ID assigned by the external system (ExtApp) to its mission request.
-  // NOT our primary key — `id` always autoincrements internally. This is how we
-  // deduplicate incoming requests and how we address the mission back to ExtApp.
-  // Null for manual missions (they have no external origin).
-  externalId: {
-    type: DataTypes.INTEGER,
-    allowNull: true,
-  },
+  // The plan it flies, always: what was asked is one step further, in MissionPlan.requestId.
   planId: {
+    allowNull: false,
     type: DataTypes.INTEGER,
     references: {
       model: MissionPlan,
@@ -49,14 +44,7 @@ const MissionSchema = {
   endTime: {
     type: DataTypes.DATE,
   },
-  // The mission request (from ExtApp or the planning UI) that originated this mission.
-  request: {
-    type: DataTypes.JSON,
-  },
   results: {
-    type: DataTypes.JSON,
-  },
-  mission: {
     type: DataTypes.JSON,
   },
   errorMessage: {

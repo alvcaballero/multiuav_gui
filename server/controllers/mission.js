@@ -1,4 +1,5 @@
 import { missionModel, REQUEST_ERROR } from '../models/mission/mission.js';
+import { missionRequestModel } from '../models/mission/missionRequest.js';
 import { PLANNER_ERROR } from '../models/planners/plannersRegistry.js';
 import {
   validateMissionCollission,
@@ -186,6 +187,16 @@ class missionController {
     res.status(200).json('all ok');
   };
 
+  static getMissionRequests = async (req, res) => {
+    res.json(await missionRequestModel.getAll());
+  };
+
+  static getMissionRequestById = async (req, res) => {
+    const response = await missionRequestModel.get(req.params.id);
+    if (!response) return res.status(404).json({ error: 'MissionRequest not found' });
+    res.json(response);
+  };
+
   static showMission = async (mission_data) => {
     let response = await missionModel.broadcastMission(mission_data);
     return response;
@@ -253,9 +264,6 @@ class missionController {
     }
   };
 
-  static initMission = (mission_id, data, opts) => {
-    return missionModel.initMission(mission_id, data, opts);
-  };
   static editMission = (payload) => {
     return missionModel.editMission(payload);
   };
@@ -282,6 +290,9 @@ class missionController {
   };
   static getMissionById = async (missionId) => {
     return await missionModel.getMissionValue(missionId);
+  };
+  static getPlanOfMission = async (missionId) => {
+    return await missionModel.getPlanOfMission(missionId);
   };
   static updateTaskFiles = (taskId) => {
     return missionModel.updateTaskFiles(taskId);

@@ -12,10 +12,11 @@ import { CommandType } from '../../config/commandTypes.js';
 
 const LoadMissionSM = async (context) => {
   logger.info('service load mission');
-  const mission = await missionController.getMissionById(context.missionId);
+  const plan = await missionController.getPlanOfMission(context.missionId);
+  if (!plan) throw new Error(`mission ${context.missionId} has no plan`);
   const task = await missionController.getTask(context.taskId);
   // Only this task goes to the device: ordering between tasks is the GCS's job.
-  const taskMission = missionForTask(normalizeMission(mission.mission), task.taskKey);
+  const taskMission = missionForTask(normalizeMission(plan.missionData), task.taskKey);
   if (!taskMission) throw new Error(`task ${task.taskKey} not found in mission ${context.missionId} plan`);
   logger.debug(`LoadMissionSM task mission: ${JSON.stringify(taskMission)}`);
   let response = await commandsController.sendCommandDevice({

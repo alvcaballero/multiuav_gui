@@ -61,7 +61,8 @@ const nearestPosition = (positions, time) =>
 
 const MissionMapPanel = ({
   classes,
-  missions,
+  plan,
+  request,
   routePath,
   missionMarkers,
   routeTracks = EMPTY_TRACKS,
@@ -74,10 +75,9 @@ const MissionMapPanel = ({
 
   // RoutesList edits `route[]`; missions stored as a task graph only carry `tasks[]`.
   const editorMission = useMemo(() => {
-    const stored = missions?.mission;
-    if (!stored || Array.isArray(stored.route)) return stored;
-    return { ...stored, route: Array.isArray(stored.tasks) ? RuteConvert(stored) : [] };
-  }, [missions]);
+    if (!plan || Array.isArray(plan.route)) return plan;
+    return { ...plan, route: Array.isArray(plan.tasks) ? RuteConvert(plan) : [] };
+  }, [plan]);
 
   const flightTracks = useMemo(
     () =>
@@ -162,14 +162,14 @@ const MissionMapPanel = ({
               )}
             </TabPanel>
             <TabPanel value="2" sx={{ p: 1 }}>
-              {missions.request && (
+              {request && (
                 <>
                   <SelectField
                     emptyValue={null}
                     fullWidth
                     disabled
                     label="objetive"
-                    value={missions.request.case}
+                    value={request.objective == null ? null : Number(request.objective)}
                     onChange={noop}
                     endpoint="/api/planning/missionstype"
                     keyGetter={(it) => it.id}
@@ -180,9 +180,7 @@ const MissionMapPanel = ({
                       <Typography>Interest elements</Typography>
                     </AccordionSummary>
                     <AccordionDetails className={classes.details}>
-                      {missions.request.locations && (
-                        <SelectList Data={missions.request.locations} />
-                      )}
+                      {request.locations && <SelectList Data={request.locations} />}
                     </AccordionDetails>
                   </Accordion>
                   <Divider />

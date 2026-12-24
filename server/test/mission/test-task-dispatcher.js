@@ -58,8 +58,16 @@ beforeEach(async () => {
   }
 });
 
+// A mission always flies a plan; what this one says does not matter here, the tasks are created by hand.
+async function newMission(status) {
+  const plan = await missionModel.createMissionPlan({
+    tasks: [{ task_id: 'T1', device: 'any', depends_on: [], params: {}, wp: [{ type: 'takeoff', pos: [0, 0, 10] }] }],
+  });
+  return missionModel.createMission({ name: 'sched', planId: plan.id, trigger: 'manual', status });
+}
+
 async function graph(missionStatus, spec) {
-  const mission = await missionModel.createMission({ name: 'sched', trigger: 'manual', status: missionStatus });
+  const mission = await newMission(missionStatus);
   const t = {};
   for (const [taskKey, deviceId, dependsOn = []] of spec) {
     t[taskKey] = await missionModel.createTask({ missionId: mission.id, deviceId, taskKey, dependsOn, status: T.INIT });
@@ -125,7 +133,7 @@ describe('taskDispatcher', () => {
 
     // a device that never reported a battery is not held (same fail-open rule as the launch check)
     const silent = (await sequelize.models.Device.create({ name: 'uav_silent', category: 'px4_ros2', camera: [] })).id;
-    const other = await missionModel.createMission({ name: 'sched', trigger: 'manual', status: M.RUNNING });
+    const other = await newMission(M.RUNNING);
     const t3 = await missionModel.createTask({ missionId: other.id, deviceId: silent, taskKey: 'T1', minBattery: 80, status: T.INIT });
     assert.deepEqual(await taskDispatcher.dispatchReady(other.id), ['T1']);
     await finish(t3);

@@ -1,7 +1,9 @@
 import { Model, DataTypes, Sequelize } from 'sequelize';
+import { MissionRequest } from './missionRequest.model.js';
 
 const MissionPlan_TABLE = 'MissionPlan';
 
+// HOW it will be done: the task graph. Never edited once saved; a Mission is one flight of it.
 const MissionPlanSchema = {
   id: {
     allowNull: false,
@@ -11,6 +13,15 @@ const MissionPlanSchema = {
   },
   name: {
     type: DataTypes.STRING,
+  },
+  // The request it answers. Null for a plan drawn by hand or saved by a chat agent.
+  requestId: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+    references: {
+      model: MissionRequest,
+      key: 'id',
+    },
   },
   missionData: {
     allowNull: false,

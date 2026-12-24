@@ -4,10 +4,18 @@ export const DEVICE_STATUS = Object.freeze({
   OFFLINE: 'offline',
 });
 
-// --- Mission / Task status ---
+// --- Mission request / Mission / Task status ---
+// A request ends when it has a plan or when it is known that it will not have one: what happens to the flight is the
+// mission's status.
+export const REQUEST_STATUS = Object.freeze({
+  PLANNING: 'planning', // sent to the planner, waiting for its plan
+  PLANNED: 'planned', // it has a plan
+  REFUSED: 'refused', // never reached a planner: unknown type, no planner, no device available
+  ERROR: 'error', // the planner failed, did not answer, or gave a plan that cannot be flown
+});
+
 export const MISSION_STATUS = Object.freeze({
   INIT: 'init',
-  PLANNING: 'planning',
   RUNNING: 'running',
   COMPLETED: 'finish', // UAV finished but files not yet downloaded
   COMPLETED_WITH_ERRORS: 'finish_errors', // active routes finished, but some route errored (never flew)
@@ -29,13 +37,9 @@ export const TASK_STATUS = Object.freeze({
 });
 
 // Missions that are still "alive" (not in a terminal state). A re-sent external
-// task that maps to one of these is a duplicate; anything else (cancelled/error/
+// request whose mission is in one of these is a duplicate; anything else (cancelled/error/
 // finished) is terminal and a re-send is treated as a fresh attempt.
-export const MISSION_ALIVE_STATUS = Object.freeze([
-  MISSION_STATUS.INIT,
-  MISSION_STATUS.PLANNING,
-  MISSION_STATUS.RUNNING,
-]);
+export const MISSION_ALIVE_STATUS = Object.freeze([MISSION_STATUS.INIT, MISSION_STATUS.RUNNING]);
 
 // A task holding its device: loaded on it or flying. The task graph guarantees at
 // most one per device, which is what lets a device-only ROS signal resolve its task.

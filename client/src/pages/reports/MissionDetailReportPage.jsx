@@ -62,6 +62,9 @@ const MissionDetailReportPage = () => {
   const { id } = useParams();
 
   const [missions, setMissions] = useState(null);
+  // What it flew (its plan), and what was asked: null for a mission loaded by hand.
+  const [plan, setPlan] = useState(null);
+  const [request, setRequest] = useState(null);
   const [dataParam, setDataParam] = useState(null);
   const [tasks, setTasks] = useState(null);
 
@@ -71,23 +74,23 @@ const MissionDetailReportPage = () => {
   const [positions, setPositions] = useState(null);
 
   // Planned path: legacy plans carry route[], task-graph plans tasks[] — both with wp[].
-  const routePath = missions?.mission?.route ?? missions?.mission?.tasks ?? null;
+  const routePath = plan?.route ?? plan?.tasks ?? null;
 
   const dataMission = useMemo(() => {
-    if (!missions?.request?.devices) return null;
-    return Object.values(missions.request.devices)
+    if (!request?.devices) return null;
+    return Object.values(request.devices)
       .filter((deviceValue) => deviceValue?.settings?.base)
       .map((deviceValue) => ({
         baseId: deviceValue.id,
         device: { id: deviceValue.id, name: deviceValue.id },
         settings: deviceValue.settings ?? {},
       }));
-  }, [missions]);
+  }, [request]);
 
   const missionMarkers = useMemo(() => {
     const myBases = [];
-    if (missions?.request?.devices) {
-      Object.values(missions.request.devices).forEach((deviceValue) => {
+    if (request?.devices) {
+      Object.values(request.devices).forEach((deviceValue) => {
         if (deviceValue?.settings?.base) {
           myBases.push({
             id: deviceValue.id,
@@ -97,11 +100,11 @@ const MissionDetailReportPage = () => {
         }
       });
     }
-    const myElements = missions?.request?.locations
-      ? missions.request.locations.map((item) => ({ ...item, type: 'locPoint' }))
+    const myElements = request?.locations
+      ? request.locations.map((item) => ({ ...item, type: 'locPoint' }))
       : [];
     return { bases: myBases, elements: myElements };
-  }, [missions]);
+  }, [request]);
 
   // The actually-flown path, one track per task: recorded positions for that
   // task's device within its [initTime, endTime] window, kept with their
@@ -180,7 +183,15 @@ const MissionDetailReportPage = () => {
     if (response.ok) {
       const myMissions = await response.json();
       setMissions(myMissions);
-      console.log(myMissions);
+      const planResponse = await fetch(`/api/missions/plans/${myMissions.planId}`);
+      if (!planResponse.ok) throw Error(await planResponse.text());
+      const { missionData, requestId } = await planResponse.json();
+      setPlan(missionData);
+      if (requestId != null) {
+        const requestResponse = await fetch(`/api/missions/requests/${requestId}`);
+        if (!requestResponse.ok) throw Error(await requestResponse.text());
+        setRequest(await requestResponse.json());
+      }
     } else {
       throw Error(await response.text());
     }
@@ -246,13 +257,8 @@ const MissionDetailReportPage = () => {
   }, [id]);
 
   useAsyncTask(async () => {
-    if (
-      missions &&
-      missions.hasOwnProperty('task') &&
-      missions.request &&
-      missions.request.hasOwnProperty('case')
-    ) {
-      const response = await fetch(`/api/planning/missionparam/${missions.request.case}`);
+    if (missions && missions.hasOwnProperty('task') && request?.objective) {
+      const response = await fetch(`/api/planning/missionparam/${request.objective}`);
       if (response.ok) {
         const myParamSettings = await response.json();
         console.log(myParamSettings);
@@ -266,7 +272,7 @@ const MissionDetailReportPage = () => {
         throw Error(await response.text());
       }
     }
-  }, [missions]);
+  }, [missions, request]);
 
   return (
     <div className={classes.root}>
@@ -302,7 +308,8 @@ const MissionDetailReportPage = () => {
             {missions && (
               <MissionMapPanel
                 classes={classes}
-                missions={missions}
+                plan={plan}
+                request={request}
                 routePath={routePath}
                 missionMarkers={missionMarkers}
                 routeTracks={routeTracks}

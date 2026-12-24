@@ -7,12 +7,11 @@ export const TASK_STATUS = z.enum(Object.values(TASK_STATUS_MAP));
 export const MissionSchema = z.object({
   id: z.string().optional(),
   name: z.string(),
+  planId: z.number(),
   uav: z.array(z.number()),
   status: MISSION_STATUS.default(MISSION_STATUS_MAP.INIT),
   initTime: z.date().default(() => new Date()),
   endTime: z.date().nullable(),
-  request: z.record(z.any()).default({}),
-  mission: z.record(z.any()).default({}),
   results: z.array(z.record(z.any())).default([]),
 });
 

@@ -7,6 +7,9 @@ export const createMissionRouter = () => {
   missionRouter.get('/', missionController.getMission);
   missionRouter.post('/', missionController.createMission);
   missionRouter.get('/tasks', missionController.getTasks);
+  // What was asked, with the reason of the ones that got no mission.
+  missionRouter.get('/requests', missionController.getMissionRequests);
+  missionRouter.get('/requests/:id', missionController.getMissionRequestById);
   missionRouter.post('/requests', missionController.requestMission);
   // The same request, planned and returned: no mission, nothing sent to a device.
   missionRouter.post('/preview', missionController.previewMission);
