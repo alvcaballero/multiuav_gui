@@ -7,6 +7,7 @@ import { missionSMModel } from './missionSM.js';
 import { missionController } from '../../controllers/mission.js';
 import { missionLogger as logger } from '../../common/logger.js';
 import { TASK_STATUS } from '../../config/status.js';
+import { FILE_DOWNLOAD_TIMEOUT_MS } from '../../config/config.js';
 import { normalizeMission, missionForTask } from './taskGraph.js';
 import { CommandType } from '../../config/commandTypes.js';
 
@@ -76,13 +77,17 @@ const CommandDownload = async (context) => {
     },
   });
   logger.debug(`CommandDownload response: ${JSON.stringify(response)}`);
-  if (response.state == 'success') {
-    logger.info('CommandDownload success');
-    return response; // Resolve with the response
-  } else {
-    logger.warn('Problem download Mission');
-    //throw new Error('Problem download Mission');
+  // `goal_sent`: a ROS 2 action, accepted; how it ends arrives later (`downloadFilesGCS` / `downloadFailed`).
+  if (response.state !== 'success' && response.state !== 'goal_sent') {
+    throw new Error(response.msg ?? 'the device refused the download');
   }
+  logger.info(`CommandDownload ${response.state}`);
+  return response;
+};
+
+const DownloadFailedSM = async ({ taskId, failure }) => {
+  await missionController.reportDownloadFailed(taskId, failure);
+  await missionController.endTask(taskId);
 };
 
 // A task that is not its device's last open one: close it without downloading, the
@@ -233,9 +238,27 @@ export const deviceSM = createMachine(
         invoke: {
           src: fromPromise(({ input }) => CommandDownloadPromise(input)),
           input: ({ context: { uavId, missionId, taskId } }) => ({ uavId, missionId, taskId }),
+          onError: { target: 'DownloadFailed', actions: assign({ failure: ({ event }) => event.error?.message }) },
         },
         on: {
           downloadFilesGCS: { target: 'DownloadFilesGCS' },
+          downloadFailed: { target: 'DownloadFailed', actions: assign({ failure: ({ event }) => event.message }) },
+        },
+        // The device holds nothing else while it downloads: one that never answers must not hold it forever.
+        after: {
+          [FILE_DOWNLOAD_TIMEOUT_MS]: {
+            target: 'DownloadFailed',
+            actions: assign({ failure: `no answer in ${FILE_DOWNLOAD_TIMEOUT_MS / 1000} s` }),
+          },
+        },
+      },
+      // The task flew: it ends well, without its files, and the operator is told.
+      DownloadFailed: {
+        invoke: {
+          src: fromPromise(({ input }) => DownloadFailedSM(input)),
+          input: ({ context: { taskId, failure } }) => ({ taskId, failure }),
+          onDone: [{ target: 'END' }],
+          onError: [{ target: 'END' }],
         },
       },
       // Decided when the task finishes, not when it was dispatched: if a later task of

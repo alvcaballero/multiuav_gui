@@ -52,6 +52,7 @@ import { EveOrchestrator, eveRelay } from './models/chat/eve/eveOrchestrator.js'
 import { missionWpTracking } from './models/mission/missionWpTracking.js';
 import { taskDispatcher } from './models/mission/taskDispatcher.js';
 import { missionSMModel } from './models/mission/missionSM.js';
+import { missionLanding } from './models/mission/missionLanding.js';
 import { plannersRegistry } from './models/planners/plannersRegistry.js';
 
 // comunications with devices
@@ -204,6 +205,9 @@ taskDispatcher.init();
 
 // A vehicle that ends its mission on its own before the last waypoint (DJI WaypointV2 stop) closes its task.
 missionSMModel.init();
+
+// A vehicle that landed and disarmed after its last waypoint has finished its task, whether it says so or not.
+missionLanding.init();
 
 // Planners of config/planning/planners.yaml: checks each one and enables the ones that answer; the others are
 // retried in the background (see plannersRegistry.js). A planner that is down does not stop the server.

@@ -36,6 +36,11 @@ export class missionSMModel {
     return listSM.hasOwnProperty(taskId);
   }
 
+  /** The task was commanded and nothing has said yet that its mission ended. */
+  static isTaskRunning(taskId) {
+    return listSM[taskId]?.getSnapshot().value === 'RunningMission';
+  }
+
   static deviceHasActorInFlight(deviceId) {
     return Object.values(listSM).some((actor) => {
       const snapshot = actor.getSnapshot();
@@ -107,6 +112,17 @@ export class missionSMModel {
       return false;
     }
     listSM[taskId].send({ type: 'downloadFilesGCS' });
+    return true;
+  }
+
+  /** The device could not bring its files: its task closes without them. */
+  static deviceSyncFailed(deviceId, message) {
+    const taskId = this._taskIdForDevice(deviceId, 'UAVDownloadFiles');
+    if (taskId == null) {
+      logger.warn(`No task downloading files for device id=${deviceId} (failed: ${message})`);
+      return false;
+    }
+    listSM[taskId].send({ type: 'downloadFailed', message });
     return true;
   }
 

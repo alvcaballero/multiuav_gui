@@ -431,9 +431,17 @@ its dependents are skipped instead of waiting forever.
   `FinishWithoutDownload`. The download window is the mission's `initTime` → now. A device whose
   category offers no `CameraFileDownload` (MAVLink, `sjtu`…) never downloads: without that rule its
   machine waited in `UAVDownloadFiles` for a `downloadFilesGCS` that never comes (no `onDone`) and the
-  dispatcher kept the device busy until a restart.
+  dispatcher kept the device busy until a restart. A download that is refused, aborts or does not answer in
+  `FILE_DOWNLOAD_TIMEOUT_MS` goes to `DownloadFailed`: the task ends well (`end`) without files, with a `warning` event.
+  `goal_sent` (a ROS 2 action) is an accepted download, not a failure.
+- **A device is released when it lands, whether it says so or not** (`missionLanding.js`, test
+  `test-mission-release-device.js`): last waypoint reached + seen ARMED during the task + `DISARMED` for 5 s closes the
+  task as the vehicle's own signal would. The PX4 offboard node never calls `/GCS/GCSCommand`: its device stayed busy
+  until a restart. The 5 s let that signal go first (a late one could close the device's NEXT task); "seen ARMED"
+  because waypoints are reached whatever the height, so a task over its base is `complete` before it takes off. A
+  vehicle that hovers at the end stays busy until it is down.
 - Full XState definition: states `LoadMission`, `Commadmission`, `RunningMission`,
-  `DecideDownload`, `UAVDownloadFiles`, `FinishWithoutDownload`, `DownloadFilesGCS`,
+  `DecideDownload`, `UAVDownloadFiles`, `DownloadFailed`, `FinishWithoutDownload`, `DownloadFilesGCS`,
   `resetUAV`, `return2home`, `stopMission`, `END` — not a simple linear pipeline.
 
 **Endpoints:** `GET /missions/tasks` (tasks, filters `id`/`missionId`/`deviceId`/`status`),
@@ -1473,6 +1481,7 @@ que todavía use el estado dentro de una expresión sigue funcionando en la vist
 - `DEVICE_CHECK_INTERVAL_MS` / `DEVICE_UPDATE_INTERVAL_MS` / `DEVICE_TIMEOUT_MS`: device health-check cadence and OFFLINE threshold
 - `BATTERY_LOW_PERCENT` (default 20) / `BATTERY_LOW_RESET_MARGIN` (5): a `battery_low` Event fires once when a device's battery drops below the limit (reducer in `positionReducers.js`) and re-arms after climbing back to limit + margin. `connection_lost` fires once when a device goes ONLINE → OFFLINE (`DeviceHealthMonitor`: position timeout or the transport's last will). Both are Event types of their own, not a severity: the client maps them (`eventSeverity`, `eventStyle.js`)
 - `BATTERY_MIN_TAKEOFF_PERCENT` (default 30): the lowest battery a task may take off with; a device model's `min_takeoff_battery` (%) wins, and a task's `min_battery` raises it for that task. `missionValidator.batteryProblems` is a LAUNCH rule: an ERROR when the task is loaded on the vehicle (`commandsModel.sendToDevice`, so every dispatched task is checked again with the battery of that moment), only a WARNING while planning (`missionProblems`: Validate, preview, a launch before it loads anything). A vehicle already in the air is not checked, and **no reading is not checked either: it fails open** so devices without battery telemetry still fly. "No reading" is `attributes.batteryLevel` null (what the position cache holds until the first sample), absent or not a number; **a 0 IS a reading** and is refused, so a source that always reports 0 % does not take off (the operator's override below is the way out; the automatic flow has none). The operator can take off anyway only through `POST /missions/load?allowLowBattery=true` (the QUERY, never the body: the body is the mission, which a planner or the LLM writes), which `launchPlan` passes as the SECOND argument of `sendCommand` (`POST /commands/send` hands `req.body` over as the first one, so no body can carry it). It covers the roots loaded by that request; the automatic flow has no override
+- `FILE_DOWNLOAD_TIMEOUT_MS`: how long a device may take to bring its mission files before it is released without them (default 600000)
 - `WP_ACCEPTANCE_RADIUS_M`: how close (m) to a waypoint counts as reached in `missionWpTracking` (default 2). A device model's `wp_acceptance_radius` wins: a fixed wing cannot pass within 2 m of a waypoint
 - `TELEMETRY_CHECK_INTERVAL_MS` / `TELEMETRY_SLOT_TIMEOUT_MS`: per-slot telemetry watchdog tick (default 2s) and silence threshold (default 5s; per slot: `timeout_s`)
 - `RADIO_AP_HOST`: IP of the GCS's Ubiquiti access point, polled over SNMP for each drone's SNR. **Empty (default) = off**. `RADIO_AP_COMMUNITY` (default `public`), `RADIO_SNMP_VERSION` (`1` default, `2c`: the 2018 AirOS 8 answers v1 only), `RADIO_POLL_INTERVAL_MS` (3000), `RADIO_SNMP_TIMEOUT_MS` (2000). See Radio link quality

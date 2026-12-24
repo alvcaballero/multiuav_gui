@@ -482,7 +482,12 @@ export class rosModel {
       type === ServiceKey.CAMERA_FILE_DOWNLOAD
         ? (result) => {
             rosLogger.debug(`sendActionGoal onComplete: ${JSON.stringify(result)}`);
-            if (result.state !== 'success') return;
+            if (result.state !== 'success') {
+              missionController
+                .deviceSyncFilesFailed({ name, message: result.msg })
+                .catch((err) => logger.error(`deviceSyncFilesFailed failed: ${err.message}`));
+              return;
+            }
             missionController
               .deviceFinishSyncFiles({ name })
               .catch((err) => logger.error(`deviceFinishSyncFiles failed: ${err.message}`));

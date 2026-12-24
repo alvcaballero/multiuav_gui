@@ -251,6 +251,7 @@ export const BATTERY_LOW_RESET_MARGIN = Number(process.env.BATTERY_LOW_RESET_MAR
 // wins. Above BATTERY_LOW_PERCENT on purpose: a drone must not launch only to raise `battery_low` at once.
 export const BATTERY_MIN_TAKEOFF_PERCENT = Number(process.env.BATTERY_MIN_TAKEOFF_PERCENT) || 30;
 export const WP_ACCEPTANCE_RADIUS_M = Number(process.env.WP_ACCEPTANCE_RADIUS_M) || 2; // a waypoint counts as reached within this distance (missionWpTracking); a device model's `wp_acceptance_radius` wins
+export const FILE_DOWNLOAD_TIMEOUT_MS = Number(process.env.FILE_DOWNLOAD_TIMEOUT_MS) || 600000; // a device that has not brought its mission files by then is released without them (missionExecutionSM)
 export const TELEMETRY_CHECK_INTERVAL_MS = Number(process.env.TELEMETRY_CHECK_INTERVAL_MS) || 2000; // per-slot watchdog tick (see models/inspect/telemetryWatchdog.js)
 export const TELEMETRY_SLOT_TIMEOUT_MS = Number(process.env.TELEMETRY_SLOT_TIMEOUT_MS) || 5000; // a slot silent this long is stale; a subscriber may override it with `timeout_s`
 // Radio link quality (models/radio/): the GCS's Ubiquiti AP is polled over SNMP and each station (the radio on board a

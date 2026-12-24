@@ -1,0 +1,66 @@
+import { eventBus, EVENTS } from '../../common/eventBus.js';
+import { missionLogger as logger } from '../../common/logger.js';
+import { ARM_STATE, TASK_STATUS } from '../../config/status.js';
+import { positionsModel } from '../positions/positions.js';
+import { devicesController } from '../../controllers/devices.js';
+import { missionModel } from './mission.js';
+import { missionSMModel } from './missionSM.js';
+
+// The end of a task as the GCS sees it: its last waypoint reached and the vehicle, which flew, disarmed. Some vehicles
+// say it themselves (`/GCS/GCSCommand`, MAVLink's own detection), but the PX4 offboard node never does, and a call can
+// be lost: without this the task waits in RunningMission and its device stays busy for the dispatcher until a restart.
+
+/** How long the vehicle stays disarmed before the GCS closes its task: its own signal goes first. One that arrived
+ * after ours could close the NEXT task of the device. */
+export const LANDED_SETTLE_MS = 5000;
+
+const FLYING = [TASK_STATUS.COMMANDED, TASK_STATUS.RUNNING];
+
+// deviceId → { taskId, flew, lastWp, disarmedAt }: the task each device flies.
+const _watched = new Map();
+
+export class missionLanding {
+  /** Call once at server startup (server.js). */
+  static init() {
+    eventBus.onSafe(EVENTS.TASK_UPDATED, (task) => this._onTaskUpdated(task));
+    eventBus.onSafe(EVENTS.POSITION_RECEIVED, ({ deviceId }) => this.check(deviceId));
+  }
+
+  static _onTaskUpdated({ id, deviceId, status }) {
+    const watched = _watched.get(deviceId);
+    if (FLYING.includes(status)) {
+      if (watched?.taskId !== id) _watched.set(deviceId, { taskId: id, flew: false, lastWp: false, disarmedAt: null });
+    } else if (watched?.taskId === id) {
+      if (status === TASK_STATUS.COMPLETED) watched.lastWp = true;
+      else _watched.delete(deviceId);
+    }
+  }
+
+  /**
+   * On every position of a device; only a map lookup when it flies no task.
+   * @returns {Promise<boolean>} true when it closed the task
+   */
+  static async check(deviceId, now = Date.now()) {
+    const watched = _watched.get(deviceId);
+    if (!watched) return false;
+
+    const armState = positionsModel.getByDeviceId(deviceId)?.attributes?.armState;
+    if (armState === ARM_STATE.ARMED) {
+      watched.flew = true;
+      watched.disarmedAt = null;
+      return false;
+    }
+    // `flew`: a waypoint counts as reached whatever the height, so a task whose waypoints are all over the base has
+    // its last one "reached" before the vehicle even arms.
+    if (armState !== ARM_STATE.DISARMED || !watched.flew || !watched.lastWp) return false;
+    watched.disarmedAt ??= now;
+    if (now - watched.disarmedAt < LANDED_SETTLE_MS) return false;
+
+    _watched.delete(deviceId);
+    if (!missionSMModel.isTaskRunning(watched.taskId)) return false; // the vehicle said it first
+    const device = await devicesController.getDevice(deviceId);
+    if (!device) return false;
+    logger.info(`Device ${device.name} landed after the last waypoint of task ${watched.taskId}: closing it`);
+    return missionModel.deviceFinishMission({ name: device.name, id: deviceId });
+  }
+}

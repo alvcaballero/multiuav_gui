@@ -310,6 +310,12 @@ class missionController {
   static deviceFinishSyncFiles = ({ name, id }) => {
     return missionModel.deviceFinishSyncFiles({ name, id });
   };
+  static deviceSyncFilesFailed = ({ name, message }) => {
+    return missionModel.deviceSyncFilesFailed({ name, message });
+  };
+  static reportDownloadFailed = (taskId, reason) => {
+    return missionModel.reportDownloadFailed(taskId, reason);
+  };
   static endTask = (taskId) => {
     return missionModel.endTask(taskId);
   };

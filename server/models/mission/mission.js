@@ -392,6 +392,28 @@ export class missionModel {
     return true;
   }
 
+  static async deviceSyncFilesFailed({ name, message }) {
+    const device = await devicesController.getByName(name);
+    if (device == null) {
+      logger.warn(`deviceSyncFilesFailed: device ${name} not found`);
+      return false;
+    }
+    return missionSMModel.deviceSyncFailed(device.id, message);
+  }
+
+  /** Tells the operator that a task that flew well ends without its files. */
+  static async reportDownloadFailed(taskId, reason) {
+    const task = await this.getTask(taskId);
+    if (!task) return;
+    logger.warn(`Files of task ${taskId} (device ${task.deviceId}) not downloaded: ${reason}`);
+    eventsController.addEvent({
+      type: 'warning',
+      deviceId: task.deviceId,
+      missionId: task.missionId,
+      attributes: { action: 'SyncFiles', message: `The files of task ${task.taskKey} were not downloaded: ${reason}` },
+    });
+  }
+
   static async deviceFinishMission({ name, id: _id }) {
     logger.debug(`deviceFinishMission name: ${name}`);
     let mydevice = await devicesController.getByName(name);
