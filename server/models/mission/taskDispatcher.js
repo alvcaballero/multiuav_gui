@@ -79,7 +79,7 @@ export class taskDispatcher {
     // Marked right after `holdDeviceTask` and before any await: the task's ERROR (TASK_UPDATED) comes later.
     if (taskId != null) {
       _contained.add(taskId);
-      logger.warn(`Dispatcher:${message} (task id=${taskId}, device ${event.deviceId})`);
+      logger.warn(`Dispatcher: ${message} (task id=${taskId}, device ${event.deviceId})`);
     }
   }
 
@@ -130,7 +130,7 @@ export class taskDispatcher {
     for (const node of readyTasks(toGraph(tasks), { pending, done })) {
       const task = byKey.get(node.task_id);
       if (await this._deviceBusy(task.deviceId, task.id)) {
-        logger.debug(`Dispatcher:task ${task.taskKey} of mission ${missionId} ready, waiting for device ${task.deviceId}`);
+        logger.debug(`Dispatcher: task ${task.taskKey} of mission ${missionId} ready, waiting for device ${task.deviceId}`);
         continue;
       }
       // A later flight of the same device waits for its battery instead of taking off short (or being refused at
@@ -141,13 +141,13 @@ export class taskDispatcher {
         _batteryWaits.get(task.deviceId).add(missionId);
         const message = `${BATTERY_WAIT_PREFIX}: necesita ${short.needed}% para despegar (cambiar la batería)`;
         if (task.errorMessage !== message) await missionModel.editTask({ id: task.id, errorMessage: message });
-        logger.debug(`Dispatcher:task ${task.taskKey} of mission ${missionId} waits for battery (${short.level}% < ${short.needed}%)`);
+        logger.debug(`Dispatcher: task ${task.taskKey} of mission ${missionId} waits for battery (${short.level}% < ${short.needed}%)`);
         continue;
       }
       if (task.errorMessage?.startsWith(BATTERY_WAIT_PREFIX)) await missionModel.editTask({ id: task.id, errorMessage: '' });
       missionSMModel.createActorMission(task.deviceId, missionId, task.id);
       dispatched.push(task.taskKey);
-      logger.info(`Dispatcher:dispatched task ${task.taskKey} (id=${task.id}) of mission ${missionId}`);
+      logger.info(`Dispatcher: dispatched task ${task.taskKey} (id=${task.id}) of mission ${missionId}`);
     }
     return dispatched;
   }
@@ -191,7 +191,7 @@ export class taskDispatcher {
   static _serialize(missionId, job) {
     const previous = _queues.get(missionId) ?? Promise.resolve();
     const run = previous.then(job);
-    const settled = run.catch((err) => logger.error(`Dispatcher:mission ${missionId} job failed: ${err.message}`));
+    const settled = run.catch((err) => logger.error(`Dispatcher: mission ${missionId} job failed: ${err.message}`));
     _queues.set(missionId, settled);
     settled.then(() => {
       if (_queues.get(missionId) === settled) _queues.delete(missionId);
