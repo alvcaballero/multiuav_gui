@@ -121,6 +121,7 @@ export const EVENTS = Object.freeze({
   // Misiones
   MISSION_PLAN_SHOWN: 'mission:plan:shown', // Raw plan pushed to the client editor (manual/chat create, automatic planner init)
   MISSION_UPDATED: 'mission:updated', // Mission DB row created/edited (status, endTime, etc.)
+  MISSION_SCHEDULE_UPDATED: 'mission:schedule:updated', // MissionSchedule DB row created/changed
   TASK_UPDATED: 'mission:task:updated', // MissionTask DB row created/edited (status, currentWp, etc.)
   TASK_DEVICE_RELEASED: 'mission:task:device_released', // Internal: a task's state machine ended, its device is free for the next task
   DEVICE_MISSION_STOPPED: 'mission:device_stopped', // Internal: the vehicle itself ended its mission before the last waypoint ({deviceId, reason, message})

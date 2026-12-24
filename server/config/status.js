@@ -21,6 +21,30 @@ export const REQUESTED_BY = Object.freeze({
   AGENT: 'agent', // an LLM agent, through the MCP
 });
 
+// A takeoff still to happen: a plan with a date, or one waiting for a person (MissionSchedule).
+export const SCHEDULE_STATUS = Object.freeze({
+  PLANNING: 'planning', // its plan (the first one, or a new one) is being computed
+  SCHEDULED: 'scheduled', // waiting for the notice before its date
+  AWAITING_CONFIRMATION: 'awaiting_confirmation',
+  CONFIRMED: 'confirmed', // by a person, or by `autoLaunch` (then `confirmedAt` is null)
+  LAUNCHING: 'launching',
+  LAUNCHED: 'launched',
+  MISSED: 'missed',
+  CANCELLED: 'cancelled',
+  ERROR: 'error',
+});
+
+// What can still be edited or cancelled. `launching` is alive too, but nobody can stop it any more.
+export const SCHEDULE_OPEN_STATUS = Object.freeze([
+  SCHEDULE_STATUS.PLANNING,
+  SCHEDULE_STATUS.SCHEDULED,
+  SCHEDULE_STATUS.AWAITING_CONFIRMATION,
+  SCHEDULE_STATUS.CONFIRMED,
+]);
+
+// `automatic`: it comes from a mission request (ExtApp is told how it goes); `scheduled`: a person scheduled a plan.
+export const SCHEDULE_TRIGGER = Object.freeze({ SCHEDULED: 'scheduled', AUTOMATIC: 'automatic' });
+
 export const MISSION_STATUS = Object.freeze({
   INIT: 'init',
   RUNNING: 'running',

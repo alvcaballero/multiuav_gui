@@ -262,6 +262,10 @@ export const PREFLIGHT_MAX_DISTANCE_M = zeroOr('PREFLIGHT_MAX_DISTANCE_M', 50);
 // How long a loaded mission waits for its command before it is cancelled and its devices are free again. 0 = never.
 export const MISSION_WAIT_TTL_MS = zeroOr('MISSION_WAIT_TTL_MS', 1800000);
 export const AGENDA_TICK_MS = Number(process.env.AGENDA_TICK_MS) || 5000; // how often missionAgenda looks at the clock
+// Whether a plan may take off without a person confirming it (a request's plan, or a schedule with `autoLaunch`).
+export const allowLaunchAutomaticMission = process.env.ALLOW_LAUNCH_AUTOMATIC_MISSION?.trim() !== 'false';
+// How long before a scheduled takeoff the operator is told and asked to confirm it.
+export const SCHEDULE_NOTICE_MS = zeroOr('SCHEDULE_NOTICE_MS', 300000);
 export const WP_ACCEPTANCE_RADIUS_M = Number(process.env.WP_ACCEPTANCE_RADIUS_M) || 2; // a waypoint counts as reached within this distance (missionWpTracking); a device model's `wp_acceptance_radius` wins
 export const FILE_DOWNLOAD_TIMEOUT_MS = Number(process.env.FILE_DOWNLOAD_TIMEOUT_MS) || 600000; // a device that has not brought its mission files by then is released without them (missionExecutionSM)
 export const TELEMETRY_CHECK_INTERVAL_MS = Number(process.env.TELEMETRY_CHECK_INTERVAL_MS) || 2000; // per-slot watchdog tick (see models/inspect/telemetryWatchdog.js)

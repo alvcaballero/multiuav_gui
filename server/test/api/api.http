@@ -210,6 +210,59 @@ POST http://localhost:4000/api/missions/1/cancel
 ### Give a loaded mission a whole new wait before it expires
 POST http://localhost:4000/api/missions/1/extend
 
+### Cancel also works on a running mission with nothing in flight and tasks still waiting (they are skipped)
+
+### Launch a stored plan NOW: preflight, then IT TAKES OFF
+POST http://localhost:4000/api/missions/plans/1/launch
+Content-Type: application/json
+
+{}
+
+### Put it in the agenda instead (the date needs a zone and to be in the future): nothing is launched
+POST http://localhost:4000/api/missions/plans/1/launch
+Content-Type: application/json
+
+{ "scheduledAt": "2027-01-15T10:00:00Z", "toleranceS": 300, "autoLaunch": false }
+
+### Schedules: every one not finished, plus those of the last 24 h (filters: from, to, status)
+GET  http://localhost:4000/api/missions/schedules
+
+### One schedule
+GET  http://localhost:4000/api/missions/schedules/1
+
+### Change it (drops the confirmation): name, scheduledAt, toleranceS, autoLaunch, replan, planId
+PATCH http://localhost:4000/api/missions/schedules/1
+Content-Type: application/json
+
+{ "toleranceS": 600 }
+
+### Confirm the plan being looked at (an approval takes off NOW)
+POST http://localhost:4000/api/missions/schedules/1/confirm
+Content-Type: application/json
+
+{ "planId": 1 }
+
+### Cancel / plan it again / give an approval a whole new wait
+POST http://localhost:4000/api/missions/schedules/1/cancel
+
+###
+POST http://localhost:4000/api/missions/schedules/1/replan
+
+###
+POST http://localhost:4000/api/missions/schedules/1/extend
+
+### A mission request for later: planned now, flown then. 200 { requestId, scheduleId }
+POST http://localhost:4000/api/missions/requests
+Content-Type: application/json
+
+{
+  "objetivo": 4,
+  "name": "later",
+  "locations": [{ "name": "g", "items": [{ "latitude": 37.4, "longitude": -6 }] }],
+  "scheduledAt": "2027-01-15T10:00:00Z",
+  "replan": true
+}
+
 ### Mission requests
 GET  http://localhost:4000/api/missions/requests
 

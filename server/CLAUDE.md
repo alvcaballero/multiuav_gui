@@ -359,22 +359,28 @@ which coordinate frame a given consumer expects) or when rendering on the geo ma
 
 **Mission Execution Flow:**
 
-**`missionModel.launchPlan(planId, { trigger, name, awaitCommand, allowLowBattery })` is the ONE way a plan becomes a
-mission.** Each call is a new mission of the same plan, validated again (`missionPlanModel.assertFlyable`: graph,
-validator, at least one known device; it throws a 400 with nothing created). `launchNewPlan(missionData, …)` is the same
-for a plan not stored yet: it is stored only if it can fly. `awaitCommand` is the only difference between the flows:
-`true` (the default, so nothing takes off by omission) loads the roots and waits in `init` for `commandMissionManual`;
-`false` starts on its own through the dispatcher, which always checks the battery (`allowLowBattery` only covers the
-roots a launch loads itself). A failure once the mission exists marks it `error` and is thrown as `MissionLaunchError`
-(with its `missionId`). Whatever launches plans next (a schedule) calls this, never its own copy.
+**`missionModel._launch` is the ONE way a plan becomes a mission**, behind two doors that run the preflight first:
+`loadPlan` (loads and waits for the command) and `checkPlan` + `launchChecked` (takes off at once: launch now, a
+schedule, a request; both inside ONE `oneAtATime` job, so nothing takes a device in between). Each call is a new mission
+of the same stored plan, validated again (`missionPlanModel.assertFlyable`: graph, validator, at least one known device;
+it throws a 400 with nothing created). `awaitCommand` is the only difference between the flows: `true` (the default, so
+nothing takes off by omission) loads the roots and waits in `init` for `commandMissionManual`; `false` starts on its own
+through the dispatcher, which always checks the battery (`allowLowBattery` only covers the roots a load sends itself). A
+failure once the mission exists marks it `error` and is thrown as `MissionLaunchError` (with its `missionId`).
 
 Both flows create **every** task (`init`) first and then let the dispatcher send them out.
 Order matters: marking a task `error` skips its dependents, so they must already exist.
 A task whose device doesn't exist is still created (`deviceId` null) and then failed, so
 its dependents are skipped instead of waiting forever.
 
-- **Automatic** (ExtApp → `POST /missions/requests` → planner → `requestPlanningModel.onPlan` → `launchNewPlan` with
-  `awaitCommand: false`): an invalid plan fails the request, no `MissionPlan` nor `Mission` left behind.
+- **Automatic** (ExtApp → `POST /missions/requests` → planner → `requestPlanningModel.onPlan`): an invalid plan fails
+  the request, no `MissionPlan` nor `Mission` left behind. A flyable one is stored and shown (`missionPlan`), and takes
+  off on its own ONLY if `ALLOW_LAUNCH_AUTOMATIC_MISSION` is on, the preflight has no error and nothing was left
+  unverified (`unverifiedOf`: terrain or separation NOT checked, `position_unknown`); else it waits in an approval row
+  (below). ExtApp's `start` and the `initMission` event go out only at takeoff (`announceTakeoff`).
+- **Launch now** (`POST /missions/plans/:id/launch`, body `{ name?, replaceLoaded? }`): preflight, then it takes off,
+  `{ missionId, planId, warnings }`. With `scheduledAt` in the body nothing is launched (agenda, below). A body that is
+  not JSON, or scheduling keys without a date, are a 400: they must never be read as "now".
 - **Manual** (editor → `POST /missions/plans` if the plan is new or edited, `POST /missions/plans/:id/load`, then
   `POST /missions/:id/command`). Only a STORED plan is loaded (there is no `POST /missions/load` nor `/command` any
   more). `load` (`missionModel.loadPlan`, body `{ replaceLoaded? }`, `?allowLowBattery=true`) runs the preflight and
@@ -388,9 +394,35 @@ its dependents are skipped instead of waiting forever.
   whole wait. `command`, `cancel` and `extend` on a mission that is not `init` (or past its deadline) are a 409
   `{ error, code: 'NOT_WAITING' }`; an unknown id is a 404. Load, command, cancel and expiry run **one at a time**
   (`oneAtATime` in `mission.js`, single process) and leave `init` through a conditional UPDATE (`_updateWaiting`):
-  a mission is never both cancelled and commanded. Test: `test-mission-waiting.js`.
-- **Preflight** (`models/mission/preflight.js`, test `test-preflight.js`): what the fleet of NOW says, for load and
-  command, NOT for the automatic flow. Every device of the graph is checked. Errors: `unknown_device`, `offline`,
+  a mission is never both cancelled and commanded. Test: `test-mission-waiting.js`. `cancel` also takes a `running`
+  mission with nothing in flight but `init` tasks (blocked or waiting): they are `skipped`, with the dispatcher held
+  (`taskDispatcher.exclusive`); with a task or a state machine in flight it stays 409.
+- **Schedules and approvals** (table `MissionSchedule`; rows and transitions in `missionSchedule.js`, clock and operator
+  actions in `missionAgenda.js`; test `test-mission-schedule.js`). Status: `planning` → `scheduled` →
+  `awaiting_confirmation` → `confirmed` → `launching` → `launched`, or `missed` / `cancelled` / `error`. Every change
+  goes out on the WS as `{ scheduleUpdated: row }`. `trigger`: `automatic` (from a request) | `scheduled` (a person
+  scheduled a plan).
+  - **Agenda** (`scheduledAt` set): at `scheduledAt - SCHEDULE_NOTICE_MS` the operator is told and it waits for
+    confirmation; with `autoLaunch` it is `confirmed` by itself. It never flies before its date. A `confirmed` one is
+    preflighted every tick (errors kept in `problems`); past `scheduledAt + toleranceS` it is `missed`. One confirmed
+    BEFORE its hour also waits while a device's position is unknown (a server just restarted).
+  - **`confirmedAt` is set only by a person.** A `confirmed` row without it must still meet, at takeoff, everything
+    `autoLaunch` asks (`needsPerson`: the setting on, nothing unverified, no failed replan); else it waits again.
+  - **Replan** (`replan`, needs a request): planned again at `scheduledAt - notice - planner timeoutS`
+    (`replannedAt`, once per date); the NEW plan is what gets confirmed. Failed (`replanFailed`): confirming flies the
+    previous plan, never on its own; only a new date or plan forgets it. Only the newest replan counts, and a plan that
+    arrives after the row was cancelled, edited or missed is ignored.
+  - **Request with a date** (`scheduledAt`, `toleranceS?`, `autoLaunch?`, `replan?`): answers
+    `{ requestId, scheduleId }`; the row is `planning` until the plan arrives. The planner gets the assigned devices
+    even offline or busy, without battery. A first plan is accepted after an edit, not after cancel / missed.
+  - **Approval** (`scheduledAt` null): waits `MISSION_WAIT_TTL_MS` (`extend` renews, then `missed`); `confirm`
+    preflights and takes off NOW, or 409 and stays. Loading or launching that plan by hand cancels the row.
+  - **API** under `/missions/schedules`: `GET` (list, `GET /:id`), `PATCH /:id` (drops the confirmation),
+    `POST /:id/confirm|cancel|replan|extend`. `confirm` takes `{ planId? }`: 409 `PLAN_CHANGED` if the row has another.
+    `scheduledAt` is ISO 8601 with a zone and in the future, else 400 `INVALID_SCHEDULE`. A request with an open row is
+    alive for the re-send check.
+- **Preflight** (`models/mission/preflight.js`, test `test-preflight.js`): what the fleet of NOW says, for load,
+  command and every takeoff at once (launch now, schedules, a request's plan). Every device of the graph is checked. Errors: `unknown_device`, `offline`,
   `busy` (flying, returning or in a running mission), `loaded` (another loaded mission; skipped with
   `replaceLoaded`), `battery` (roots, `batteryProblems`; skipped with the low battery confirmation, stored in
   `Mission.allowLowBattery` for the command), `far` (first waypoint of the device's FIRST task farther than
@@ -403,7 +435,8 @@ its dependents are skipped instead of waiting forever.
   the preflight, by `buildPlannerRequest` (only free devices reach a planner) and by the HTTP answer of
   `GET /api/devices` (`availability` on each device; NOT in the WebSocket broadcast). A task of a mission that is no
   longer `init`/`running` does not count.
-- **After a restart** (`failInterruptedMissions`): requests being planned go to `error`; alive missions go to `error` first (so
+- **After a restart** (`failInterruptedMissions`): requests being planned and schedule rows `planning` / `launching` go
+  to `error` (never launched again by itself); EVERY alive mission, however old, goes to `error` first (so
   closing their tasks can't re-close them), then `init` tasks → `skipped`, active → `error`.
   No resume.
 
@@ -1295,7 +1328,7 @@ When modifying mission flow, check all of:
 
 1. State machine definition (`models/mission/missionSM.js` / `missionExecutionSM.js`)
 2. Command handlers in `models/commands/commands.js`
-3. The dispatcher's readiness rules (`models/mission/taskDispatcher.js`) and the launch in `models/mission/mission.js` (`launchPlan`, `commandMissionManual`)
+3. The dispatcher's readiness rules (`models/mission/taskDispatcher.js`) and the launch in `models/mission/mission.js` (`_launch`, `commandMissionManual`)
 4. Every task must end in a terminal status on every path (success, failure, cancel, restart): a task left in `init` of a dead mission keeps its device "busy" for new mission requests forever
 
 ### ROS Message Handling
@@ -1506,6 +1539,7 @@ que todavía use el estado dentro de una expresión sigue funcionando en la vist
 - `FILE_DOWNLOAD_TIMEOUT_MS`: how long a device may take to bring its mission files before it is released without them (default 600000)
 - `PREFLIGHT_MAX_DISTANCE_M` (default 50, `0` = not checked): how far a device may be from the first waypoint of its first task to be loaded or commanded
 - `MISSION_WAIT_TTL_MS` (default 1800000 = 30 min, `0` = never): how long a loaded mission waits for its command before it is cancelled / `AGENDA_TICK_MS` (5000): how often `missionAgenda` looks
+- `ALLOW_LAUNCH_AUTOMATIC_MISSION` (default **true**, only `'false'` turns it off): whether a plan may take off without a person confirming it (a request's plan, a schedule with `autoLaunch`) / `SCHEDULE_NOTICE_MS` (300000): how long before a scheduled takeoff the operator is asked to confirm
 - `WP_ACCEPTANCE_RADIUS_M`: how close (m) to a waypoint counts as reached in `missionWpTracking` (default 2). A device model's `wp_acceptance_radius` wins: a fixed wing cannot pass within 2 m of a waypoint
 - `TELEMETRY_CHECK_INTERVAL_MS` / `TELEMETRY_SLOT_TIMEOUT_MS`: per-slot telemetry watchdog tick (default 2s) and silence threshold (default 5s; per slot: `timeout_s`)
 - `RADIO_AP_HOST`: IP of the GCS's Ubiquiti access point, polled over SNMP for each drone's SNR. **Empty (default) = off**. `RADIO_AP_COMMUNITY` (default `public`), `RADIO_SNMP_VERSION` (`1` default, `2c`: the 2018 AirOS 8 answers v1 only), `RADIO_POLL_INTERVAL_MS` (3000), `RADIO_SNMP_TIMEOUT_MS` (2000). See Radio link quality

@@ -1,6 +1,8 @@
 import { missionModel } from '../models/mission/mission.js';
 import { missionPlanModel } from '../models/mission/missionPlan.js';
 import { missionRequestModel } from '../models/mission/missionRequest.js';
+import { missionAgenda } from '../models/mission/missionAgenda.js';
+import { missionScheduleModel, parseSchedule } from '../models/mission/missionSchedule.js';
 import { requestPlanningModel, REQUEST_ERROR } from '../models/mission/requestPlanning.js';
 import { PLANNER_ERROR } from '../models/planners/plannersRegistry.js';
 import {
@@ -203,6 +205,14 @@ class missionController {
           : null;
       }
     }
+    // `scheduledAt` (+ `toleranceS`, `autoLaunch`, `replan`): plan it now, fly it then. Checked before anything is
+    // asked: a bad date refuses the request, it never flies now.
+    let schedule;
+    try {
+      schedule = parseSchedule(req.body);
+    } catch (error) {
+      return res.status(error.status).json({ error: error.message, code: error.code });
+    }
     logger.debug(`requestMission id=${id}`);
     const result = await requestPlanningModel.request({
       id,
@@ -213,13 +223,20 @@ class missionController {
       meteo,
       planner,
       assignments: assignmentsOf(assignments),
+      schedule,
     });
     if (result?.error) {
       return res
         .status(requestErrorStatus(result.error.code))
         .json({ error: result.error.message, code: result.error.code });
     }
-    res.status(200).json('all ok');
+    if (!schedule) return res.status(200).json('all ok');
+    // Refused without a code (no base, no device): nothing was scheduled and whoever asked must not think so.
+    if (result.status === 'ERROR') {
+      const request = await missionRequestModel.get(result.requestId);
+      return res.status(422).json({ error: request.errorMessage, code: REQUEST_ERROR.NO_DEVICES });
+    }
+    res.status(200).json({ requestId: result.requestId, scheduleId: result.scheduleId });
   };
 
   static getMissionRequests = async (req, res) => {
@@ -241,6 +258,48 @@ class missionController {
       res.status(500).json({ error: error.message || 'Failed to show mission XYZ.' });
     }
   };
+
+  // `POST /missions/plans/:id/launch`: IT TAKES OFF ({ missionId, planId, warnings }), unless the body has
+  // `scheduledAt`: then 201 { scheduleId, schedule } and nothing is launched. Body: `{ scheduledAt?, toleranceS?,
+  // autoLaunch?, replan?, name?, replaceLoaded? }`.
+  static launchMissionPlan = async (req, res) => {
+    // A body of another type is not parsed: its `scheduledAt` would be missed and the plan would take off now.
+    if (req.is('application/json') === false) {
+      return res.status(400).json({ error: 'El cuerpo debe ser application/json', code: 'INVALID_SCHEDULE' });
+    }
+    const body = req.body ?? {};
+    await answer(res, 'launchMissionPlan', req.params.id, async (planId) => {
+      const schedule = parseSchedule(body);
+      const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : undefined;
+      if (!schedule) {
+        return missionAgenda.launchNow(planId, { name, replaceLoaded: body.replaceLoaded === true });
+      }
+      const row = await missionAgenda.schedulePlan(planId, schedule, { name });
+      res.status(201);
+      return { scheduleId: row.id, schedule: row };
+    });
+  };
+
+  // ─── Takeoffs still to come (MissionSchedule) ────────────────────────────
+
+  static getSchedules = async (req, res) => {
+    res.json(await missionScheduleModel.list(req.query));
+  };
+
+  static getScheduleById = (req, res) => answer(res, 'getScheduleById', req.params.id, (id) => missionAgenda._get(id));
+
+  static patchSchedule = (req, res) =>
+    answer(res, 'patchSchedule', req.params.id, (id) => missionAgenda.patch(id, req.body ?? {}));
+
+  // `confirm` takes an optional `{ planId }`: the plan the operator was looking at.
+  static confirmSchedule = (req, res) =>
+    answer(res, 'confirmSchedule', req.params.id, (id) => missionAgenda.confirm(id, { planId: req.body?.planId }));
+
+  static cancelSchedule = (req, res) => answer(res, 'cancelSchedule', req.params.id, (id) => missionAgenda.cancel(id));
+
+  static replanSchedule = (req, res) => answer(res, 'replanSchedule', req.params.id, (id) => missionAgenda.replan(id));
+
+  static extendSchedule = (req, res) => answer(res, 'extendSchedule', req.params.id, (id) => missionAgenda.extend(id));
 
   // Manual flow — load a stored plan (`POST /missions/plans/:id/load`). Body: `{ replaceLoaded? }`.
   // Returns { missionId, planId, results, warnings } (`warnings`: what the validator and the preflight found that did

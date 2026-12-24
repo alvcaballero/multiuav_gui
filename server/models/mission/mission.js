@@ -17,6 +17,7 @@ import {
   TASK_FAILED_STATUS,
 } from '../../config/status.js';
 import { missionRequestModel } from './missionRequest.js';
+import { missionScheduleModel } from './missionSchedule.js';
 import { missionPlanModel } from './missionPlan.js';
 import { requestNotices } from './requestNotices.js';
 import { missionForTask, normalizeMission, descendants } from './taskGraph.js';
@@ -58,11 +59,11 @@ export class MissionNotWaitingError extends Error {
 const EXPIRED_REASON = 'Cancelada: venció el tiempo de espera del comando';
 const expiryFromNow = () => (MISSION_WAIT_TTL_MS > 0 ? new Date(Date.now() + MISSION_WAIT_TTL_MS) : null);
 
-// Loading, commanding, cancelling and expiring run one at a time: two loads would both pass the preflight, and a
-// cancel in the middle of a load or a command would leave tasks on a cancelled mission. Single-process, like the
-// dispatcher.
+// Loading, commanding, launching, cancelling, expiring and whatever changes a schedule run one at a time: two loads
+// would both pass the preflight, and a cancel in the middle of a load or a command would leave tasks on a cancelled
+// mission. Single-process, like the dispatcher. NEVER call it from inside a job: it would wait for itself.
 let waitingQueue = Promise.resolve();
-const oneAtATime = (job) => {
+export const oneAtATime = (job) => {
   const run = waitingQueue.then(job);
   waitingQueue = run.catch(() => {});
   return run;
@@ -271,7 +272,8 @@ export class missionModel {
    * @param {boolean} [options.replaceLoaded] cancel the loaded mission these devices have, instead of refusing
    * @param {boolean} [options.allowLowBattery] the operator's "take off anyway", kept with the mission for the command
    * @returns {Promise<{ missionId: number, planId: number, results: object[], warnings: object[] }>}
-   * @throws {PlanNotFoundError|PreflightError} and what launchPlan throws
+   * @throws {PlanNotFoundError|PreflightError} and what missionPlanModel.assertFlyable throws, with nothing created;
+   *   {MissionLaunchError} once there is a mission
    */
   static loadPlan(planId, { replaceLoaded = false, allowLowBattery = false } = {}) {
     return oneAtATime(async () => {
@@ -289,45 +291,73 @@ export class missionModel {
   }
 
   /**
-   * Launches a stored plan: the ONE way a plan becomes a mission, whoever asks for it. Each call is a new mission of
-   * the same plan, checked again now: the fleet may have changed since the plan was saved.
-   * @param {number} planId
+   * What the plan and the fleet say about taking off now, without doing it.
+   * @returns {Promise<{ plan: object, flight: object, problems: object[] }>} `problems`: the validator's warnings and
+   *   the preflight's errors and warnings
+   * @throws {PlanNotFoundError} and what missionPlanModel.assertFlyable throws
+   */
+  static async checkPlan(planId, { replaceLoaded = false } = {}) {
+    const plan = await missionPlanModel.get(planId);
+    if (!plan) throw new PlanNotFoundError(planId);
+    const flight = await missionPlanModel.assertFlyable(plan.missionData);
+    const problems = [...flight.warnings, ...(await preflight({ ...flight, replaceLoaded }))];
+    return { plan, flight, problems };
+  }
+
+  /**
+   * IT TAKES OFF: launches what `checkPlan` looked at, unless the preflight refused it. Both must run inside the same
+   * `oneAtATime` job, so that nothing takes a device in between.
+   * @param {object} checked what checkPlan answered
+   * @param {{ trigger: string, name?: string, replaceLoaded?: boolean }} options
+   * @returns {Promise<{ missionId: number, planId: number, warnings: object[] }>}
+   * @throws {PreflightError} with nothing created; {MissionLaunchError}
+   */
+  static async launchChecked({ plan, flight, problems }, { trigger, name, replaceLoaded = false }) {
+    if (problems.some((p) => p.level === PROBLEM_LEVEL.ERROR)) throw new PreflightError(problems);
+    const { missionId, planId, warnings } = await this._launch(
+      plan,
+      { ...flight, warnings: problems },
+      { trigger, name, awaitCommand: false, replaceLoaded }
+    );
+    return { missionId, planId, warnings };
+  }
+
+  /**
+   * The ONE way a plan becomes a mission, reached only through `loadPlan` and `checkPlan` + `launchChecked`, which run
+   * the preflight first. Each call is a new mission of the same plan.
+   * @param {object} plan the stored plan
+   * @param {{ graph: object, devices: Map<string, object>, warnings: object[] }} flight what assertFlyable gave now
+   *   (the fleet may have changed since the plan was saved), with the preflight's warnings
    * @param {object} [options]
-   * @param {string} [options.trigger] who asked for it ('manual' | 'automatic'), kept with the mission
+   * @param {string} [options.trigger] who asked for it ('manual' | 'automatic' | 'scheduled'), kept with the mission
    * @param {string} [options.name] name of the mission
    * @param {boolean} [options.awaitCommand] true (the default: nothing takes off unless told to): the root tasks are
-   *   loaded on their vehicles and the mission waits in INIT (until `expiresAt`) for commandMissionManual. False: it starts on its own,
-   *   through the dispatcher.
+   *   loaded on their vehicles and the mission waits in INIT (until `expiresAt`) for commandMissionManual. False: it
+   *   starts on its own, through the dispatcher.
    * @param {boolean} [options.allowLowBattery] the operator's explicit "take off anyway", only for the roots loaded
    *   by THIS call. The tasks the dispatcher loads (dependents, and a mission that starts on its own) are always
    *   checked.
+   * @param {boolean} [options.replaceLoaded] cancel the loaded mission of these devices (a load always does)
    * @returns {Promise<{ missionId: number, planId: number, results: object[], warnings: object[] }>} `results`: one
-   *   per root loaded (empty when it starts on its own); `warnings`: what the validator found and did not refuse
-   * @throws {PlanNotFoundError} and what missionPlanModel.assertFlyable throws, with nothing created;
-   *   {MissionLaunchError} once there is a mission
+   *   per root loaded (empty when it starts on its own); `warnings`: the ones that did not stop it
+   * @throws {MissionLaunchError} once there is a mission
    */
-  static async launchPlan(planId, options) {
-    const plan = await missionPlanModel.get(planId);
-    if (!plan) throw new PlanNotFoundError(planId);
-    return await this._launch(plan, await missionPlanModel.assertFlyable(plan.missionData), options);
-  }
-
-  /** launchPlan for a plan not stored yet: stores it first, but only if it can fly. */
-  static async launchNewPlan(missionData, { source = 'manual', requestId = null, ...options } = {}) {
-    const flight = await missionPlanModel.assertFlyable(missionData);
-    const plan = await missionPlanModel.create(missionData, { source, requestId });
-    return await this._launch(plan, flight, options);
-  }
-
   static async _launch(
     plan,
     { graph, devices, warnings },
-    { trigger = 'manual', name = `${trigger}_${plan.id}`, awaitCommand = true, allowLowBattery = false } = {}
+    {
+      trigger = 'manual',
+      name = `${trigger}_${plan.id}`,
+      awaitCommand = true,
+      allowLowBattery = false,
+      replaceLoaded = false,
+    } = {}
   ) {
     const uav = [...devices.values()].map((d) => d.id);
-    // A drone can't have two not-yet-commanded missions at once. loadPlan only gets here over a loaded mission
-    // when the operator accepted to replace it.
-    if (awaitCommand) await this._cancelStaleInitMissions(uav);
+    // A drone can't have two not-yet-commanded missions at once. loadPlan and launchChecked only get here over a
+    // loaded mission when the operator accepted to replace it.
+    if (awaitCommand || replaceLoaded) await this._cancelStaleInitMissions(uav);
+    await missionScheduleModel.closeApprovals(plan.id);
 
     const { id: missionId } = await this.createMission({
       name,
@@ -612,7 +642,11 @@ export class missionModel {
   }
   static async failInterruptedMissions() {
     await missionRequestModel.failInterrupted();
-    const aliveMissions = await this.getMissionValue();
+    await missionScheduleModel.failInterrupted();
+    // Every alive one, however old: getMissionValue() only answers the last 24 h.
+    const aliveMissions = await sequelize.models.Mission.findAll({
+      where: { status: { [Op.in]: MISSION_ALIVE_STATUS } },
+    });
     for (const mission of aliveMissions) {
       // Mission first: once it is no longer alive, closing its tasks below can't
       // trigger _checkMissionComplete into overwriting this status/message.
@@ -682,9 +716,40 @@ export class missionModel {
     return mission;
   }
 
+  /**
+   * Cancels a RUNNING mission that has nothing in flight but still has tasks to run (blocked by a device event, or
+   * waiting): they are skipped, which frees its devices. Nothing is dispatched while it is being closed.
+   */
+  static _cancelIdle(missionId) {
+    return taskDispatcher.exclusive(missionId, async () => {
+      const tasks = await this.getTasks({ missionId });
+      const waiting = tasks.filter((t) => t.status === TASK_STATUS.INIT);
+      const inFlight =
+        tasks.some((t) => TASK_ACTIVE_STATUS.includes(t.status)) ||
+        missionSMModel.actorsInFlight().some((a) => a.missionId === missionId);
+      if (inFlight || waiting.length === 0) {
+        throw new MissionNotWaitingError(`La misión ${missionId} tiene tareas en vuelo: no se puede cancelar`);
+      }
+      // Mission first: once it is not alive, closing its tasks cannot close it as something else.
+      const [closed] = await sequelize.models.Mission.update(
+        { status: MISSION_STATUS.CANCELLED, errorMessage: 'Cancelada por el operador', endTime: new Date() },
+        { where: { id: missionId, status: MISSION_STATUS.RUNNING } }
+      );
+      if (!closed) throw new MissionNotWaitingError(`La misión ${missionId} ya no está en curso`);
+      for (const task of waiting) {
+        await this.editTask({ id: task.id, status: TASK_STATUS.SKIPPED, errorMessage: 'Cancelada por el operador' });
+      }
+      const mission = await this.getMissionValue(missionId);
+      this._emitMissionUpdated(mission);
+      return mission;
+    });
+  }
+
   /** @returns {Promise<object>} the mission, cancelled */
   static cancelMission(missionId) {
     return oneAtATime(async () => {
+      const mission = await this.getMissionValue(missionId);
+      if (mission?.status === MISSION_STATUS.RUNNING) return await this._cancelIdle(mission.id);
       await this._getWaiting(missionId);
       if (!(await this._closeWaiting(missionId, 'Cancelada por el operador'))) {
         throw new MissionNotWaitingError(`La misión ${missionId} ya no está esperando comando`);

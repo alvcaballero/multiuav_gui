@@ -105,6 +105,16 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     `status: 'ERROR'` sin `error`, y el controller solo mira `error`). Tampoco devuelve nunca el `requestId`, así que
     quien pide no puede seguir su solicitud
 
+- [ ] **Agenda y aprobaciones: lo que queda** (Server, `models/mission/missionAgenda.js`)
+  - Sin probar contra el servidor real ni SITL: solo tests con reloj inyectado
+  - Un vehículo que llega en barco al punto de despegue no tiene cómo saltarse `far`: el preflight lo rechaza hasta
+    que esté a menos de `PREFLIGHT_MAX_DISTANCE_M` (o se apaga la comprobación para todos)
+  - El plan de una solicitud que se lanza a mano (`/plans/:id/launch`) sale como `manual`: ExtApp no se entera
+  - `POST /missions/schedules/:id/confirm` no acepta `replaceLoaded` ni el override de batería
+  - `autoLaunch` se acepta de cualquiera que llame a `POST /missions/requests`, un agente LLM incluido, y
+    `ALLOW_LAUNCH_AUTOMATIC_MISSION` viene activado: decidirlo ANTES de añadir `scheduledAt` al MCP
+  - El "Launch" del cliente lista una misión cargada o una batería baja, pero no ofrece seguir adelante
+
 - [ ] **El MCP carga y arranca misiones sin crear una `Mission`** (MCP + Server)
   - `load_mission_to_uav` lee el plan y manda el comando `LoadMission` suelto, y `start_mission` manda
     `CommandMission`: el dron vuela, pero no hay misión, tareas, seguimiento ni reporte
@@ -178,6 +188,8 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     `[lat, lon, h]`). Es así desde 2023: confirmar si el otro lado ya lo compensa antes de tocarlo
   - Una misión que termina en `error` o `cancelled`, y una solicitud rechazada o sin plan, no avisan nada: el sistema
     externo queda esperando. Falta saber qué `resolution_code` espera para un fallo (solo se conoce el 0)
+  - Tampoco se le avisa de una solicitud cuyo plan espera a una persona (`MissionSchedule`) y vence (`missed`), se
+    cancela o falla al lanzar: solo oye `start` cuando despega
   - `finish_errors` (algo no voló) avisa 0, igual que una misión completa
   - `media` no sale si lo último que pasa en la misión es una tarea que falla cuando las otras ya cerraron: solo
     `endTask` la manda

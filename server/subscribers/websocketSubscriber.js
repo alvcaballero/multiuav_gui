@@ -33,6 +33,7 @@ const OUTBOUND_MAP = {
     missionPlan: { ...mission, name: mission.name || 'unnamed_mission' },
   }),
   [EVENTS.MISSION_UPDATED]: (data) => ({ missionUpdated: data }),
+  [EVENTS.MISSION_SCHEDULE_UPDATED]: (data) => ({ scheduleUpdated: data }),
   [EVENTS.TASK_UPDATED]: (data) => ({ taskUpdated: data }),
 
   // Telemetría batcheada: positionBroadcastBatcher agrupa los devices que

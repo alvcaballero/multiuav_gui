@@ -26,7 +26,7 @@ const validatorArgs = () => [
 /**
  * The stored plans (schemas/database/missionPlan.model.js): how to do it, as a task graph. A plan is never edited:
  * one that changes is another plan, so every mission keeps pointing at exactly what it flew.
- * Flying one is `missionModel.launchPlan` (mission.js).
+ * Flying one is `missionModel.loadPlan`, or `checkPlan` + `launchChecked` (mission.js).
  */
 export class missionPlanModel {
   /**

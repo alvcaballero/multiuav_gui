@@ -2,6 +2,7 @@ import sequelize, { Op } from '../../common/sequelize.js';
 import { missionLogger as logger } from '../../common/logger.js';
 import { eventsController } from '../../controllers/events.js';
 import { MISSION_ALIVE_STATUS, REQUEST_STATUS, REQUESTED_BY } from '../../config/status.js';
+import { missionScheduleModel } from './missionSchedule.js';
 
 /** The stored mission requests (schemas/database/missionRequest.model.js): what was asked, and whether it got a plan. */
 export class missionRequestModel {
@@ -59,6 +60,8 @@ export class missionRequestModel {
     });
     for (const request of requests) {
       if (request.status === REQUEST_STATUS.PLANNING) return request;
+      // Its plan waits for its date or for a person.
+      if (await missionScheduleModel.isPending(request.id)) return request;
       const plans = await sequelize.models.MissionPlan.findAll({ where: { requestId: request.id }, attributes: ['id'] });
       const flying = await sequelize.models.Mission.findOne({
         where: { planId: plans.map((plan) => plan.id), status: { [Op.in]: MISSION_ALIVE_STATUS } },

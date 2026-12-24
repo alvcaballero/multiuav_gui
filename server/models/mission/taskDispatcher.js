@@ -188,6 +188,11 @@ export class taskDispatcher {
     }
   }
 
+  /** Runs `job` with nothing being dispatched for that mission: for whoever closes it under the dispatcher's feet. */
+  static exclusive(missionId, job) {
+    return this._serialize(missionId, job);
+  }
+
   static _serialize(missionId, job) {
     const previous = _queues.get(missionId) ?? Promise.resolve();
     const run = previous.then(job);

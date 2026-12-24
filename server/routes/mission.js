@@ -26,6 +26,17 @@ export const createMissionRouter = () => {
   missionRouter.post('/:id/cancel', missionController.cancelMission);
   missionRouter.post('/:id/extend', missionController.extendMission);
 
+  // IT TAKES OFF NOW, or with `scheduledAt` it is put in the agenda. Schedules also hold the requests' plans that
+  // wait for a person's approval.
+  missionRouter.post('/plans/:id/launch', missionController.launchMissionPlan);
+  missionRouter.get('/schedules', missionController.getSchedules);
+  missionRouter.get('/schedules/:id', missionController.getScheduleById);
+  missionRouter.patch('/schedules/:id', missionController.patchSchedule);
+  missionRouter.post('/schedules/:id/confirm', missionController.confirmSchedule);
+  missionRouter.post('/schedules/:id/cancel', missionController.cancelSchedule);
+  missionRouter.post('/schedules/:id/replan', missionController.replanSchedule);
+  missionRouter.post('/schedules/:id/extend', missionController.extendSchedule);
+
   // Coordinate conversion endpoints
   missionRouter.post('/convert/geodetic-to-xyz', missionController.convertGeodeticToXYZ);
   missionRouter.post('/convert/xyz-to-geodetic', missionController.convertXYZToGeodetic);

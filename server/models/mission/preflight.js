@@ -20,6 +20,13 @@ export class PreflightError extends Error {
   }
 }
 
+/**
+ * What could NOT be checked (the terrain, the separation, the distance to the start): not an error, but nothing
+ * takes off on its own over it.
+ */
+export const unverifiedOf = (problems) =>
+  problems.filter((p) => p.code === 'position_unknown' || p.message.includes('was NOT checked'));
+
 /** The first task a device flies: the one no other task of the same device comes before (the graph orders them). */
 function firstTaskOfDevice(tasks, own) {
   const later = new Set(own.flatMap((task) => descendants(tasks, task.task_id)));

@@ -10,6 +10,8 @@ import { taskDispatcher } from '../../models/mission/taskDispatcher.js';
 import { commandsController } from '../../controllers/commands.js';
 import { devicesController } from '../../controllers/devices.js';
 import { ExtAppController } from '../../controllers/ExtApp.js';
+import { positionsModel } from '../../models/positions/positions.js';
+import { setTerrainProvider } from '../../models/terrain/terrainProvider.js';
 import { CommandType } from '../../config/commandTypes.js';
 import { DEVICE_STATUS, MISSION_STATUS, REQUEST_STATUS } from '../../config/status.js';
 
@@ -42,6 +44,12 @@ before(async () => {
     deviceModel: 'x500',
     camera: [],
   });
+  // The plan takes off on its own only when everything could be checked: known ground, and the device at its start.
+  setTerrainProvider({
+    name: 'flat',
+    elevations: async (points) => ({ elevations: points.map(() => 0), reason: null }),
+  });
+  mock.method(positionsModel, 'getByDeviceId', () => ({ latitude: 37.4, longitude: -6, attributes: {} }));
   mock.method(devicesController, 'getAllDevices', async () => [
     { ...row.get({ plain: true }), attributes: {}, status: DEVICE_STATUS.ONLINE },
   ]);

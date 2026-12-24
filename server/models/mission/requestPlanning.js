@@ -3,17 +3,20 @@ import { positionsController } from '../../controllers/positions.js';
 import { planningController } from '../../controllers/planning.js';
 import { eventsController } from '../../controllers/events.js';
 import { missionLogger as logger } from '../../common/logger.js';
-import { DEVICE_STATUS, REQUEST_STATUS } from '../../config/status.js';
+import { DEVICE_STATUS, REQUEST_STATUS, SCHEDULE_STATUS, SCHEDULE_TRIGGER } from '../../config/status.js';
+import { SCHEDULE_NOTICE_MS } from '../../config/config.js';
+import { missionScheduleModel, agendaSettings, approvalDeadline } from './missionSchedule.js';
+import { unverifiedOf } from './preflight.js';
 import { availabilityOfAll } from './deviceAvailability.js';
 import { deviceModelsModel } from '../deviceModels/deviceModels.js';
 import { requirementsOf } from '../planningRequirements.js';
 import { deviceMismatch, leanMissionProfile } from '../planners/plannerSupport.js';
 import { categoryModel } from '../category.js';
-import { missionModel } from './mission.js';
+import { missionModel, oneAtATime } from './mission.js';
 import { missionPlanModel, withFormatVersion } from './missionPlan.js';
 import { missionRequestModel } from './missionRequest.js';
 import { requestNotices } from './requestNotices.js';
-import { formatProblem } from './missionValidator.js';
+import { formatProblem, PROBLEM_LEVEL } from './missionValidator.js';
 
 // Why request() refused a request the caller can fix, besides the PLANNER_ERROR codes of the planners registry.
 export const REQUEST_ERROR = Object.freeze({
@@ -46,6 +49,29 @@ const nextPlanningJobId = () => {
 // externalId -> the promise of the request being taken (see request).
 const requestsComingIn = new Map();
 
+/** What is said when a request's mission takes off, and only then: the operator's event and ExtApp's `start`. */
+export function announceTakeoff(missionId, missionData) {
+  requestNotices.start(missionId, missionData);
+  eventsController.addEvent({
+    type: 'info',
+    deviceId: null,
+    attributes: { action: 'initMission', message: `Init mission ${missionId}` },
+  });
+}
+
+/** The planner's answer as a promise (planRunner never rejects and calls `onResult` once). */
+const planWith = (id, planner, missionRequest) =>
+  new Promise((resolve) => {
+    planningController.startPlanning({
+      id,
+      planner,
+      missionRequest,
+      onResult: (plan, opts) => resolve({ plan, opts: opts ?? {} }),
+    });
+  });
+
+const hasTasks = (plan) => (plan?.tasks?.length ?? 0) > 0 || (plan?.route?.length ?? 0) > 0;
+
 /**
  * The road of a mission request: to a planner, and from its plan to a mission. The rows are missionRequest.js; flying
  * the plan is missionModel's (mission.js), which knows nothing of requests being planned.
@@ -60,6 +86,8 @@ export class requestPlanningModel {
   // A refusal that the caller can fix (unknown mission type, planner unknown / down / not planning this type) comes
   // back as `{ status: 'ERROR', error: { code, message } }`: the controller answers it with an HTTP error.
   // `assignments` (optional, see buildPlannerRequest): the device ↔ base pairs to plan with instead of the saved ones.
+  // `schedule` (optional, what parseSchedule gave): the plan is for that date. A MissionSchedule row exists from the
+  // answer on (`scheduleId`), and nothing is launched when the plan arrives.
   static async request({ id: rawExternalId, ...asked }) {
     // Normalize the external id to a number at the boundary. The column is INTEGER but
     // SQLite is loosely typed: if the external system posts the id as a string ("118"),
@@ -82,7 +110,17 @@ export class requestPlanningModel {
     return requestsComingIn.get(externalId);
   }
 
-  static async _take({ externalId, requestedBy, name, objetivo, locations, meteo, planner: plannerId, assignments }) {
+  static async _take({
+    externalId,
+    requestedBy,
+    name,
+    objetivo,
+    locations,
+    meteo,
+    planner: plannerId,
+    assignments,
+    schedule = null,
+  }) {
     // Idempotency: the external system may re-send the same request (same externalId).
     // Only dedup against one still being planned or flown: a re-send of it must not
     // spawn a second planning. But a re-send AFTER it ended (refused/failed — e.g. the
@@ -91,7 +129,8 @@ export class requestPlanningModel {
     const existing = await missionRequestModel.findAlive(externalId);
     if (existing) {
       logger.warn(`mission request: externalId=${externalId} already active as request ${existing.id}, ignoring re-send`);
-      return { status: 'OK', requestId: existing.id };
+      const row = schedule && (await missionScheduleModel.ofRequest(existing.id));
+      return { status: 'OK', requestId: existing.id, ...(schedule && { scheduleId: row?.id ?? null }) };
     }
 
     const asked = { externalId, requestedBy, name, objective: objetivo, locations, assignments };
@@ -120,6 +159,7 @@ export class requestPlanningModel {
       missionType,
       planner,
       assignments,
+      later: schedule != null,
     });
     if (missionRequest == null) {
       const { id: requestId } = await refused('No hay ningún dispositivo asignado a una base', { planner: planner.id });
@@ -141,6 +181,17 @@ export class requestPlanningModel {
     });
     logger.info(`mission request ${request.id} goes to planner ${planner.id} as job ${jobId}`);
 
+    // Before the planner is asked: its answer looks for this row to know that the plan is not to be flown now.
+    const row =
+      schedule &&
+      (await missionScheduleModel.create({
+        ...schedule,
+        name: name || `request_${request.id}`,
+        requestId: request.id,
+        trigger: SCHEDULE_TRIGGER.AUTOMATIC,
+        status: SCHEDULE_STATUS.PLANNING,
+      }));
+
     // Detached: the plan arrives later (or never) and onPlan owns what happens then.
     planningController.startPlanning({
       id: jobId,
@@ -155,7 +206,49 @@ export class requestPlanningModel {
       attributes: { action: 'MissionRequest', message: 'Received a mission request and sent it to the planner.' },
     });
 
-    return { status: 'OK', requestId: request.id };
+    return { status: 'OK', requestId: request.id, ...(row && { scheduleId: row.id }) };
+  }
+
+  /** How long the planner of a request may take: a replan has to start that much before the notice. */
+  static async planningTimeoutMs(requestId) {
+    try {
+      const request = await missionRequestModel.get(requestId);
+      const missionType = planningController.getMissionType(request.objective);
+      return planningController.selectPlanner(request.planner, missionType).timeoutS * 1000;
+    } catch (err) {
+      logger.warn(`planner of request ${requestId}: ${err.message}`);
+      return 0;
+    }
+  }
+
+  /**
+   * Plans a stored request again, for a takeoff still to come: nothing is stored or launched here.
+   * @returns {Promise<object>} the plan
+   * @throws {Error} with the reason there is none
+   */
+  static async replan(requestId) {
+    const request = await missionRequestModel.get(requestId);
+    const missionType = request && planningController.getMissionType(request.objective);
+    if (!missionType) throw new Error(`No se puede volver a planificar la solicitud ${requestId}`);
+    const planner = planningController.selectPlanner(request.planner, missionType);
+    const jobId = nextPlanningJobId();
+    const missionRequest = await this.buildPlannerRequest({
+      id: jobId,
+      name: request.name,
+      locations: request.locations,
+      meteo: [],
+      missionType,
+      planner,
+      assignments: request.assignments ?? undefined,
+      later: true,
+    });
+    if (!missionRequest?.devices.length) throw new Error('No hay dispositivos asignados que puedan volar la misión');
+    const { plan, opts } = await planWith(jobId, planner, missionRequest);
+    if (!hasTasks(plan)) {
+      const none = opts.timedOut ? 'El planificador no respondió' : 'El planificador no devolvió tareas válidas';
+      throw new Error(opts.errorMessage ?? none);
+    }
+    return plan;
   }
 
   /**
@@ -194,16 +287,8 @@ export class requestPlanningModel {
       );
     }
 
-    const { plan, opts } = await new Promise((resolve) => {
-      planningController.startPlanning({
-        id: previewId,
-        planner,
-        missionRequest,
-        onResult: (result, resultOpts) => resolve({ plan: result, opts: resultOpts ?? {} }),
-      });
-    });
-    const hasPlan = (plan?.tasks?.length ?? 0) > 0 || (plan?.route?.length ?? 0) > 0;
-    if (!hasPlan) {
+    const { plan, opts } = await planWith(previewId, planner, missionRequest);
+    if (!hasTasks(plan)) {
       if (opts.timedOut) {
         throw new MissionRequestError(
           REQUEST_ERROR.PLANNING_TIMEOUT,
@@ -225,59 +310,116 @@ export class requestPlanningModel {
   }
 
   /**
-   * The planner's answer to a request. A plan that can be flown is stored and its mission launched; anything else
-   * fails the REQUEST and creates no mission. `opts.timedOut` tells apart "planner ran out of time" from "planner
-   * replied but the plan was unusable", so the persisted errorMessage reflects the real cause.
+   * The planner's answer to a request. A plan that can be flown is stored and shown; anything else fails the REQUEST
+   * and creates no mission. `opts.timedOut` tells apart "planner ran out of time" from "planner replied but the plan
+   * was unusable", so the persisted errorMessage reflects the real cause.
+   * The plan of a request WITH a date is left in its schedule row. Without one it takes off on its own only if nothing
+   * asks for a person (see `_takeOffOrAsk`).
    * It never rejects: the planner calls it detached and has no business handling mission errors.
    * @param {number} requestId
    * @param {object|null} missionData - planner result, or null when the wait timed out
    * @param {{ timedOut?: boolean, errorMessage?: string }} [opts] why there is no plan, when the planner said
-   * @returns {Promise<{ missionId: number, status: 'OK' }|false>}
+   * @returns {Promise<{ missionId?: number, scheduleId?: number, status: 'OK' }|false>}
    */
   static async onPlan(requestId, missionData, { timedOut = false, errorMessage: reason = null } = {}) {
     logger.debug(`plan for mission request ${requestId}: ${JSON.stringify(missionData)}`);
     let missionId = null;
+    const fail = async (errorMessage) => {
+      await missionRequestModel.fail(requestId, errorMessage);
+      await oneAtATime(() => missionScheduleModel.planFailed(requestId, errorMessage));
+    };
     try {
-      const hasPlan = (missionData?.route?.length ?? 0) > 0 || (missionData?.tasks?.length ?? 0) > 0;
-      if (!hasPlan) {
-        const errorMessage =
+      if (!hasTasks(missionData)) {
+        await fail(
           reason ??
-          (timedOut
-            ? 'El planificador no respondió en el tiempo esperado'
-            : 'El planificador no devolvió tareas válidas para esta misión');
-        await missionRequestModel.fail(requestId, errorMessage);
+            (timedOut
+              ? 'El planificador no respondió en el tiempo esperado'
+              : 'El planificador no devolvió tareas válidas para esta misión')
+        );
         return false;
       }
 
       const request = await missionRequestModel.get(requestId);
-      const launched = await missionModel.launchNewPlan(missionData, {
-        source: 'automatic',
-        requestId,
-        trigger: 'automatic',
-        name: request?.name ?? undefined,
-        awaitCommand: false,
-      });
-      missionId = launched.missionId;
-      const { planId } = launched;
-      // After the mission exists, not before: in between, a re-send would find neither a planning nor a mission alive.
-      await missionRequestModel.markPlanned(requestId);
-      logger.info(`mission request ${requestId}: plan ${planId}, mission ${missionId}`);
-
-      requestNotices.start(missionId, missionData);
-      eventsController.addEvent({
-        type: 'info',
-        deviceId: null,
-        attributes: { action: 'initMission', message: `Init mission ${missionId}` },
-      });
+      const dated = await missionScheduleModel.ofRequest(requestId);
+      // Cancelled, missed, or given another plan while the planner worked: this answer is no longer wanted.
+      if (dated && dated.status !== SCHEDULE_STATUS.PLANNING) {
+        await missionRequestModel.markPlanned(requestId);
+        return false;
+      }
+      await missionPlanModel.assertFlyable(missionData);
+      const { id: planId } = await missionPlanModel.create(missionData, { source: 'automatic', requestId });
+      // Shown as soon as it is ready, whatever happens to it next.
       await missionPlanModel.broadcast(missionData, { planId, name: request?.name });
-      return { missionId, status: 'OK' };
+
+      if (dated) {
+        // Planned when it was already time to replan: it is as fresh as a replan would be.
+        const replanAt = dated.replan
+          ? dated.scheduledAt.getTime() - SCHEDULE_NOTICE_MS - (await this.planningTimeoutMs(requestId))
+          : Infinity;
+        const replannedAt = Date.now() >= replanAt ? new Date() : null;
+        await oneAtATime(() => missionScheduleModel.planArrived(requestId, { planId, replannedAt }));
+        await missionRequestModel.markPlanned(requestId);
+        return { scheduleId: dated.id, status: 'OK' };
+      }
+
+      const outcome = await oneAtATime(() => this._takeOffOrAsk(request, planId));
+      // After the mission or the row exists, not before: in between, a re-send would find nothing alive.
+      await missionRequestModel.markPlanned(requestId);
+      missionId = outcome.missionId ?? null;
+      if (missionId != null) {
+        logger.info(`mission request ${requestId}: plan ${planId}, mission ${missionId}`);
+        announceTakeoff(missionId, missionData);
+        return { missionId, status: 'OK' };
+      }
+      eventsController.addEvent({
+        type: 'warning',
+        deviceId: null,
+        attributes: {
+          action: 'Mission',
+          message: `Mission request ${requestId}: el plan espera aprobación. ${outcome.reason}`,
+        },
+      });
+      return { scheduleId: outcome.scheduleId, status: 'OK' };
     } catch (err) {
       logger.error(`mission request ${requestId}: ${err.message}`, err.stack);
       // From the moment there is a mission, what goes wrong is told by the mission: the request did get its plan.
       if ((missionId ?? err.missionId) != null) await missionRequestModel.markPlanned(requestId);
-      else await missionRequestModel.fail(requestId, `Fallo al inicializar la misión: ${err.message}`);
+      else await fail(`Fallo al inicializar la misión: ${err.message}`);
       return false;
     }
+  }
+
+  /**
+   * Takes off only if the setting allows it, the preflight has no error and nothing was left unverified; else an
+   * approval row waits for a person. The caller holds `oneAtATime`.
+   * @returns {Promise<{ missionId: number }|{ scheduleId: number, reason: string }>}
+   */
+  static async _takeOffOrAsk(request, planId) {
+    const checked = await missionModel.checkPlan(planId);
+    const errors = checked.problems.filter((p) => p.level === PROBLEM_LEVEL.ERROR);
+    const unverified = unverifiedOf(checked.problems);
+    let reason = null;
+    if (!agendaSettings.allowAutomatic) reason = 'El lanzamiento automático está desactivado';
+    else if (errors.length) reason = `No puede despegar: ${errors.map((p) => p.message).join('; ')}`;
+    else if (unverified.length) reason = `Sin verificar: ${unverified.map((p) => p.message).join('; ')}`;
+
+    if (!reason) {
+      return await missionModel.launchChecked(checked, {
+        trigger: SCHEDULE_TRIGGER.AUTOMATIC,
+        name: request?.name ?? undefined,
+      });
+    }
+    const row = await missionScheduleModel.create({
+      name: request?.name || `request_${request?.id}`,
+      planId,
+      requestId: request?.id,
+      trigger: SCHEDULE_TRIGGER.AUTOMATIC,
+      status: SCHEDULE_STATUS.AWAITING_CONFIRMATION,
+      reason,
+      problems: checked.problems,
+      expiresAt: approvalDeadline(),
+    });
+    return { scheduleId: row.id, reason };
   }
 
   /**
@@ -290,7 +432,7 @@ export class requestPlanningModel {
    * @param {object[]} [args.assignments] the device ↔ base pairs to plan with, `{ devices: { id }, base: { id,
    *   latitude, longitude }, settings }` (what `getBasesSettings` returns). Without them, the ones saved.
    */
-  static async buildPlannerRequest({ id, name, locations, meteo, missionType, planner, assignments }) {
+  static async buildPlannerRequest({ id, name, locations, meteo, missionType, planner, assignments, later = false }) {
     let missionRequest = {};
     missionRequest.id = id;
     missionRequest.name = name ? name : 'automatic';
@@ -325,8 +467,8 @@ export class requestPlanningModel {
       for (const value of Object.keys(auxconfig)) {
         value !== 'base' ? (config.settings[value] = own[value] ?? auxconfig[value]) : null;
       }
-      // filter devices are online
-      if (myDevice == null || myDevice.status === DEVICE_STATUS.OFFLINE) {
+      // filter devices are online. Planning for later, how they are now says nothing: the preflight looks then.
+      if (myDevice == null || (!later && myDevice.status === DEVICE_STATUS.OFFLINE)) {
         logger.info(`device ${myDevice?.name ?? 'unknown'} is not online, skipped`);
         continue;
       }
@@ -339,7 +481,7 @@ export class requestPlanningModel {
       }
       // filter devices are free (not in a mission, nor with one loaded, nor in the air)
       const { free, message } = availability.get(myDevice.id);
-      if (!free) {
+      if (!free && !later) {
         logger.info(`device ${myDevice.name} is busy: ${message}, skipped`);
         continue;
       }
@@ -366,7 +508,7 @@ export class requestPlanningModel {
       config.settings.landing_mode = 2;
       let uavData = await positionsController.getByDeviceId(myDevice.id);
       logger.debug(`uavData: ${JSON.stringify(uavData)}`);
-      if (uavData && uavData?.attributes?.batteryLevel) {
+      if (!later && uavData?.attributes?.batteryLevel) {
         if (!Number.isNaN(Number.parseFloat(uavData.attributes.batteryLevel))) {
           logger.debug(`device ${myDevice.name} battery ${uavData.attributes.batteryLevel}`);
           config.settings.battery_level = uavData.attributes.batteryLevel / 100;

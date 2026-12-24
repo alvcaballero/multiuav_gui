@@ -6,6 +6,7 @@ import { missionModel } from '../../models/mission/mission.js';
 import { missionPlanModel } from '../../models/mission/missionPlan.js';
 import { requestPlanningModel } from '../../models/mission/requestPlanning.js';
 import { requestNotices } from '../../models/mission/requestNotices.js';
+import { missionAgenda } from '../../models/mission/missionAgenda.js';
 import { ExtApp } from '../../models/ExtApp.js';
 import { missionController } from '../../controllers/mission.js';
 import { missionSMModel } from '../../models/mission/missionSM.js';
@@ -15,7 +16,10 @@ import { CommandType } from '../../config/commandTypes.js';
 import { ExtAppController } from '../../controllers/ExtApp.js';
 import { TaskGraphError } from '../../models/mission/taskGraph.js';
 import { missionRequestModel } from '../../models/mission/missionRequest.js';
-import { MISSION_STATUS as M, TASK_STATUS as T, REQUEST_STATUS } from '../../config/status.js';
+import { MISSION_STATUS as M, TASK_STATUS as T, REQUEST_STATUS, SCHEDULE_STATUS } from '../../config/status.js';
+import { positionsModel } from '../../models/positions/positions.js';
+import { setTerrainProvider } from '../../models/terrain/terrainProvider.js';
+import { missionScheduleModel } from '../../models/mission/missionSchedule.js';
 
 // --- nothing leaves the process ---
 const notices = []; // what the external system is told: [kind, its id]
@@ -29,6 +33,16 @@ commandsController.sendCommandDevice = async ({ deviceId, type, attributes }) =>
 };
 
 // Fake actor registry (see test-task-dispatcher.js).
+// A request's plan takes off on its own only when everything could be checked: a ground that is known and, for each
+// device, a position at the first waypoint it flies here (`homes`, per device).
+setTerrainProvider({
+  name: 'flat',
+  elevations: async (points) => ({ elevations: points.map(() => 0), reason: null }),
+});
+const homes = new Map(); // deviceId -> latitude (the `x` of wp(x))
+positionsModel.getByDeviceId = (id) =>
+  homes.has(id) ? { latitude: homes.get(id), longitude: 0, attributes: {} } : undefined;
+
 const actors = new Map(); // taskId -> { deviceId, alreadyRunning }
 missionSMModel.createActorMission = (deviceId, _m, taskId, opts = {}) => actors.set(taskId, { deviceId, ...opts });
 missionSMModel.hasActor = (taskId) => actors.has(taskId);
@@ -55,14 +69,17 @@ const wp = (x) => [{ type: 'takeoff', pos: [x, 0, 10] }];
 // Each test gets devices of its own, so no task of another test can hold them.
 let n = 0;
 let usv, uav, uav2;
-const device = async (prefix) =>
-  (await sequelize.models.Device.create({ name: `${prefix}_${++n}`, category: 'px4_ros2', camera: [] })).name;
+const device = async (prefix, home) => {
+  const row = await sequelize.models.Device.create({ name: `${prefix}_${++n}`, category: 'px4_ros2', camera: [] });
+  homes.set(row.id, home);
+  return row.name;
+};
 
 before(() => taskDispatcher.init());
 beforeEach(async () => {
   cmds = [];
   failFor.clear();
-  [usv, uav, uav2] = [await device('usv'), await device('uav'), await device('uav')];
+  [usv, uav, uav2] = [await device('usv', 1), await device('uav', 2), await device('uav', 9)];
 });
 
 const maritime = () => ({
@@ -75,8 +92,8 @@ const maritime = () => ({
 });
 const deviceId = async (name) => (await sequelize.models.Device.findOne({ where: { name } })).id;
 
-// Stores a mission and leaves it waiting for its command, without the preflight (test-mission-waiting.js has it).
-const load = (missionData) => missionModel.launchNewPlan(missionData, { trigger: 'manual', awaitCommand: true });
+// The operator's road: the mission is stored as a plan and loaded, to wait for its command.
+const load = async (missionData) => missionModel.loadPlan((await missionPlanModel.create(missionData)).id);
 
 describe('manual flow', () => {
   test('load creates every task but loads only the roots, each with its one-task mission', async () => {
@@ -193,19 +210,17 @@ describe('manual flow', () => {
     const clean = await load(maritime());
     assert.deepEqual(clean.warnings, [], 'a mission with nothing to say carries an empty list, not a missing one');
 
+    // A waypoint speed with `mode_speed` off is ignored by the vehicle: said, not refused.
     const { missionId, warnings } = await load({
-      name: 'one ghost',
-      tasks: [
-        { task_id: 'T1', device: 'no_such_drone', depends_on: [], params: {}, wp: wp(1) },
-        { task_id: 'T2', device: uav2, depends_on: [], params: {}, wp: wp(2) },
-      ],
+      name: 'one ignored speed',
+      tasks: [{ task_id: 'T1', device: uav2, depends_on: [], params: {}, wp: [{ ...wp(9)[0], speed: 3 }] }],
     });
     assert.ok(missionId, 'a warning does not refuse the load');
     assert.equal(warnings.length, 1);
     assert.equal(warnings[0].level, 'warning');
     assert.equal(warnings[0].task, 'T1');
-    assert.equal(warnings[0].field, 'device');
-    assert.match(warnings[0].message, /does not exist/);
+    assert.match(warnings[0].field, /speed/);
+    assert.match(warnings[0].message, /mode_speed/);
   });
 
   test('an invalid graph is rejected with a 400 before anything is persisted', async () => {
@@ -217,7 +232,7 @@ describe('manual flow', () => {
   });
 });
 
-describe('launching a stored plan (launchPlan)', () => {
+describe('flying a stored plan', () => {
   const counts = async () => [(await missionPlanModel.getAll()).length, await sequelize.models.Mission.count()];
   const post = async (id, body = {}, query = {}) => {
     const answer = { code: 200 };
@@ -229,39 +244,48 @@ describe('launching a stored plan (launchPlan)', () => {
   test('flying it twice gives two missions of ONE plan, each with its own tasks', async () => {
     const { id: planId } = await missionPlanModel.create(maritime());
     const [plans, missions] = await counts();
-    const first = await missionModel.launchPlan(planId);
+    const first = await missionModel.loadPlan(planId);
     await missionModel.commandMissionManual(first.missionId);
-    const second = await missionModel.launchPlan(planId);
+    await assert.rejects(missionModel.loadPlan(planId), { status: 409 }, 'its devices are flying');
+    const flying = await missionModel.getMissionValue(first.missionId);
+    assert.equal(flying.status, M.RUNNING, 'the one flying is not touched');
+    for (const key of ['T1', 'T2', 'T3']) {
+      assert.ok(await until(async () => actors.has((await byKey(first.missionId))[key].id)), key);
+      await finish((await byKey(first.missionId))[key].id);
+    }
+    const second = await missionModel.loadPlan(planId);
 
     assert.deepEqual(await counts(), [plans, missions + 2]);
     assert.deepEqual([first.planId, second.planId], [planId, planId]);
     assert.notEqual(first.missionId, second.missionId);
     assert.equal(Object.keys(await byKey(second.missionId)).length, 3);
-    assert.equal((await missionModel.getMissionValue(first.missionId)).status, M.RUNNING, 'the one flying is not touched');
   });
 
   test('by default nothing takes off: it is loaded and waits for the command', async () => {
     const { id: planId } = await missionPlanModel.create(maritime());
-    const { missionId } = await missionModel.launchPlan(planId);
+    const { missionId } = await missionModel.loadPlan(planId);
     assert.equal((await missionModel.getMissionValue(missionId)).status, M.INIT);
     assert.deepEqual([...new Set(cmds.map((c) => c.type))], [CommandType.LOAD_MISSION]);
     assert.ok(!actors.has((await byKey(missionId)).T1.id));
   });
 
-  test('awaitCommand: false starts it on its own, through the dispatcher', async () => {
+  test('launched now it starts on its own, through the dispatcher', async () => {
     const { id: planId } = await missionPlanModel.create(maritime());
-    const { missionId, results } = await missionModel.launchPlan(planId, { trigger: 'automatic', awaitCommand: false });
+    const { missionId } = await missionAgenda.launchNow(planId);
     const mission = await missionModel.getMissionValue(missionId);
-    assert.deepEqual([mission.status, mission.trigger, results], [M.RUNNING, 'automatic', []]);
+    assert.deepEqual([mission.status, mission.trigger], [M.RUNNING, 'manual']);
     assert.ok(actors.has((await byKey(missionId)).T1.id));
+    assert.deepEqual(cmds, [], 'nothing is loaded by the launch itself: the state machine of each task does it');
   });
 
   test('a stored plan is checked again when it is launched, and one that cannot fly creates nothing', async () => {
     const { id: planId } = await missionPlanModel.create(maritime());
     await sequelize.models.Device.destroy({ where: { name: [usv, uav] } });
     const before = await counts();
-    await assert.rejects(missionModel.launchPlan(planId), (err) => err.status === 400 && /dispositivo conocido/.test(err.message));
-    await assert.rejects(missionModel.launchPlan(999999), (err) => err.status === 404);
+    for (const fly of [(id) => missionModel.loadPlan(id), (id) => missionAgenda.launchNow(id)]) {
+      await assert.rejects(fly(planId), (err) => err.status === 400 && /dispositivo conocido/.test(err.message));
+      await assert.rejects(fly(999999), (err) => err.status === 404);
+    }
     assert.deepEqual(await counts(), before);
   });
 
@@ -306,6 +330,7 @@ describe('automatic flow (requestPlanningModel.onPlan)', () => {
     const m = await missionModel.getMissionValue(missionId);
     assert.equal(m.status, M.RUNNING);
     assert.equal(m.name, 'auto');
+    assert.equal(m.trigger, 'automatic');
     assert.equal((await missionModel.getPlanOfMission(missionId)).requestId, requestId, 'mission → plan → request');
     assert.equal((await missionRequestModel.get(requestId)).status, REQUEST_STATUS.PLANNED);
     const t = await byKey(missionId);
@@ -327,17 +352,18 @@ describe('automatic flow (requestPlanningModel.onPlan)', () => {
     assert.ok(actors.has(t.T1.id) && actors.has(t.T2.id));
   });
 
-  test('a task on an unknown device fails and skips its dependents; the rest runs', async () => {
+  test('a plan the preflight refuses (an unknown device) takes nothing off: it waits for a person', async () => {
     const mission = maritime();
     mission.tasks[1].device = 'ghost_uav';
-    mission.tasks.push({ task_id: 'T4', device: uav2, depends_on: [], params: {}, wp: wp(9) });
-    const { missionId } = await requestPlanningModel.onPlan(await requested(), mission);
-    assert.ok(await until(async () => (await byKey(missionId)).T3.status === T.SKIPPED));
-    const t = await byKey(missionId);
-    assert.equal(t.T2.status, T.ERROR);
-    assert.match(t.T2.errorMessage, /ghost_uav/);
-    assert.equal(t.T2.deviceId, null);
-    assert.ok(actors.has(t.T1.id) && actors.has(t.T4.id));
+    const requestId = await requested();
+    const missions = await missionCount();
+    const { scheduleId, missionId } = await requestPlanningModel.onPlan(requestId, mission);
+    assert.equal(missionId, undefined);
+    assert.equal(await missionCount(), missions);
+    const row = await missionScheduleModel.get(scheduleId);
+    assert.equal(row.status, SCHEDULE_STATUS.AWAITING_CONFIRMATION);
+    assert.match(row.reason, /ghost_uav/);
+    assert.equal(cmds.length, 0);
   });
 
   test('a request with no plan that can be flown fails with its reason, and leaves neither a plan nor a mission', async () => {
@@ -413,8 +439,8 @@ describe('what the external system is told (requestNotices)', () => {
   // Two independent tasks, so that both can end at once.
   const pair = () => ({
     tasks: [
-      { task_id: 'T1', device: uav, depends_on: [], params: {}, wp: wp(1) },
-      { task_id: 'T2', device: uav2, depends_on: [], params: {}, wp: wp(2) },
+      { task_id: 'T1', device: uav, depends_on: [], params: {}, wp: wp(2) },
+      { task_id: 'T2', device: uav2, depends_on: [], params: {}, wp: wp(9) },
     ],
   });
   const flown = async (requestedBy) => {
@@ -463,7 +489,7 @@ describe('what the external system is told (requestNotices)', () => {
     for (const task of tasks) await finish(task.id);
     await told();
     const { planId } = await missionModel.getMissionValue(missionId);
-    const again = await missionModel.launchPlan(planId);
+    const again = await missionModel.loadPlan(planId);
     await missionModel.commandMissionManual(again.missionId);
     for (const task of Object.values(await byKey(again.missionId))) await finish(task.id);
     assert.equal((await missionModel.getMissionValue(again.missionId)).status, M.COMPLETED);
