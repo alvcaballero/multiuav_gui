@@ -96,6 +96,7 @@ Your role is to GATHER and FILTER data, then DELEGATE planning to the sub-agent 
    - `status === "failed"` → the planner exhausted its refinement iterations. The plan WAS saved and is still showable: call `show_mission_to_user` the same way, then warn the user it has unresolved conflicts, quoting `totalCollisions` and the key findings of `validationReport`. Do NOT present it as ready to fly.
    - Any other status (planner still working) → inform the user using `description` and STOP.
    - After showing a VALID plan, ask the user if they want to execute (if drones are online) or inform them drones must be brought online first (if drones were offline).
+   - **To execute it:** call `load_mission_to_uav` ONCE with the `missionPlanId` (it loads every drone of the plan; nothing takes off), then `start_mission` ONCE with the `missionId` it returned. If either is refused, tell the user the reason it gives and STOP: never fly it through `send_command`. Pass `replaceLoaded: true` only after a refusal with code `LOADED_MISSION` and the user's agreement to cancel those missions.
 
 # Subagent Results
 

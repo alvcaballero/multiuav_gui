@@ -106,21 +106,13 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     quien pide no puede seguir su solicitud
 
 - [ ] **Agenda y aprobaciones: lo que queda** (Server, `models/mission/missionAgenda.js`)
-  - Sin probar contra el servidor real ni SITL: solo tests con reloj inyectado
+  - Volado en SITL (PX4): cargar y comandar, y una salida agendada y confirmada. Sin volar: `autoLaunch`, replanificar,
+    una solicitud automática que espera aprobación, y nada en un DJI
   - Un vehículo que llega en barco al punto de despegue no tiene cómo saltarse `far`: el preflight lo rechaza hasta
     que esté a menos de `PREFLIGHT_MAX_DISTANCE_M` (o se apaga la comprobación para todos)
   - El plan de una solicitud que se lanza a mano (`/plans/:id/launch`) sale como `manual`: ExtApp no se entera
   - `POST /missions/schedules/:id/confirm` no acepta `replaceLoaded` ni el override de batería
-  - `autoLaunch` se acepta de cualquiera que llame a `POST /missions/requests`, un agente LLM incluido, y
-    `ALLOW_LAUNCH_AUTOMATIC_MISSION` viene activado: decidirlo ANTES de añadir `scheduledAt` al MCP
   - El "Launch" del cliente lista una misión cargada o una batería baja, pero no ofrece seguir adelante
-
-- [ ] **El MCP carga y arranca misiones sin crear una `Mission`** (MCP + Server)
-  - `load_mission_to_uav` lee el plan y manda el comando `LoadMission` suelto, y `start_mission` manda
-    `CommandMission`: el dron vuela, pero no hay misión, tareas, seguimiento ni reporte
-  - Pasarlos a `POST /missions/plans/:id/load` y `POST /missions/:id/command`. Cambia lo que
-    reciben (hoy `deviceId`: un plan puede tener varios), así que toca también los prompts, la guarda de movimiento y
-    la aprobación del operador
 
 - [ ] **Verificar en el M300 qué tramo controla la velocidad por waypoint**
   - Regla del GCS: `wp[i].speed` es la velocidad del tramo `wp[i-1] → wp[i]` (sin ella, `idle_vel`; no se arrastra).

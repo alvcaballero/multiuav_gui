@@ -116,7 +116,7 @@ register(CommandType.RESET_GIMBAL, { msgType: GIMBAL_MSG_TYPES }, (ctx) => gimba
 
 /**
  * La task de UN device dentro de una misión (cualquier forma que acepte normalizeMission:
- * tasks[], route[] o el route[] pelado que postea la tool MCP load_mission_to_uav).
+ * tasks[], route[] o un route[] pelado).
  * Una misión con varias tasks para el device se rechaza en vez de adivinar cuál volar.
  * `vehicleType` (el del device model, VEHICLE_TYPE) viaja como `vehicle_type` cuando se conoce:
  * el encoder MAVLink rechaza items VTOL en lo que no es un VTOL.

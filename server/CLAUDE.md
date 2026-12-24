@@ -471,8 +471,8 @@ its dependents are skipped instead of waiting forever.
 - **One actor per task**, keyed by `taskId` in `listSM`. Creating an actor immediately
   sends `configure_mission` to the device, so only the dispatcher and the flows create them.
 - The device is loaded with a **one-task mission** (`missionForTask`, dependencies
-  stripped). The `LoadMission` encoder (`missionTaskForDevice`, `models/commands/commandRegistry.js`) accepts any mission shape (incl. the bare `route[]` the
-  MCP `load_mission_to_uav` tool posts) and loads the device's single task; a payload with
+  stripped). The `LoadMission` encoder (`missionTaskForDevice`, `models/commands/commandRegistry.js`) accepts any mission shape (incl. a bare
+  `route[]`) and loads the device's single task; a payload with
   several tasks for that device is rejected rather than guessed.
 - ROS end-of-mission signals carry only the device: `deviceFinishedMission` /
   `deviceSyncedFiles` resolve them through the actor in `RunningMission` /
