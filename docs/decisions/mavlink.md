@@ -364,7 +364,7 @@ numeración y sin el mapa `wp_reached` miente y el DAG de tasks se completa ante
   por `FinishWithoutDownload` → END. Afecta a todo device sin descarga, no solo MAVLink.
 - **Bug arreglado: cache de "no encontrado" de 30 s.** Un device creado con el vehículo ya
   conectado tardaba hasta 30 s en aparecer. Ahora un miss se cachea 3 s.
-- Tests: `test-mavlink.js` (83), `test-task-scheduler.js` (+1), `test-mission-signals.js`.
+- Tests: `test-mavlink.js` (83), `test-task-dispatcher.js` (+1), `test-mission-signals.js`.
 - **E2E ArduCopter por el flujo manual** (`scratchpad/f4/e2e_mission.mjs ardu`): T1 (hover) →
   T2 (land, mismo device, `depends_on`). T1 voló 3 waypoints y llegó a END. El device se liberó
   y T2 se subió y arrancó **en el aire**, aterrizó y llegó a END. Misión `finish`.

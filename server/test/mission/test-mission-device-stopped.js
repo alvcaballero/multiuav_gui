@@ -6,7 +6,7 @@ import { missionController } from '../../controllers/mission.js';
 import { MISSION_STOP_REASON, TASK_STATUS as T } from '../../config/status.js';
 
 // A vehicle that ends its mission on its own before the last waypoint (DJI WaypointV2 stop event) must
-// close its task: left in RunningMission it waits for a finish that never comes, and the scheduler keeps
+// close its task: left in RunningMission it waits for a finish that never comes, and the dispatcher keeps
 // the device busy until a restart. Real state machine; only the controller's DB writes are stubbed.
 
 let edits = [];
@@ -80,7 +80,7 @@ describe('missionSMModel.deviceStoppedMission', () => {
   });
 });
 
-// The GCS (not the vehicle) gives up on the task: a lost link or a low battery (taskScheduler._onDeviceEvent).
+// The GCS (not the vehicle) gives up on the task: a lost link or a low battery (taskDispatcher._onDeviceEvent).
 describe('missionSMModel.holdDeviceTask', () => {
   test('closes the task in the air as ERROR with the reason, frees the device and returns the task', async () => {
     const taskId = running(511);

@@ -4,7 +4,7 @@ import sequelize from '../../common/sequelize.js';
 import { eventBus, EVENTS } from '../../common/eventBus.js';
 import { missionModel } from '../../models/mission/mission.js';
 import { missionSMModel } from '../../models/mission/missionSM.js';
-import { taskScheduler } from '../../models/mission/taskScheduler.js';
+import { taskDispatcher } from '../../models/mission/taskDispatcher.js';
 import { positionsModel } from '../../models/positions/positions.js';
 import { MISSION_STATUS as M, TASK_STATUS as T } from '../../config/status.js';
 
@@ -46,7 +46,7 @@ const status = async (task) => (await missionModel.getTask(task.id)).status;
 let d = [];
 let deviceSeq = 0;
 before(() => {
-  taskScheduler.init();
+  taskDispatcher.init();
 });
 
 beforeEach(async () => {
@@ -67,18 +67,18 @@ async function graph(missionStatus, spec) {
   return { mission, t };
 }
 
-describe('taskScheduler', () => {
+describe('taskDispatcher', () => {
   test('maritime chain USV -> UAV -> USV runs in dependency order', async () => {
     const [usv, uav] = d;
     const { mission, t } = await graph(M.RUNNING, [['T1', usv], ['T2', uav, ['T1']], ['T3', usv, ['T2']]]);
 
-    assert.deepEqual(await taskScheduler.dispatchReady(mission.id), ['T1']);
+    assert.deepEqual(await taskDispatcher.dispatchReady(mission.id), ['T1']);
 
     await missionModel.editTask({ id: t.T1.id, status: T.COMPLETED });
     assert.ok(await until(() => actors.has(t.T2.id)), 'T2 dispatched once T1 reached its last waypoint');
 
     await missionModel.editTask({ id: t.T2.id, status: T.COMPLETED });
-    assert.deepEqual(await taskScheduler.dispatchReady(mission.id), []);
+    assert.deepEqual(await taskDispatcher.dispatchReady(mission.id), []);
     assert.ok(!actors.has(t.T3.id), 'T3 waits: T1 state machine still holds the USV');
 
     release(t.T1.id);
@@ -90,10 +90,10 @@ describe('taskScheduler', () => {
   test('consecutive tasks on the same device wait for the device, not just the dependency', async () => {
     const [usv] = d;
     const { mission, t } = await graph(M.RUNNING, [['T1', usv], ['T2', usv, ['T1']]]);
-    await taskScheduler.dispatchReady(mission.id);
+    await taskDispatcher.dispatchReady(mission.id);
 
     await missionModel.editTask({ id: t.T1.id, status: T.COMPLETED });
-    assert.deepEqual(await taskScheduler.dispatchReady(mission.id), []);
+    assert.deepEqual(await taskDispatcher.dispatchReady(mission.id), []);
 
     release(t.T1.id);
     assert.ok(await until(() => actors.has(t.T2.id)));
@@ -110,7 +110,7 @@ describe('taskScheduler', () => {
       await positionsModel.updatePosition({ deviceId: uav, batteryLevel });
       eventBus.emitSafe(EVENTS.POSITION_UPDATED, [positionsModel.getByDeviceId(uav)]);
     };
-    await taskScheduler.dispatchReady(mission.id);
+    await taskDispatcher.dispatchReady(mission.id);
     await report(35); // T1 landed with what it had left
     await finish(t.T1);
 
@@ -127,16 +127,16 @@ describe('taskScheduler', () => {
     const silent = (await sequelize.models.Device.create({ name: 'uav_silent', category: 'px4_ros2', camera: [] })).id;
     const other = await missionModel.createMission({ name: 'sched', trigger: 'manual', status: M.RUNNING });
     const t3 = await missionModel.createTask({ missionId: other.id, deviceId: silent, taskKey: 'T1', minBattery: 80, status: T.INIT });
-    assert.deepEqual(await taskScheduler.dispatchReady(other.id), ['T1']);
+    assert.deepEqual(await taskDispatcher.dispatchReady(other.id), ['T1']);
     await finish(t3);
   });
 
   test('nothing is dispatched until the mission is RUNNING', async () => {
     const [usv] = d;
     const { mission, t } = await graph(M.INIT, [['T1', usv]]);
-    assert.deepEqual(await taskScheduler.dispatchReady(mission.id), []);
+    assert.deepEqual(await taskDispatcher.dispatchReady(mission.id), []);
     await missionModel.editMission({ id: mission.id, status: M.RUNNING });
-    assert.deepEqual(await taskScheduler.dispatchReady(mission.id), ['T1']);
+    assert.deepEqual(await taskDispatcher.dispatchReady(mission.id), ['T1']);
     await missionModel.editTask({ id: t.T1.id, status: T.COMPLETED });
     release(t.T1.id);
   });
@@ -149,7 +149,7 @@ describe('taskScheduler', () => {
       ['T3', usv, ['T2']],
       ['T4', uav2],
     ]);
-    assert.deepEqual((await taskScheduler.dispatchReady(mission.id)).sort(), ['T1', 'T4']);
+    assert.deepEqual((await taskDispatcher.dispatchReady(mission.id)).sort(), ['T1', 'T4']);
 
     await missionModel.editTask({ id: t.T1.id, status: T.ERROR });
     release(t.T1.id);
@@ -171,7 +171,7 @@ describe('taskScheduler', () => {
       ['T3', usv, ['T2']],
       ['T4', uav2],
     ]);
-    assert.deepEqual((await taskScheduler.dispatchReady(mission.id)).sort(), ['T1', 'T4']);
+    assert.deepEqual((await taskDispatcher.dispatchReady(mission.id)).sort(), ['T1', 'T4']);
 
     eventBus.emitSafe(EVENTS.EVENT_CREATED, {
       type: 'connection_lost',
@@ -199,7 +199,7 @@ describe('taskScheduler', () => {
   test('battery_low closes the task in the air the same way', async () => {
     const [, uav] = d;
     const { mission, t } = await graph(M.RUNNING, [['T1', uav], ['T2', uav, ['T1']]]);
-    await taskScheduler.dispatchReady(mission.id);
+    await taskDispatcher.dispatchReady(mission.id);
 
     eventBus.emitSafe(EVENTS.EVENT_CREATED, { type: 'battery_low', deviceId: uav, attributes: { message: 'Battery low: 12%' } });
 
@@ -213,7 +213,7 @@ describe('taskScheduler', () => {
   test('other events, and a device that flies no task, change nothing', async () => {
     const [, uav] = d;
     const { mission, t } = await graph(M.RUNNING, [['T1', uav]]);
-    await taskScheduler.dispatchReady(mission.id);
+    await taskDispatcher.dispatchReady(mission.id);
 
     eventBus.emitSafe(EVENTS.EVENT_CREATED, { type: 'warning', deviceId: uav, attributes: { message: 'x' } });
     eventBus.emitSafe(EVENTS.EVENT_CREATED, { type: 'connection_lost', deviceId: d[2], attributes: { message: 'idle' } });
@@ -227,13 +227,13 @@ describe('taskScheduler', () => {
   test('a join waits for every parent', async () => {
     const [usv, uav, uav2] = d;
     const { mission, t } = await graph(M.RUNNING, [['A', usv], ['B', uav, ['A']], ['C', uav2, ['A']], ['D', usv, ['B', 'C']]]);
-    await taskScheduler.dispatchReady(mission.id);
+    await taskDispatcher.dispatchReady(mission.id);
     await missionModel.editTask({ id: t.A.id, status: T.COMPLETED });
     release(t.A.id);
     assert.ok(await until(() => actors.has(t.B.id) && actors.has(t.C.id)));
 
     await missionModel.editTask({ id: t.B.id, status: T.COMPLETED });
-    assert.deepEqual(await taskScheduler.dispatchReady(mission.id), []);
+    assert.deepEqual(await taskDispatcher.dispatchReady(mission.id), []);
     await missionModel.editTask({ id: t.C.id, status: T.COMPLETED });
     assert.ok(await until(() => actors.has(t.D.id)));
     release(t.B.id);
@@ -250,7 +250,7 @@ describe('taskScheduler', () => {
       calls.push(args[2]);
       return original(...args);
     };
-    const results = await Promise.all([1, 2, 3].map(() => taskScheduler.dispatchReady(mission.id)));
+    const results = await Promise.all([1, 2, 3].map(() => taskDispatcher.dispatchReady(mission.id)));
     missionSMModel.createActorMission = original;
     assert.deepEqual(results.flat(), ['T1']);
     assert.deepEqual(calls, [t.T1.id]);
@@ -263,7 +263,7 @@ describe('taskScheduler', () => {
     await missionModel.editTask({ id: other.t.X.id, status: T.RUNNING }); // manual root: no actor
 
     const { mission, t } = await graph(M.RUNNING, [['T1', usv]]);
-    assert.deepEqual(await taskScheduler.dispatchReady(mission.id), []);
+    assert.deepEqual(await taskDispatcher.dispatchReady(mission.id), []);
 
     await missionModel.editTask({ id: other.t.X.id, status: T.COMPLETED });
     assert.ok(await until(() => actors.has(t.T1.id)), 'freed device is picked up across missions');
@@ -282,7 +282,7 @@ describe('shouldDownloadFiles', () => {
   });
 
   // Its state machine would wait in UAVDownloadFiles for a downloadFilesGCS that never comes,
-  // and the scheduler would keep the device busy for good.
+  // and the dispatcher would keep the device busy for good.
   test('a device whose category cannot download files finishes without downloading', async () => {
     // sjtu (ROS) declares no camera_file_download, like the mavlink categories.
     const noFiles = (await sequelize.models.Device.create({ name: 'no_files_1', category: 'sjtu', camera: [] })).id;

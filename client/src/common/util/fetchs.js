@@ -4,7 +4,7 @@ import { lowBatteryOfRoots } from './lowBattery';
 
 // Command an already-loaded mission by its id. The mission + tasks were created
 // by commandLoadMission; the server commands each LOADED root task and the
-// scheduler runs the rest. Returns { missionId, results: [{ deviceId, taskKey, state, msg }] }.
+// dispatcher runs the rest. Returns { missionId, results: [{ deviceId, taskKey, state, msg }] }.
 export const commandMission = async (missionId) => {
   if (missionId == null) {
     throw new Error('No hay misión cargada: cargá o seleccioná una misión antes de comandar');

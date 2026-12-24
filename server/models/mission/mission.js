@@ -24,7 +24,7 @@ import {
 import { normalizeMission, missionForTask, TASK_GRAPH_VERSION } from './taskGraph.js';
 import { assertMissionValid, missionProblems, formatProblem, PROBLEM_LEVEL } from './missionValidator.js';
 import { terrainProvider } from '../terrain/terrainProvider.js';
-import { taskScheduler } from './taskScheduler.js';
+import { taskDispatcher } from './taskDispatcher.js';
 import { CommandType } from '../../config/commandTypes.js';
 import { commandsModel } from '../commands/commands.js';
 import { deviceModelsModel } from '../deviceModels/deviceModels.js';
@@ -671,7 +671,7 @@ export class missionModel {
         mission: mission,
       });
       await this._createTasks(missionId, tasks, devices);
-      await taskScheduler.dispatchReady(missionId);
+      await taskDispatcher.dispatchReady(missionId);
 
       const externalId = await this._resolveExternalId(missionId);
       ExtAppController.missionReqStart(externalId, mission);
@@ -710,7 +710,7 @@ export class missionModel {
   }
 
   // Every task is created (INIT) before any is marked failed: marking one ERROR makes
-  // the scheduler skip its dependents, which therefore must already exist. A task whose
+  // the dispatcher skip its dependents, which therefore must already exist. A task whose
   // device doesn't exist is still created, then failed, so its dependents get skipped
   // instead of waiting forever. Returns task rows by task_id.
   static async _createTasks(missionId, tasks, devices) {
@@ -784,7 +784,7 @@ export class missionModel {
     const task = await this.getTask(taskId);
     // A device that cannot download (its category offers no CameraFileDownload: MAVLink, sjtu…)
     // would wait in UAVDownloadFiles forever for a downloadFilesGCS that never comes, and the
-    // scheduler would keep the device busy: it finishes without downloading instead.
+    // dispatcher would keep the device busy: it finishes without downloading instead.
     const commands = await commandsModel.getCommandTypes(task.deviceId);
     if (!commands.some((c) => c.type === CommandType.CAMERA_FILE_DOWNLOAD)) return false;
     const deviceTasks = await this.getTasks({ missionId: task.missionId, deviceId: task.deviceId });
@@ -954,14 +954,14 @@ export class missionModel {
   /**
    * MANUAL flow — load. Validates the task graph, creates MissionPlan + Mission +
    * every task, and loads only the ROOT tasks (no depends_on), each with its one-task
-   * mission. Dependents stay INIT: the scheduler loads them once the mission runs.
+   * mission. Dependents stay INIT: the dispatcher loads them once the mission runs.
    * A root that fails to load (after one retry) goes to ERROR, which skips its
    * dependents. Returns { missionId, planId, results, warnings } (one result per root; `warnings` are the validator's
    * problems that did not stop the load, located like POST /missions/check gives them: the load used to throw them away).
    * Throws TaskGraphError (status 400) on an invalid graph.
    * @param {object} missionData - { tasks: [...] } or legacy { route: [...] }
    * @param {{ allowLowBattery?: boolean }} [options] the operator's explicit "take off anyway" for the roots loaded
-   *   by THIS request. The tasks the scheduler loads later (dependents) are checked again, and the automatic flow
+   *   by THIS request. The tasks the dispatcher loads later (dependents) are checked again, and the automatic flow
    *   has no such option at all.
    */
   static async loadMissionManual(missionData, { allowLowBattery = false } = {}) {
@@ -1047,7 +1047,7 @@ export class missionModel {
    * LOADED root and promotes it to COMMANDED (so missionWpTracking picks it up), with
    * a state machine attached in RunningMission so it downloads files and frees its
    * device like any dispatched task. A root that can't be commanded goes to ERROR
-   * (skipping its dependents). The mission then runs and the scheduler takes over
+   * (skipping its dependents). The mission then runs and the dispatcher takes over
    * the dependents. Returns { missionId, results } (one result per loaded root).
    * @param {number} missionId
    */
@@ -1090,7 +1090,7 @@ export class missionModel {
     const anyCommanded = results.some((r) => r.state !== 'error');
     if (anyCommanded) {
       await this.editMission({ id: missionId, status: MISSION_STATUS.RUNNING });
-      await taskScheduler.dispatchReady(missionId);
+      await taskDispatcher.dispatchReady(missionId);
     } else {
       await this.editMission({ id: missionId, status: MISSION_STATUS.ERROR, errorMessage: 'Ninguna tarea se pudo comandar' });
     }

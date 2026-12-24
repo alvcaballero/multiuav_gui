@@ -50,7 +50,7 @@ import { approvalSweeper } from './models/chat/legacy/approvalSweeper.js';
 import { subAgentSweeper } from './models/chat/legacy/subAgentSweeper.js';
 import { EveOrchestrator, eveRelay } from './models/chat/eve/eveOrchestrator.js';
 import { missionWpTracking } from './models/mission/missionWpTracking.js';
-import { taskScheduler } from './models/mission/taskScheduler.js';
+import { taskDispatcher } from './models/mission/taskDispatcher.js';
 import { missionSMModel } from './models/mission/missionSM.js';
 import { plannersRegistry } from './models/planners/plannersRegistry.js';
 
@@ -198,9 +198,9 @@ missionWpTracking.init().catch((err) => {
   logger.error(`missionWpTracking init failed: ${err.message}`);
 });
 
-// Task-graph scheduler: dispatches a task once its dependencies completed and its
+// Task-graph dispatcher: dispatches a task once its dependencies completed and its
 // device is free; skips the dependents of a task that failed.
-taskScheduler.init();
+taskDispatcher.init();
 
 // A vehicle that ends its mission on its own before the last waypoint (DJI WaypointV2 stop) closes its task.
 missionSMModel.init();

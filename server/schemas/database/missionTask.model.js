@@ -41,7 +41,7 @@ const MissionTaskSchema = {
     type: DataTypes.STRING,
     defaultValue: LEGACY_ROUTE_ACTION,
   },
-  // %: the plan's `min_battery`. The scheduler holds the task until its device reports at least this much.
+  // %: the plan's `min_battery`. The dispatcher holds the task until its device reports at least this much.
   minBattery: {
     allowNull: true,
     type: DataTypes.FLOAT,

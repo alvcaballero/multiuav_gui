@@ -4,7 +4,7 @@ import sequelize from '../../common/sequelize.js';
 import { eventBus, EVENTS } from '../../common/eventBus.js';
 import { missionModel } from '../../models/mission/mission.js';
 import { missionSMModel } from '../../models/mission/missionSM.js';
-import { taskScheduler } from '../../models/mission/taskScheduler.js';
+import { taskDispatcher } from '../../models/mission/taskDispatcher.js';
 import { commandsController } from '../../controllers/commands.js';
 import { CommandType } from '../../config/commandTypes.js';
 import { ExtAppController } from '../../controllers/ExtApp.js';
@@ -20,7 +20,7 @@ commandsController.sendCommandDevice = async ({ deviceId, type, attributes }) =>
   return failFor.get(deviceId) === type ? { state: 'error', msg: 'stub failure' } : { state: 'success', msg: 'stub' };
 };
 
-// Fake actor registry (see test-task-scheduler.js).
+// Fake actor registry (see test-task-dispatcher.js).
 const actors = new Map(); // taskId -> { deviceId, alreadyRunning }
 missionSMModel.createActorMission = (deviceId, _m, taskId, opts = {}) => actors.set(taskId, { deviceId, ...opts });
 missionSMModel.hasActor = (taskId) => actors.has(taskId);
@@ -50,7 +50,7 @@ let usv, uav, uav2;
 const device = async (prefix) =>
   (await sequelize.models.Device.create({ name: `${prefix}_${++n}`, category: 'px4_ros2', camera: [] })).name;
 
-before(() => taskScheduler.init());
+before(() => taskDispatcher.init());
 beforeEach(async () => {
   cmds = [];
   failFor.clear();
@@ -86,7 +86,7 @@ describe('manual flow', () => {
     assert.equal((await missionModel.getMissionValue(missionId)).status, M.INIT);
   });
 
-  test('command starts the roots with an attached state machine, then the scheduler runs the rest', async () => {
+  test('command starts the roots with an attached state machine, then the dispatcher runs the rest', async () => {
     const { missionId } = await missionModel.loadMissionManual(maritime());
     const { results } = await missionModel.commandMissionManual(missionId);
     const t = await byKey(missionId);
@@ -98,7 +98,7 @@ describe('manual flow', () => {
     assert.ok(!actors.has(t.T2.id), 'T2 waits for T1');
 
     await finish(t.T1.id);
-    assert.ok(await until(() => actors.has(t.T2.id)), 'scheduler dispatches T2 after T1');
+    assert.ok(await until(() => actors.has(t.T2.id)), 'dispatcher dispatches T2 after T1');
     assert.equal(actors.get(t.T2.id).alreadyRunning, undefined, 'dependents run the full load+command machine');
     await finish(t.T2.id);
     assert.ok(await until(() => actors.has(t.T3.id)));
@@ -212,7 +212,7 @@ describe('automatic flow (initMission)', () => {
     return (await missionModel.createMission({ name: 'auto', externalId: 1000 + ++n })).id;
   }
 
-  test('runs the mission and dispatches only the roots through the scheduler', async () => {
+  test('runs the mission and dispatches only the roots through the dispatcher', async () => {
     const missionId = await requested();
     const ok = await missionModel.initMission(missionId, maritime());
     assert.ok(ok);

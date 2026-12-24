@@ -102,7 +102,7 @@ export const usePlanningActions = ({
     }
   });
 
-  // Plans it AND flies it: the server creates the mission, and the scheduler dispatches the devices.
+  // Plans it AND flies it: the server creates the mission, and the task dispatcher sends out the devices.
   const planAndFly = useCatch(async () => {
     setNotification('');
     if (!readyToPlan()) return;

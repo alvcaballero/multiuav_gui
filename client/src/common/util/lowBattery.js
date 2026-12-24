@@ -8,7 +8,7 @@ export const BATTERY_FIELD = 'battery';
 
 /**
  * The battery problems of a check that matter NOW: the ones of the root tasks (no `depends_on`), which are the ones
- * this load puts on a vehicle. The others are loaded later by the scheduler and checked again with the battery of
+ * this load puts on a vehicle. The others are loaded later by the dispatcher and checked again with the battery of
  * that moment, so asking about them here would be asking for something the answer does not cover.
  * @param {{ task: string|null, field: string }[]} problems `problems` of POST /missions/check
  * @param {{ task_id: string, depends_on?: string[] }[]} tasks the tasks that were checked (`routesToTasks`)

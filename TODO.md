@@ -31,7 +31,7 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     (`llm_planner_gcs/docs/insem/temas-abiertos.md` › T18, T19). Hecho: `dji_M300` (55 min, ficha de DJI sin carga
     útil). Faltan los demás, que vuelan con los 40 min por defecto. Hay que sacarlo de la ficha del fabricante
     (`dji_M210`, `dji_M600`, `x500`, los VTOL y los demás aéreos)
-  - Probar en SITL una misión con `min_battery`: el `taskScheduler` tiene que dejar la tarea en
+  - Probar en SITL una misión con `min_battery`: el `taskDispatcher` tiene que dejar la tarea en
     `Esperando batería` y despacharla sola cuando la telemetría llegue al % pedido
 
 - [ ] **Commitear los punteros de los submódulos en `llm_planner_gcs`**
@@ -192,8 +192,8 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
   - Sin evento de vuelta (`connection_restored`) ni por `failsafe` de telemetría (`msgDecode.js:159,424`)
   - Hay dos umbrales de batería distintos hardcodeados en el cliente (ver "Semáforo de estado")
 
-- [ ] **El scheduler contiene un UAV caído o con batería baja: lo que quedó** (Server + Client)
-  - Hecho (`taskScheduler._onDeviceEvent`, ver `server/CLAUDE.md` › Scheduler): la tarea en vuelo pasa a ERROR con el
+- [ ] **El dispatcher contiene un UAV caído o con batería baja: lo que quedó** (Server + Client)
+  - Hecho (`taskDispatcher._onDeviceEvent`, ver `server/CLAUDE.md` › Dispatcher): la tarea en vuelo pasa a ERROR con el
     motivo y las dependientes quedan bloqueadas en `init`. Solo cubre la tarea en `RunningMission`: una en carga o en
     comando falla sola por su timeout, y `stopMission` / `return2home` son inalcanzables (nada les manda eventos)
   - **No hay cómo reanudar**: la tarea queda en ERROR (terminal) y la misión en `running` hasta que alguien la cancele.

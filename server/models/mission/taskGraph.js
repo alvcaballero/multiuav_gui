@@ -62,7 +62,7 @@ export function normalizeMission(missionData) {
 /**
  * The one-task mission a single device gets loaded with. depends_on is dropped:
  * the tasks it points to are not part of this payload, and ordering is the
- * scheduler's job, not the device's.
+ * dispatcher's job, not the device's.
  * @param {object} mission - a normalized mission (see normalizeMission)
  */
 export function missionForTask(mission, taskId) {
@@ -110,7 +110,7 @@ export function validateTaskGraph(tasks) {
       errors.push(`${label}: altitude_ref must be one of ${Object.values(ALTITUDE_REF).join(', ')}`);
     }
     // %: the battery this task needs to take off (a second flight of the same device, after a battery change).
-    // The scheduler WAITS for it instead of dispatching; the launch rule refuses below it.
+    // The dispatcher WAITS for it instead of dispatching; the launch rule refuses below it.
     if (
       task?.min_battery !== undefined &&
       task.min_battery !== null &&

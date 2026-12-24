@@ -23,7 +23,7 @@ const _queues = new Map();
 // Events about a DEVICE (not a task) that make the GCS stop counting on the task it flies.
 const CONTAIN_EVENTS = ['connection_lost', 'battery_low'];
 
-// Tasks the scheduler itself closed because of such an event. Their dependents are BLOCKED (left in `init`
+// Tasks the dispatcher itself closed because of such an event. Their dependents are BLOCKED (left in `init`
 // with the reason) instead of skipped: a person may still decide what to do with the mission. In memory on
 // purpose: a restart fails every alive mission anyway (failInterruptedMissions).
 const _contained = new Set();
@@ -35,7 +35,7 @@ const BATTERY_WAIT_PREFIX = 'Esperando batería';
 
 const toGraph = (tasks) => tasks.map((t) => ({ task_id: t.taskKey, depends_on: t.dependsOn ?? [], device: t.deviceId }));
 
-export class taskScheduler {
+export class taskDispatcher {
   /** Call once at server startup (see server.js). */
   static init() {
     eventBus.onSafe(EVENTS.TASK_UPDATED, (task) => this._onTaskUpdated(task));
@@ -79,7 +79,7 @@ export class taskScheduler {
     // Marked right after `holdDeviceTask` and before any await: the task's ERROR (TASK_UPDATED) comes later.
     if (taskId != null) {
       _contained.add(taskId);
-      logger.warn(`Scheduler: ${message} (task id=${taskId}, device ${event.deviceId})`);
+      logger.warn(`Dispatcher:${message} (task id=${taskId}, device ${event.deviceId})`);
     }
   }
 
@@ -130,7 +130,7 @@ export class taskScheduler {
     for (const node of readyTasks(toGraph(tasks), { pending, done })) {
       const task = byKey.get(node.task_id);
       if (await this._deviceBusy(task.deviceId, task.id)) {
-        logger.debug(`Scheduler: task ${task.taskKey} of mission ${missionId} ready, waiting for device ${task.deviceId}`);
+        logger.debug(`Dispatcher:task ${task.taskKey} of mission ${missionId} ready, waiting for device ${task.deviceId}`);
         continue;
       }
       // A later flight of the same device waits for its battery instead of taking off short (or being refused at
@@ -141,13 +141,13 @@ export class taskScheduler {
         _batteryWaits.get(task.deviceId).add(missionId);
         const message = `${BATTERY_WAIT_PREFIX}: necesita ${short.needed}% para despegar (cambiar la batería)`;
         if (task.errorMessage !== message) await missionModel.editTask({ id: task.id, errorMessage: message });
-        logger.debug(`Scheduler: task ${task.taskKey} of mission ${missionId} waits for battery (${short.level}% < ${short.needed}%)`);
+        logger.debug(`Dispatcher:task ${task.taskKey} of mission ${missionId} waits for battery (${short.level}% < ${short.needed}%)`);
         continue;
       }
       if (task.errorMessage?.startsWith(BATTERY_WAIT_PREFIX)) await missionModel.editTask({ id: task.id, errorMessage: '' });
       missionSMModel.createActorMission(task.deviceId, missionId, task.id);
       dispatched.push(task.taskKey);
-      logger.info(`Scheduler: dispatched task ${task.taskKey} (id=${task.id}) of mission ${missionId}`);
+      logger.info(`Dispatcher:dispatched task ${task.taskKey} (id=${task.id}) of mission ${missionId}`);
     }
     return dispatched;
   }
@@ -191,7 +191,7 @@ export class taskScheduler {
   static _serialize(missionId, job) {
     const previous = _queues.get(missionId) ?? Promise.resolve();
     const run = previous.then(job);
-    const settled = run.catch((err) => logger.error(`Scheduler: mission ${missionId} job failed: ${err.message}`));
+    const settled = run.catch((err) => logger.error(`Dispatcher:mission ${missionId} job failed: ${err.message}`));
     _queues.set(missionId, settled);
     settled.then(() => {
       if (_queues.get(missionId) === settled) _queues.delete(missionId);

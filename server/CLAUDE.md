@@ -172,7 +172,7 @@ is a function that `rawTap` runs lazily (`unpackFbMsg`, `models/flatbuffer/fbUnp
 resolves the class from the ROS type (`pkg/Name` → `fb[pkg][Name]`, no table to maintain; a type
 the lib does not have comes back as hex) and unpacks it with the object API of `fbmsglib`.
 
-Key events: `MISSION_PLAN_SHOWN`, `MISSION_UPDATED`, `TASK_UPDATED` (WS `taskUpdated`; also consumed by `missionWpTracking` and `taskScheduler`), `POSITION_UPDATED`, `CAMERA_RECEIVED`, `DEVICE_UPDATED`, `CHAT_CREATED`
+Key events: `MISSION_PLAN_SHOWN`, `MISSION_UPDATED`, `TASK_UPDATED` (WS `taskUpdated`; also consumed by `missionWpTracking` and `taskDispatcher`), `POSITION_UPDATED`, `CAMERA_RECEIVED`, `DEVICE_UPDATED`, `CHAT_CREATED`
 
 ### Database Models
 
@@ -212,7 +212,7 @@ Location: `server/schemas/database/`
 **Server-side State:**
 
 - Device registry: SQLite database with periodic health checks (30s timeout for OFFLINE status)
-- Mission tracking: one XState actor per TASK (`models/mission/missionSM.js` spawns one `missionExecutionSM.js` machine per `taskId`, keyed in `listSM`), dispatched by `taskScheduler` — see Mission Planning System
+- Mission tracking: one XState actor per TASK (`models/mission/missionSM.js` spawns one `missionExecutionSM.js` machine per `taskId`, keyed in `listSM`), dispatched by `taskDispatcher` — see Mission Planning System
 - Position updates: In-memory cache with EventBus broadcast
 
 **Redux Data Flow:**
@@ -254,7 +254,7 @@ validation (pure functions, tested in `test/mission/test-task-graph.js`).
     },
     uav_type, name,           // optional
     min_battery: 80,          // optional, %: what this task needs to take off (a later flight of the same device, after
-                              // a battery change). The scheduler WAITS for it; the launch check refuses below it
+                              // a battery change). The dispatcher WAITS for it; the launch check refuses below it
                               // (MissionTask.minBattery). Absent/null = only the device's takeoff minimum
     altitude_ref: 'relative', // what a GEODETIC wp.pos[2] means (ALTITUDE_REF, taskGraph.js): 'relative' (absent:
                               // height over the takeoff; the editor and convertMissionXYZToLatLong, whose
@@ -337,25 +337,25 @@ which coordinate frame a given consumer expects) or when rendering on the geo ma
 
 **Mission Execution Flow:**
 
-Both flows create **every** task (`init`) first and then let the scheduler dispatch them.
+Both flows create **every** task (`init`) first and then let the dispatcher send them out.
 Order matters: marking a task `error` skips its dependents, so they must already exist.
 A task whose device doesn't exist is still created (`deviceId` null) and then failed, so
 its dependents are skipped instead of waiting forever.
 
 - **Automatic** (ExtApp → `POST /missions/requests` → planner → `initMission`): validate the
   graph **before** persisting anything (invalid plan → mission `error`, no `MissionPlan`
-  left behind) → create plan → mission `running` → create tasks → `taskScheduler.dispatchReady`.
+  left behind) → create plan → mission `running` → create tasks → `taskDispatcher.dispatchReady`.
 - **Manual** (editor → `POST /missions/load`, then `POST /missions/command`): `load`
   validates, creates all tasks and loads only the **roots** (no `depends_on`); a root that
   fails to load goes to `error`. `command` commands the `loaded` roots, attaches a state
   machine already in `RunningMission` to each (`AttachRunning`, so manual roots also
   download files and free their device), sets the mission `running` and hands over to the
-  scheduler. A repeated `command` on a mission that is not `init` is a no-op warning.
+  dispatcher. A repeated `command` on a mission that is not `init` is a no-op warning.
 - **After a restart** (`failInterruptedMissions`): alive missions go to `error` first (so
   closing their tasks can't re-close them), then `init` tasks → `skipped`, active → `error`.
   No resume.
 
-**Scheduler** (`models/mission/taskScheduler.js`, tested in `test/mission/test-task-scheduler.js`):
+**Dispatcher** (`models/mission/taskDispatcher.js`, tested in `test/mission/test-task-dispatcher.js`):
 - Event-driven: `TASK_UPDATED` (any task reaching a terminal status) and the internal
   `TASK_DEVICE_RELEASED` (a task's state machine reached `END`).
 - A task is dispatched when its mission is `running` (the gate that keeps manual missions
@@ -369,7 +369,7 @@ its dependents are skipped instead of waiting forever.
   it stays `init` with `errorMessage` `Esperando batería: necesita X% …` and is looked at again on every
   `POSITION_UPDATED` of that device (`_batteryWaits`, in memory), then dispatched and the message cleared. Without it
   the next flight took off with whatever the first one left (above the takeoff minimum) or was refused and skipped
-  its downstream. No reading never holds it (fail-open, like `batteryProblems`). Test: `test-task-scheduler.js`.
+  its downstream. No reading never holds it (fail-open, like `batteryProblems`). Test: `test-task-dispatcher.js`.
 - A failed/cancelled/skipped task skips its whole downstream (transitively, `init` only).
 - **A device event contains, it does not re-plan.** On `EVENT_CREATED` of type `connection_lost` or `battery_low`
   (`_onDeviceEvent`), the task the device flies (`missionSMModel.holdDeviceTask`: the actor in `RunningMission`) closes
@@ -384,7 +384,7 @@ its dependents are skipped instead of waiting forever.
 
 **State machines** (`missionSM.js` registry + `missionExecutionSM.js` definition):
 - **One actor per task**, keyed by `taskId` in `listSM`. Creating an actor immediately
-  sends `configure_mission` to the device, so only the scheduler and the flows create them.
+  sends `configure_mission` to the device, so only the dispatcher and the flows create them.
 - The device is loaded with a **one-task mission** (`missionForTask`, dependencies
   stripped). The `LoadMission` encoder (`missionTaskForDevice`, `models/commands/commandRegistry.js`) accepts any mission shape (incl. the bare `route[]` the
   MCP `load_mission_to_uav` tool posts) and loads the device's single task; a payload with
@@ -400,7 +400,7 @@ its dependents are skipped instead of waiting forever.
   `FinishWithoutDownload`. The download window is the mission's `initTime` → now. A device whose
   category offers no `CameraFileDownload` (MAVLink, `sjtu`…) never downloads: without that rule its
   machine waited in `UAVDownloadFiles` for a `downloadFilesGCS` that never comes (no `onDone`) and the
-  scheduler kept the device busy until a restart.
+  dispatcher kept the device busy until a restart.
 - Full XState definition: states `LoadMission`, `Commadmission`, `RunningMission`,
   `DecideDownload`, `UAVDownloadFiles`, `FinishWithoutDownload`, `DownloadFilesGCS`,
   `resetUAV`, `return2home`, `stopMission`, `END` — not a simple linear pipeline.
@@ -1232,7 +1232,7 @@ When modifying mission flow, check all of:
 
 1. State machine definition (`models/mission/missionSM.js` / `missionExecutionSM.js`)
 2. Command handlers in `models/commands/commands.js`
-3. The scheduler's readiness rules (`models/mission/taskScheduler.js`) and the two flows in `models/mission/mission.js` (`initMission`, `loadMissionManual`/`commandMissionManual`)
+3. The dispatcher's readiness rules (`models/mission/taskDispatcher.js`) and the two flows in `models/mission/mission.js` (`initMission`, `loadMissionManual`/`commandMissionManual`)
 4. Every task must end in a terminal status on every path (success, failure, cancel, restart): a task left in `init` of a dead mission keeps its device "busy" for new mission requests forever
 
 ### ROS Message Handling
@@ -1338,7 +1338,7 @@ button; the server is the one that refuses (`test/devices/test-device-delete-gua
 - **node-mavlink traps** (they fail silently, the ACK still says ACCEPTED): the header is `sysid`/`compid` (no `srcSystem`); in `CommandLong`/`CommandInt` the params AND x/y/z are `_param1.._param7` (`msg.param1 = …` sends 0; PX4 once got lat 0, lon 0) — only `commandLong`/`commandInt`/`missionItemInt` in `mavlinkMessages.js` build them, and every new command gets a serialize→parse round-trip test; `AUTOPILOT_VERSION` is in the `standard` dialect.
 - **Telemetry**: categories `px4_mavlink` / `ardupilot_mavlink` declare `subscribers` with `messageType: 'mavlink/<MSG>'` (no `name:`); the plain view (`toPlain`: spec field names, wire integers, BigInt made JSON-safe) goes to rawTap, the watchdog and `decodeMsg`. `rate_hz` on a subscriber is a stream asked with SET_MESSAGE_INTERVAL when the vehicle comes online and again while missing: ArduPilot sends NO telemetry until asked, PX4 sends position at ~50 Hz. The firmware is a fact of the HEARTBEAT (`mavlinkFlightMode({autopilot, type, customMode})`, never the category name). `home_position` follows HOME_POSITION: both firmwares move home on every arming.
 - **Commands**: the endpoint msgType is the dialect (`mavlink/PX4_COMMAND`, `mavlink/ARDUPILOT_COMMAND`, `models/commands/mavlinkCommand.js`, registered by `(key, msgType)`); the server refuses to send when the heartbeat reports another autopilot. Same number, different meaning: NAV_TAKEOFF altitude is AMSL on PX4 (it ignores the COMMAND_INT frame) and relative on ArduCopter (only GLOBAL_RELATIVE_ALT, else DENIED); PX4 reads the DO_REPOSITION yaw in RADIANS, ArduCopter ignores it (a CONDITION_YAW follows). Anything with lat/lon goes as COMMAND_INT. **Hold/Pause/Stop on ArduCopter is BRAKE, never LOITER**: LOITER follows the throttle stick and with no RC it descends to the ground. ACCEPTED = taken, not finished; a refusal carries the STATUSTEXT reason (chunks glued by `id`).
-- **Missions**: `configure_mission` with `mavlink/PX4_MISSION` / `mavlink/ARDUPILOT_MISSION` (family `MAVLINK_SYMBOLS`, profile `mavlink`); `missionEncodeMavlink.js` builds the items (the frame follows the task's `altitude_ref`: relative, the default and what every mission is today (editor and planner) → `MAV_FRAME_GLOBAL_RELATIVE_ALT`, over the home the autopilot holds; `amsl` → `MAV_FRAME_GLOBAL`. A relative height sent as AMSL put the takeoff at 5 m above sea level, which PX4 refused and ArduPilot would have flown below the ground; the client's `RuteConvert` must keep the field (`test-mission-convert-client.js`). ArduPilot home placeholder at seq 0, no NaN where `AP_Mission::sanity_check_params` refuses it) and `wpSeqs`, the seq of each waypoint — the extra items (speed, gimbal, camera) must not count, MISSION_ITEM_REACHED becomes `wp_reached` = index + 1 through it, and it is reset to 0 on every load. The GCS detects the end itself (last waypoint; plus disarmed for RTL/land) and calls `deviceFinishMission`. Two PX4 traps: an upload with no item flagged `current` resumes at the cursor of the PREVIOUS mission (`mission_base.cpp` clamps the old seq), so a mission after one that ended is "finished" on start and never takes off — item 0 is always flagged `current` on PX4; and PX4's MISSION_ITEM_REACHED carries the cursor after the no-position items that follow the waypoint (`set_mission_item_reached`), so a seq maps to the waypoint whose group `[wpSeq, next wpSeq)` contains it (ArduPilot reports the exact seq). Flown end to end on both: PX4 → ArduCopter task graph. **VTOL (PX4)**: the takeoff stays `NAV_TAKEOFF` (PX4 stays multicopter); the waypoint action `vtol_transition` (to FW / to MC) → `DO_VTOL_TRANSITION` after that waypoint; auto landing → `NAV_VTOL_LAND`. The device model's `vehicleType` reaches the encoder as `task.vehicle_type` (`sendToDevice` → encoder context → `missionTaskForDevice`), and a transition on anything that is not a VTOL is refused. PX4's VTOL airframes (SITL too) set `MIS_TKO_LAND_REQ=2`: a mission not ending in a landing is rejected, an RTL does not count. Flown in SITL (`gz_standard_vtol`) by `pnpm test:e2e:vtol` (`test/e2e/test-vtol-mission-sitl.js`: needs the SITL on the ground, the server on :4000 and a `standard_vtol` device; sends ReturnHome/Land on failure and keeps the ULog). A fixed wing needs legs of hundreds of meters: a transition before a 10 m leg never completes. **PX4 judges the mission AFTER it ACKs the upload**, and its only public verdict is `MISSION_CURRENT.mission_state` (`!mission_result.valid` → `NO_MISSION`, even with items loaded): an invalid mission that is armed on makes PX4 refuse the mode and disarm by itself. So `_uploadMission` does not resolve `success` on the ACK: `_awaitMissionVerdict` asks for MISSION_CURRENT (`REQUEST_MESSAGE`) and polls up to `MISSION_VERDICT_POLLS` × 100 ms (5 s); `NOT_STARTED`/`ACTIVE`/… = valid, `NO_MISSION` at the end of the window = error (with the STATUSTEXT) and nothing is loaded, so the scheduler fails the task and never arms. A `NO_MISSION` before that is NOT conclusive (the navigator may not have re-checked yet), and `UNKNOWN` or silence (an old PX4, ArduPilot: skipped) is "no verdict" → loads with a warning, never a refusal. Only a MISSION_CURRENT received after the ACK counts.
+- **Missions**: `configure_mission` with `mavlink/PX4_MISSION` / `mavlink/ARDUPILOT_MISSION` (family `MAVLINK_SYMBOLS`, profile `mavlink`); `missionEncodeMavlink.js` builds the items (the frame follows the task's `altitude_ref`: relative, the default and what every mission is today (editor and planner) → `MAV_FRAME_GLOBAL_RELATIVE_ALT`, over the home the autopilot holds; `amsl` → `MAV_FRAME_GLOBAL`. A relative height sent as AMSL put the takeoff at 5 m above sea level, which PX4 refused and ArduPilot would have flown below the ground; the client's `RuteConvert` must keep the field (`test-mission-convert-client.js`). ArduPilot home placeholder at seq 0, no NaN where `AP_Mission::sanity_check_params` refuses it) and `wpSeqs`, the seq of each waypoint — the extra items (speed, gimbal, camera) must not count, MISSION_ITEM_REACHED becomes `wp_reached` = index + 1 through it, and it is reset to 0 on every load. The GCS detects the end itself (last waypoint; plus disarmed for RTL/land) and calls `deviceFinishMission`. Two PX4 traps: an upload with no item flagged `current` resumes at the cursor of the PREVIOUS mission (`mission_base.cpp` clamps the old seq), so a mission after one that ended is "finished" on start and never takes off — item 0 is always flagged `current` on PX4; and PX4's MISSION_ITEM_REACHED carries the cursor after the no-position items that follow the waypoint (`set_mission_item_reached`), so a seq maps to the waypoint whose group `[wpSeq, next wpSeq)` contains it (ArduPilot reports the exact seq). Flown end to end on both: PX4 → ArduCopter task graph. **VTOL (PX4)**: the takeoff stays `NAV_TAKEOFF` (PX4 stays multicopter); the waypoint action `vtol_transition` (to FW / to MC) → `DO_VTOL_TRANSITION` after that waypoint; auto landing → `NAV_VTOL_LAND`. The device model's `vehicleType` reaches the encoder as `task.vehicle_type` (`sendToDevice` → encoder context → `missionTaskForDevice`), and a transition on anything that is not a VTOL is refused. PX4's VTOL airframes (SITL too) set `MIS_TKO_LAND_REQ=2`: a mission not ending in a landing is rejected, an RTL does not count. Flown in SITL (`gz_standard_vtol`) by `pnpm test:e2e:vtol` (`test/e2e/test-vtol-mission-sitl.js`: needs the SITL on the ground, the server on :4000 and a `standard_vtol` device; sends ReturnHome/Land on failure and keeps the ULog). A fixed wing needs legs of hundreds of meters: a transition before a 10 m leg never completes. **PX4 judges the mission AFTER it ACKs the upload**, and its only public verdict is `MISSION_CURRENT.mission_state` (`!mission_result.valid` → `NO_MISSION`, even with items loaded): an invalid mission that is armed on makes PX4 refuse the mode and disarm by itself. So `_uploadMission` does not resolve `success` on the ACK: `_awaitMissionVerdict` asks for MISSION_CURRENT (`REQUEST_MESSAGE`) and polls up to `MISSION_VERDICT_POLLS` × 100 ms (5 s); `NOT_STARTED`/`ACTIVE`/… = valid, `NO_MISSION` at the end of the window = error (with the STATUSTEXT) and nothing is loaded, so the dispatcher fails the task and never arms. A `NO_MISSION` before that is NOT conclusive (the navigator may not have re-checked yet), and `UNKNOWN` or silence (an old PX4, ArduPilot: skipped) is "no verdict" → loads with a warning, never a refusal. Only a MISSION_CURRENT received after the ACK counts.
 - Tests: `test/protocols/test-mavlink.js` with real packets (`test/helpers/mavlinkPackets.js`, no SITL), `test/devices/test-device-protocol.js`.
 
 ## Element Type Catalog (`/api/markers/types`)

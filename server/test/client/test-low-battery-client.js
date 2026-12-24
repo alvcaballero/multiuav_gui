@@ -24,7 +24,7 @@ describe('lowBatteryOfRoots', () => {
     assert.deepEqual(found.map((p) => p.task), ['T1', 'T3']);
   });
 
-  it('ignores a task that depends on another: the scheduler loads it later and checks it again', () => {
+  it('ignores a task that depends on another: the dispatcher loads it later and checks it again', () => {
     assert.deepEqual(lowBatteryOfRoots([lowFor('T2', 'uav_2')], roots), []);
   });
 

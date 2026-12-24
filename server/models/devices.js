@@ -133,7 +133,7 @@ class DeviceHealthMonitor {
     }
   }
 
-  // The Event the operator sees (snackbar + DB row) and the one the scheduler will react to.
+  // The Event the operator sees (snackbar + DB row) and the one the task dispatcher will react to.
   _reportConnectionLost(device, reason) {
     const message = `${device.name}: connection lost (${reason})`;
     logger.warn(`DeviceHealthMonitor: ${message}`);

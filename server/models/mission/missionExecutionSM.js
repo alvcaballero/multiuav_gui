@@ -91,7 +91,7 @@ const FinishWithoutDownloadSM = async (context) => {
   await missionController.endTask(context.taskId);
 };
 
-// A task whose load/command failed never flew: ERROR, so the scheduler skips its
+// A task whose load/command failed never flew: ERROR, so the dispatcher skips its
 // dependents instead of leaving it in INIT (where it would be re-dispatched).
 const MarkTaskFailedSM = async (context) => {
   await missionController.editTask({
@@ -103,7 +103,7 @@ const MarkTaskFailedSM = async (context) => {
 
 // The vehicle ended the mission itself before its last waypoint (a stop, a preempt, a failed takeoff):
 // it will not fly the rest, so the task closes here. A stop asked from outside is CANCELLED, anything
-// else ERROR, so the scheduler skips its dependents either way.
+// else ERROR, so the dispatcher skips its dependents either way.
 const MarkTaskStoppedSM = async (context) => {
   await missionController.editTask({
     id: context.taskId,
