@@ -444,7 +444,7 @@ from the UI (loading a mission, in `Menu.jsx`/`MainPage.jsx`/`MainPage3D.jsx`). 
 no relation to the LLM chat.
 
 The chat agents have their own, separate gate: `components/chat/ApprovalCard.jsx`.
-Tools listed in `TOOL_APPROVAL_REQUIRED` (default `load_mission_to_uav`, `start_mission`)
+Tools listed in `TOOL_APPROVAL_REQUIRED` (default `load_mission_to_uav`, `start_mission`, `request_mission`)
 park the server-side tool loop until an operator answers. Two rules that are load-bearing
 rather than cosmetic:
 

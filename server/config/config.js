@@ -202,7 +202,9 @@ export const ChatTurnDeadlineMs = positiveMs('CHAT_TURN_DEADLINE_MS', 600_000, {
 // Tools the chat agent may not execute without an explicit human approval.
 // Default-deny would be safer but breaks every read-only tool, so this is an
 // explicit list of the tools that move a real aircraft.
-export const TOOL_APPROVAL_REQUIRED = (process.env.TOOL_APPROVAL_REQUIRED ?? 'load_mission_to_uav,start_mission')
+export const TOOL_APPROVAL_REQUIRED = (
+  process.env.TOOL_APPROVAL_REQUIRED ?? 'load_mission_to_uav,start_mission,request_mission'
+)
   .split(',')
   .map((name) => name.trim())
   .filter(Boolean);
