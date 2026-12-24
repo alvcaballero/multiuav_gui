@@ -7,17 +7,20 @@ import {
   DialogTitle,
 } from '@mui/material';
 
-// What the server's preflight refused (409 `problems`), one per line. Open while there are any.
+// What the server's preflight refused (409 `problems`), one per line. Open while there are any. Its warnings travel
+// with them but refused nothing: they are left out.
 const ProblemsDialog = ({ title, problems, onClose }) => (
   <Dialog open={problems.length > 0} onClose={onClose} maxWidth="sm" fullWidth>
     <DialogTitle>{title}</DialogTitle>
     <DialogContent>
       <DialogContentText component="div">
-        {problems.map((problem, i) => (
-          <div key={`${problem.code}-${problem.task}-${problem.device}-${i}`}>
-            {problem.message}
-          </div>
-        ))}
+        {problems
+          .filter((problem) => problem.level !== 'warning')
+          .map((problem, i) => (
+            <div key={`${problem.code}-${problem.task}-${problem.device}-${i}`}>
+              {problem.message}
+            </div>
+          ))}
       </DialogContentText>
     </DialogContent>
     <DialogActions>

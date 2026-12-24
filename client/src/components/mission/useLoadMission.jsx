@@ -12,10 +12,11 @@ import {
 import { lowBatteryProblems } from '../../common/util/fetchs';
 import { loadPlanOnDevices } from '../../common/util/missionApi';
 import { routesToTasks } from '../../common/util/missionConvert';
-import { loadWarningsToShow, problemWhere } from '../../common/util/missionProblems';
+import { loadWarningsToShow } from '../../common/util/missionProblems';
 import { useCatchCallback } from '../../reactHelper';
 import { activeMissionsActions, missionActions } from '../../store';
 import ProblemsDialog from './ProblemsDialog';
+import WarningsDialog from './WarningsDialog';
 
 // What "Load plan" does in every place that offers it: store the plan being edited if it is new or edited, load it,
 // and select the mission the server created, so it is the one the Command button flies. Before that, if a vehicle
@@ -115,26 +116,6 @@ export function useLoadMission() {
     </Dialog>
   );
 
-  const warningsDialog = (
-    <Dialog open={warnings.length > 0} onClose={() => setWarnings([])} maxWidth="sm" fullWidth>
-      <DialogTitle>Plan loaded, with warnings</DialogTitle>
-      <DialogContent>
-        <DialogContentText component="div">
-          {warnings.map((warning, i) => (
-            <div key={`${problemWhere(warning)}-${i}`}>
-              <strong>{problemWhere(warning) || 'plan'}</strong>: {warning.message}
-            </div>
-          ))}
-        </DialogContentText>
-      </DialogContent>
-      <DialogActions>
-        <Button autoFocus onClick={() => setWarnings([])}>
-          OK
-        </Button>
-      </DialogActions>
-    </Dialog>
-  );
-
   // A problem names its device, but the mission only by id: add the name the operator knows it by.
   const missionName = (id) => store.getState().activeMissions.items[id]?.name ?? 'mission';
 
@@ -172,7 +153,11 @@ export function useLoadMission() {
     <>
       {lowBatteryDialog}
       {replaceDialog}
-      {warningsDialog}
+      <WarningsDialog
+        title="Plan loaded, with warnings"
+        warnings={warnings}
+        onClose={() => setWarnings([])}
+      />
       <ProblemsDialog title="Plan not loaded" problems={refused} onClose={() => setRefused([])} />
     </>
   );

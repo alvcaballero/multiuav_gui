@@ -10,6 +10,7 @@ const SettingsTab = ({
   setMarkersBase,
   onGoToBase,
   onPreview,
+  onSchedule,
   onSaveGlobalMarkers,
 }) => {
   return (
@@ -49,6 +50,9 @@ const SettingsTab = ({
         <Box sx={{ display: 'flex', gap: 1 }}>
           <Button variant="contained" size="small" fullWidth disabled={busy} onClick={onPreview}>
             {busy ? 'Planning…' : 'Plan (preview)'}
+          </Button>
+          <Button variant="outlined" size="small" fullWidth disabled={busy} onClick={onSchedule}>
+            Schedule
           </Button>
         </Box>
         <Button variant="text" size="small" onClick={onSaveGlobalMarkers}>

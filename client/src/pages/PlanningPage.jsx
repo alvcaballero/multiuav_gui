@@ -31,6 +31,7 @@ import PlanningToolbar from '../components/planning/PlanningToolbar';
 import ElementsTab from '../components/planning/ElementsTab';
 import PlanningTab from '../components/planning/PlanningTab';
 import SettingsTab from '../components/planning/SettingsTab';
+import ScheduleDialog from '../components/schedule/ScheduleDialog';
 import { usePlanningActions } from './planning/usePlanningActions';
 import { usePlanningReduxHandlers } from './planning/usePlanningReduxHandlers';
 
@@ -95,13 +96,15 @@ const PlanningPage = () => {
   const [tabValue, setTabValue] = useState(TABS.PLANNING);
   const [notification, setNotification] = useState('');
 
-  const { previewPlan, busy, SavePlanning, setDefaultPlanning } = usePlanningActions({
-    missionRequest,
-    markers,
-    plannerId,
-    setNotification,
-    dispatch,
-  });
+  const { previewPlan, readyToPlan, scheduleRequest, busy, SavePlanning, setDefaultPlanning } =
+    usePlanningActions({
+      missionRequest,
+      markers,
+      plannerId,
+      setNotification,
+      dispatch,
+    });
+  const [scheduling, setScheduling] = useState(false);
 
   const {
     setMarkersBase,
@@ -413,6 +416,10 @@ const PlanningPage = () => {
                 onGoToBase={goToBase}
                 busy={busy}
                 onPreview={previewPlan}
+                onSchedule={() => {
+                  setNotification('');
+                  if (readyToPlan()) setScheduling(true);
+                }}
                 onSaveGlobalMarkers={handleSaveGlobalMarkers}
               />
             )}
@@ -452,6 +459,15 @@ const PlanningPage = () => {
           </IconButton>
         </Paper>
       </Tooltip>
+
+      <ScheduleDialog
+        open={scheduling}
+        title="Schedule a mission"
+        description="It is planned now and waits in the Agenda until its takeoff."
+        canReplan
+        onSubmit={scheduleRequest}
+        onClose={() => setScheduling(false)}
+      />
 
       <MissionBottomDock
         open={dockOpen}

@@ -22,9 +22,11 @@ import { makeStyles } from 'tss-react/mui';
 
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import MapIcon from '@mui/icons-material/Map';
+import ScheduleIcon from '@mui/icons-material/Schedule';
 import { useNavigate } from 'react-router-dom';
 import { formatTime } from '../../common/util/formatter';
-import { loadPlanToEditor } from '../../common/util/missionPlanLoader';
+import { useShowSchedulePlan } from '../../components/schedule/useShowSchedulePlan';
+import { schedulesActions } from '../../store';
 
 const useStyles = makeStyles()((theme) => ({
   root: {
@@ -72,8 +74,17 @@ const MissionPlanReportPage = () => {
     }
   };
 
+  const { showPlan, discardDialog } = useShowSchedulePlan();
+
   const handleLoad = async (planId) => {
-    if (await loadPlanToEditor(planId, dispatch)) navigate('/');
+    if (await showPlan(planId)) navigate('/');
+  };
+
+  // Nobody schedules a plan they do not see: it goes on the map first, and the dialog opens over it.
+  const handleSchedule = async (planId) => {
+    if (!(await showPlan(planId))) return;
+    navigate('/');
+    dispatch(schedulesActions.openPlanDialog());
   };
 
   useAsyncTask(async () => {
@@ -122,6 +133,11 @@ const MissionPlanReportPage = () => {
                             <MapIcon fontSize="small" />
                           </IconButton>
                         </Tooltip>
+                        <Tooltip title="Schedule takeoff">
+                          <IconButton size="small" onClick={() => handleSchedule(item.id)}>
+                            <ScheduleIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -130,6 +146,7 @@ const MissionPlanReportPage = () => {
           </Paper>
         </Container>
       </div>
+      {discardDialog}
     </div>
   );
 };

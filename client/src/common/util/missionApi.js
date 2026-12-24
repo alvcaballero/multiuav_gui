@@ -1,5 +1,6 @@
-// The calls that act on missions: load, command, cancel, extend. Apart from `fetchs.js`, and with `fetch` injectable,
-// so server/test can run the load sequence (the client has no test runner): imports carry their `.js`.
+// The calls that act on missions and schedules: load, command, launch, schedule and what follows. Apart from
+// `fetchs.js`, and with `fetch` injectable, so server/test can run them (the client has no test runner): imports
+// carry their `.js`.
 
 import { routesToTasks, savedPlanIdOf } from './missionConvert.js';
 
@@ -13,9 +14,9 @@ export class MissionRefusal extends Error {
 }
 
 // A refusal comes back as `{ error, code?, problems? }`: show its message, not raw JSON.
-const post = async (fetchFn, url, body) => {
+const send = async (fetchFn, url, { method = 'POST', body } = {}) => {
   const response = await fetchFn(url, {
-    method: 'POST',
+    method,
     headers: { 'Content-Type': 'application/json' },
     ...(body !== undefined && { body: JSON.stringify(body) }),
   });
@@ -34,6 +35,28 @@ const post = async (fetchFn, url, body) => {
   }
   if (data?.state === 'error') throw new MissionRefusal(data.msg);
   return data;
+};
+
+const post = (fetchFn, url, body) => send(fetchFn, url, { body });
+
+/**
+ * The id of the stored plan that is the editor's: its own if it is stored and not edited, else it is stored now.
+ * @param {object} mission `state.mission` as it was when the operator asked
+ * @param {(planId: number) => void} onStored called as soon as it is stored, so that trying again (after any failure)
+ *   does not store it twice
+ * @param {typeof fetch} [fetchFn]
+ * @returns {Promise<number>}
+ */
+export const ensureStoredPlan = async (mission, onStored, fetchFn = fetch) => {
+  const planId = savedPlanIdOf(mission);
+  if (planId != null) return planId;
+  const { name, route } = mission;
+  const stored = await post(fetchFn, '/api/missions/plans', {
+    missionData: { name, tasks: routesToTasks(route) },
+    name,
+  });
+  onStored(stored.id);
+  return stored.id;
 };
 
 /**
@@ -57,16 +80,7 @@ export const loadPlanOnDevices = async ({
   confirmReplace,
   fetchFn = fetch,
 }) => {
-  let planId = savedPlanIdOf(mission);
-  if (planId == null) {
-    const { name, route } = mission;
-    const stored = await post(fetchFn, '/api/missions/plans', {
-      missionData: { name, tasks: routesToTasks(route) },
-      name,
-    });
-    planId = stored.id;
-    onStored(planId);
-  }
+  const planId = await ensureStoredPlan(mission, onStored, fetchFn);
 
   const url = `/api/missions/plans/${planId}/load${allowLowBattery ? '?allowLowBattery=true' : ''}`;
   try {
@@ -89,3 +103,43 @@ export const cancelMission = (missionId, fetchFn = fetch) =>
 
 export const extendMission = (missionId, fetchFn = fetch) =>
   post(fetchFn, `/api/missions/${missionId}/extend`);
+
+// For the server the PRESENCE of `scheduledAt` is what tells "later" from "now", and JSON drops an undefined: a
+// scheduling call with no date must never leave.
+const requireDate = (body) => {
+  if (typeof body?.scheduledAt !== 'string' || !body.scheduledAt) {
+    throw new Error('No date to schedule: nothing was sent');
+  }
+  return body;
+};
+
+/** Loads the stored plan AND takes off now. */
+export const launchPlanNow = (planId, fetchFn = fetch) =>
+  post(fetchFn, `/api/missions/plans/${planId}/launch`, {});
+
+/** `body`: `{ scheduledAt, toleranceS, autoLaunch }` (`scheduleBody`). Answers `{ scheduleId, schedule }`. */
+export const schedulePlan = async (planId, body, fetchFn = fetch) =>
+  post(fetchFn, `/api/missions/plans/${planId}/launch`, requireDate(body));
+
+/** A mission request with a date: `{ requestId, scheduleId }`. */
+export const requestScheduledMission = async (body, fetchFn = fetch) =>
+  post(fetchFn, '/api/missions/requests', requireDate(body));
+
+export const getSchedules = (fetchFn = fetch) =>
+  send(fetchFn, '/api/missions/schedules', { method: 'GET' });
+
+// These answer the schedule.
+export const patchSchedule = (id, body, fetchFn = fetch) =>
+  send(fetchFn, `/api/missions/schedules/${id}`, { method: 'PATCH', body });
+
+const onSchedule =
+  (action) =>
+  (id, fetchFn = fetch) =>
+    post(fetchFn, `/api/missions/schedules/${id}/${action}`);
+
+// `planId`: the plan the operator looked at. The server refuses (`PLAN_CHANGED`) if the row has another one by then.
+export const confirmSchedule = (id, planId, fetchFn = fetch) =>
+  post(fetchFn, `/api/missions/schedules/${id}/confirm`, { planId });
+export const cancelSchedule = onSchedule('cancel');
+export const replanSchedule = onSchedule('replan');
+export const extendSchedule = onSchedule('extend');

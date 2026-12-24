@@ -58,6 +58,7 @@ const Navbar = React.memo(
           { title: 'Clear plan', action: () => clearmission() },
           { title: 'Edit plan', action: () => navigate('/mission') },
           { title: 'Planning', action: () => navigate('/planning') },
+          { title: 'Agenda', action: () => navigate('/agenda') },
         ],
       },
       {

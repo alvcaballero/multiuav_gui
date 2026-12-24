@@ -1,6 +1,15 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cancelMission, commandMission, loadPlanOnDevices } from '../../../client/src/common/util/missionApi.js';
+import {
+  cancelMission,
+  commandMission,
+  confirmSchedule,
+  launchPlanNow,
+  loadPlanOnDevices,
+  patchSchedule,
+  requestScheduledMission,
+  schedulePlan,
+} from '../../../client/src/common/util/missionApi.js';
 
 // The "Load plan" sequence against a fake server: what is stored, what is loaded, and what is asked first.
 
@@ -100,6 +109,42 @@ describe('client missionApi: loadPlanOnDevices', () => {
     await assert.rejects(promise, /grafo inválido/);
     assert.deepEqual(stored, []);
     assert.equal(calls.length, 1);
+  });
+});
+
+// For the server the presence of `scheduledAt` is what tells "later" from "now".
+describe('client missionApi: launch and schedules', () => {
+  const ok = [200, { ok: true }];
+
+  test('launch now sends no date; scheduling without one sends NOTHING', async () => {
+    const { calls, fetchFn } = fakeFetch(ok);
+    await launchPlanNow(11, fetchFn);
+    assert.deepEqual(calls, [{ url: '/api/missions/plans/11/launch', body: {} }]);
+    for (const body of [{}, { scheduledAt: undefined }, { scheduledAt: '' }, { scheduledAt: null }, undefined]) {
+      await assert.rejects(schedulePlan(11, body, fetchFn), /nothing was sent/);
+      await assert.rejects(requestScheduledMission(body, fetchFn), /nothing was sent/);
+    }
+    assert.equal(calls.length, 1);
+  });
+
+  test('a date goes as it is; a schedule is patched and confirmed by id', async () => {
+    const { calls, fetchFn } = fakeFetch(ok, ok, ok, ok);
+    const when = { scheduledAt: '2027-01-20T09:00:00+01:00', toleranceS: 300, autoLaunch: false };
+    await schedulePlan(11, when, fetchFn);
+    await requestScheduledMission({ ...when, requestedBy: 'operator' }, fetchFn);
+    await patchSchedule(4, when, fetchFn);
+    await confirmSchedule(4, 11, fetchFn);
+    assert.deepEqual(
+      calls.map((c) => c.url),
+      [
+        '/api/missions/plans/11/launch',
+        '/api/missions/requests',
+        '/api/missions/schedules/4',
+        '/api/missions/schedules/4/confirm',
+      ]
+    );
+    assert.deepEqual(calls[0].body, when);
+    assert.deepEqual(calls[3].body, { planId: 11 }, 'the confirmation names the plan it is for');
   });
 });
 

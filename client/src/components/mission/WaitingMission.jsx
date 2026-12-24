@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useDispatch } from 'react-redux';
 import {
   Box,
@@ -13,18 +13,9 @@ import {
 
 import { expiryOf } from '../../common/util/commandRule';
 import { cancelMission, extendMission } from '../../common/util/missionApi';
+import { useNow } from '../../common/util/useNow';
 import { useCatch } from '../../reactHelper';
 import { activeMissionsActions } from '../../store';
-
-// Re-renders every `ms`, for what changes with the clock alone.
-const useNow = (ms) => {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), ms);
-    return () => clearInterval(timer);
-  }, [ms]);
-  return now;
-};
 
 const describe = (expiry) => {
   if (!expiry) return 'Waiting for its command';

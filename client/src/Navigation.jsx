@@ -15,6 +15,7 @@ const CameraPage = lazy(() => import('./pages/CameraPage'));
 const EventsPage = lazy(() => import('./pages/reports/EventsPage'));
 const TopicsPage = lazy(() => import('./pages/other/TopicsPage'));
 const PlanningPage = lazy(() => import('./pages/PlanningPage'));
+const AgendaPage = lazy(() => import('./pages/AgendaPage'));
 const MissionReportPage = lazy(() => import('./pages/reports/MissionReportPage'));
 const MissionReportTaskPage = lazy(() => import('./pages/reports/MissionReportTaskPage'));
 const MissionPlanReportPage = lazy(() => import('./pages/reports/MissionPlanReportPage'));
@@ -80,6 +81,7 @@ const Navigation = () => {
           <Route path="mission" element={<MissionPage />} />
           <Route path="missiontest" element={<MissionPageTest />} />
           <Route path="planning" element={<PlanningPage />} />
+          <Route path="agenda" element={<AgendaPage />} />
           <Route path="camera" element={<CameraPage />} />
           <Route path="device/:id" element={<DevicePage />} />
           <Route path="device/:id/messages" element={<DeviceMessagesPage />} />

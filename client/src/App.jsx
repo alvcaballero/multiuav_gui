@@ -2,6 +2,7 @@ import { Outlet } from 'react-router-dom';
 import { makeStyles } from 'tss-react/mui';
 
 import SocketController from './SocketController';
+import ScheduleHost from './components/schedule/ScheduleHost';
 
 import { useDispatch } from 'react-redux';
 
@@ -38,6 +39,7 @@ const App = () => {
       <div className={classes.page}>
         <Outlet />
       </div>
+      <ScheduleHost />
     </>
   );
 };

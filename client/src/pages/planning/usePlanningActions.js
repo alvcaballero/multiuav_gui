@@ -3,6 +3,7 @@ import YAML from 'yaml';
 
 import { missionActions, activeMissionsActions } from '../../store';
 import { useCatch } from '../../reactHelper';
+import { requestScheduledMission } from '../../common/util/missionApi';
 import { validateUniqueDevices, transformLocationsForAPI } from '../../common/util/planningService';
 
 // The server answers a refusal as `{ error, code }`: show its message, not the JSON.
@@ -102,6 +103,17 @@ export const usePlanningActions = ({
     }
   });
 
+  // A request with a date (`scheduleBody`): it is planned and waits in the agenda. A refusal is thrown to the dialog.
+  const scheduleRequest = async (when) => {
+    setNotification('');
+    await requestScheduledMission({
+      ...requestBody(missionRequest, markers, plannerId),
+      ...when,
+      requestedBy: 'operator', // not the external system, which would be told about this mission
+    });
+    setNotification('Requested with a date: see it in the Agenda.');
+  };
+
   const SavePlanning = useCallback((value) => {
     const blob = new Blob([YAML.stringify(value)], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
@@ -121,5 +133,5 @@ export const usePlanningActions = ({
     return await response.json();
   });
 
-  return { previewPlan, busy, SavePlanning, setDefaultPlanning };
+  return { previewPlan, readyToPlan, scheduleRequest, busy, SavePlanning, setDefaultPlanning };
 };

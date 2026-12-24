@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { Box, Button, IconButton, Tooltip } from '@mui/material';
+import { Badge, Box, Button, IconButton, Tooltip } from '@mui/material';
 
 import FileUploadIcon from '@mui/icons-material/FileUpload';
 import SendIcon from '@mui/icons-material/Send';
@@ -12,6 +12,9 @@ import MapIcon from '@mui/icons-material/Map';
 import ViewInArIcon from '@mui/icons-material/ViewInAr';
 import AssignmentIcon from '@mui/icons-material/Assignment';
 import NotificationsIcon from '@mui/icons-material/Notifications';
+import ScheduleIcon from '@mui/icons-material/Schedule';
+import RocketLaunchIcon from '@mui/icons-material/RocketLaunch';
+import EventIcon from '@mui/icons-material/Event';
 
 const MenuRightGroup = ({
   classes,
@@ -21,10 +24,15 @@ const MenuRightGroup = ({
   isRunning,
   unseenErrorsCount,
   unseenMissionsCount,
+  waitingCount,
   onLoadMission,
   commandBlocked,
   onShowPlan,
   onRequestFly,
+  screenBlocked,
+  onRequestLaunch,
+  onSchedule,
+  onNavigateAgenda,
   onPauseMission,
   onResumeMission,
   onStopMission,
@@ -113,6 +121,49 @@ const MenuRightGroup = ({
 
     <div className={classes.vDivider} />
 
+    {/* Apart from Load and Fly!: Launch does both at once, on the plan on screen */}
+    <Tooltip title={screenBlocked ?? 'Schedule a takeoff of this plan'} placement="bottom">
+      <span>
+        <IconButton
+          aria-label="Schedule takeoff"
+          className={classes.iconBtn}
+          size="small"
+          onClick={onSchedule}
+          disabled={screenBlocked != null}
+        >
+          <ScheduleIcon sx={{ fontSize: 17 }} />
+        </IconButton>
+      </span>
+    </Tooltip>
+
+    <Tooltip title={screenBlocked ?? 'Launch: load AND take off now'} placement="bottom">
+      <span>
+        <Button
+          variant="outlined"
+          color="warning"
+          sx={{ height: 24, fontSize: 11, fontWeight: 600, textTransform: 'none', px: 1 }}
+          startIcon={<RocketLaunchIcon sx={{ fontSize: 13 }} />}
+          onClick={onRequestLaunch}
+          disabled={screenBlocked != null}
+        >
+          Launch
+        </Button>
+      </span>
+    </Tooltip>
+
+    <div className={classes.vDivider} />
+
+    <Tooltip title="Agenda" placement="bottom">
+      <IconButton
+        aria-label="Agenda"
+        className={classes.iconBtn}
+        size="small"
+        onClick={onNavigateAgenda}
+      >
+        <EventIcon sx={{ fontSize: 17 }} />
+      </IconButton>
+    </Tooltip>
+
     <Tooltip title="Planning" placement="bottom">
       <IconButton className={classes.iconBtn} size="small" onClick={onNavigatePlanning}>
         <RouteIcon sx={{ fontSize: 17 }} />
@@ -140,7 +191,13 @@ const MenuRightGroup = ({
     <div className={classes.vDivider} />
 
     <Tooltip
-      title={unseenMissionsCount ? `${unseenMissionsCount} new mission(s)` : 'Active missions'}
+      title={
+        waitingCount
+          ? `${waitingCount} waiting for your confirmation`
+          : unseenMissionsCount
+            ? `${unseenMissionsCount} new mission(s)`
+            : 'Active missions'
+      }
       placement="bottom"
     >
       <IconButton
@@ -149,8 +206,14 @@ const MenuRightGroup = ({
         onClick={onOpenActiveMissions}
         sx={{ position: 'relative' }}
       >
-        <AssignmentIcon sx={{ fontSize: 17 }} />
-        {unseenMissionsCount > 0 && (
+        <Badge
+          badgeContent={waitingCount}
+          color="warning"
+          sx={{ '& .MuiBadge-badge': { height: 13, minWidth: 13, fontSize: 9, px: '3px' } }}
+        >
+          <AssignmentIcon sx={{ fontSize: 17 }} />
+        </Badge>
+        {waitingCount === 0 && unseenMissionsCount > 0 && (
           <Box
             sx={{
               position: 'absolute',

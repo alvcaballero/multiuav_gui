@@ -1,5 +1,6 @@
 import { Box, Divider, Popover, Typography } from '@mui/material';
 import MissionTrackingPanel from '../../mission/MissionTrackingPanel';
+import WaitingSchedules from '../../schedule/WaitingSchedules';
 
 const ActiveMissionsPopover = ({ anchor, onClose }) => (
   <Popover
@@ -26,6 +27,7 @@ const ActiveMissionsPopover = ({ anchor, onClose }) => (
         Active Missions
       </Typography>
       <Divider />
+      <WaitingSchedules onReview={onClose} />
       <MissionTrackingPanel />
     </Box>
   </Popover>

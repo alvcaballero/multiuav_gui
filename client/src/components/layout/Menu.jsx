@@ -12,7 +12,9 @@ import {
   commandResumeMission,
 } from '../../common/util/fetchs';
 import { useCatchCallback } from '../../reactHelper';
-import { missionActions, sessionActions, getCommandBlock } from '../../store';
+import { missionActions, sessionActions, getCommandBlock, schedulesActions } from '../../store';
+import { isWaitingForPerson, screenPlanBlock } from '../../common/util/scheduleRules';
+import LaunchConfirm from '../schedule/LaunchConfirm';
 import { isPlanBlock } from '../../common/util/commandRule';
 import CommandConfirm from '../mission/CommandConfirm';
 import { useShowMissionPlan } from '../mission/useShowMissionPlan';
@@ -182,6 +184,11 @@ const MenuComponent = () => {
   const defaultZoom = usePreference('zoom', 10);
 
   const commandBlocked = useSelector((state) => getCommandBlock(state));
+  const screenBlocked = useSelector((state) => screenPlanBlock(state.mission));
+  const waitingCount = useSelector(
+    (state) => Object.values(state.schedules.items).filter(isWaitingForPerson).length,
+  );
+  const [confirmLaunch, setConfirmLaunch] = useState(false);
   const { showMissionPlan, discardDialog } = useShowMissionPlan();
   // `loading` guards against a double click firing the load twice (duplicate Mission/Plan/Route rows server-side and
   // configureMission re-sent to the same drones); the hook also asks about a low battery first.
@@ -306,6 +313,7 @@ const MenuComponent = () => {
         isRunning={isRunning}
         unseenErrorsCount={unseenErrors.length}
         unseenMissionsCount={unseenMissions.length}
+        waitingCount={waitingCount}
         onLoadMission={handleLoadMission}
         commandBlocked={commandBlocked}
         onShowPlan={
@@ -314,6 +322,10 @@ const MenuComponent = () => {
             : null
         }
         onRequestFly={openFlyConfirm}
+        screenBlocked={screenBlocked}
+        onRequestLaunch={() => setConfirmLaunch(true)}
+        onSchedule={() => dispatch(schedulesActions.openPlanDialog())}
+        onNavigateAgenda={() => navigate('/agenda')}
         onPauseMission={handlePauseMission}
         onResumeMission={handleResumeMission}
         onStopMission={handleStopMission}
@@ -330,12 +342,14 @@ const MenuComponent = () => {
         onClose={() => setMissionDetailAnchor(null)}
         onClear={openClearConfirm}
       />
+      {/* Reviewing a schedule closes the popover: the plan and its confirmation go over the map */}
       <ActiveMissionsPopover anchor={missionsAnchor} onClose={() => setMissionsAnchor(null)} />
       <EventsPopover anchor={eventsAnchor} onClose={() => setEventsAnchor(null)} />
 
       {/* ── Confirmaciones ── */}
       {lowBatteryDialog}
       <CommandConfirm open={confirmFly} onClose={() => setConfirmFly(false)} />
+      <LaunchConfirm open={confirmLaunch} onClose={() => setConfirmLaunch(false)} />
       {discardDialog}
       <SwipeConfirm
         enable={confirmClear}

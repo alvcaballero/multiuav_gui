@@ -9,7 +9,10 @@ import {
   sessionActions,
   chatActions,
   activeMissionsActions,
+  errorsActions,
+  schedulesActions,
 } from './store';
+import { getSchedules } from './common/util/missionApi';
 import { eventsActions } from './store/events';
 import { loadMissionPlanToEditor, showServerPlan } from './common/util/missionPlanLoader';
 import { canReplaceEditor, hasUnsavedWork } from './common/util/commandRule';
@@ -24,7 +27,35 @@ const SocketController = () => {
   const dispatch = useDispatch();
 
   const socketRef = useRef();
+  const reconnectRef = useRef(false);
   const [socketState, setSocketState] = useState(true);
+
+  // What may have changed while there was no socket. Missions only on a reconnection (the mount has just read them):
+  // the store is replaced, and neither the selection nor the editor is touched.
+  const refresh = useCallback(
+    async (reconnection) => {
+      try {
+        dispatch(schedulesActions.setSchedules(await getSchedules()));
+      } catch (error) {
+        dispatch(errorsActions.push(`Could not read the agenda: ${error.message}`));
+      }
+      if (!reconnection) return;
+      try {
+        const [missionsRes, tasksRes] = await Promise.all([
+          fetch('/api/missions'),
+          fetch('/api/missions/tasks'),
+        ]);
+        if (!missionsRes.ok || !tasksRes.ok) throw new Error('refused');
+        const missions = await missionsRes.json();
+        const tasks = await tasksRes.json();
+        dispatch(activeMissionsActions.setMissions([missions].flat().filter(Boolean)));
+        dispatch(activeMissionsActions.setTasks(tasks));
+      } catch {
+        dispatch(errorsActions.push('Could not refresh the missions after reconnecting'));
+      }
+    },
+    [dispatch],
+  );
 
   const handleEvents = useCallback(
     (events) => {
@@ -59,6 +90,8 @@ const SocketController = () => {
     socket.onopen = () => {
       dispatch(sessionActions.updateSocket(true));
       console.log('funcion web socket open');
+      refresh(reconnectRef.current);
+      reconnectRef.current = true;
     };
 
     socket.onclose = async (event) => {
@@ -145,6 +178,9 @@ const SocketController = () => {
             dispatch(missionActions.planReceived(data.missionPlan));
           }
         }
+      }
+      if (data.scheduleUpdated) {
+        dispatch(schedulesActions.upsertSchedule(data.scheduleUpdated));
       }
       if (data.missionUpdated) {
         dispatch(activeMissionsActions.upsertMission(data.missionUpdated));

@@ -7,6 +7,7 @@ import { eventsReducer as events } from './events';
 import { geofencesReducer as geofences } from './geofences';
 import { chatReducer as chat } from './chat';
 import { activeMissionsReducer as activeMissions } from './activeMissions';
+import { schedulesReducer as schedules } from './schedules';
 
 import throttleMiddleware from './throttleMiddleware';
 import { saveScene3dOrigin } from './scene3dOrigin';
@@ -20,6 +21,7 @@ const reducer = combineReducers({
   geofences,
   chat,
   activeMissions,
+  schedules,
 });
 
 export { errorsActions } from './errors';
@@ -30,6 +32,7 @@ export { sessionActions } from './session';
 export { geofencesActions } from './geofences';
 export { chatActions } from './chat';
 export { activeMissionsActions, getCommandBlock } from './activeMissions';
+export { schedulesActions } from './schedules';
 
 // Export selectors
 export * as sessionSelectors from './sessionSelectors';

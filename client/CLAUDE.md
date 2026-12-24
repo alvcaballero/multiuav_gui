@@ -327,7 +327,7 @@ them — see `server/CLAUDE.md` › Mission Planning System). The client side:
   it, and the id is never read from the data of a plan (a file or an LLM could carry another one).
 - **The plan on screen rule** (`common/util/commandRule.js`, pure, `server/test/client/test-command-rule-client.js`):
   nothing that sends a vehicle acts on a plan the operator is not looking at. `planBlock(planId, state.mission)` is the
-  check for any stored plan (schedules will use it too); `commandBlock` adds what a mission needs (`init`, a loaded
+  check for any stored plan (schedules use it too); `commandBlock` adds what a mission needs (`init`, a loaded
   task, not expired) and `getCommandBlock` (store) is the ONE selector. Menu's Fly! and `CommandConfirm` (the only
   confirmation that commands: Menu, MainPage, MainPage3D) show the reason and offer the mission's plan; it is asked
   again when the swipe ends, for the mission selected when the card opened. Never compare missions or plans by name.
@@ -338,6 +338,19 @@ them — see `server/CLAUDE.md` › Mission Planning System). The client side:
   `SocketController` on mount follows the same rule.
 - **A mission waiting for its command** (`WaitingMission`, in the tracking panel): its expiry (`expiresAt`), Cancel, and
   Extend in the last 5 minutes. The store keeps `planId`, `expiresAt` and `errorMessage` of each mission.
+- **Launch, Schedule, Agenda** (`components/schedule/`, `pages/AgendaPage.jsx` at `/agenda`, pure rules in
+  `common/util/scheduleRules.js`, tested from `server/test/client/test-schedule-rules-client.js`). "Launch" (toolbar,
+  apart from Load and Fly!) loads AND takes off the plan on screen (`LaunchConfirm`). "Schedule" (toolbar, stored plans
+  report, planning page) opens `ScheduleDialog`: local date and time, sent as ISO with that day's offset; a past date
+  or an hour DST skips never leaves (`scheduleBody`), and the API functions refuse a body without `scheduledAt`, which
+  the server would take as "now". The report puts the plan on screen first (`useShowSchedulePlan`); the planning page
+  schedules a REQUEST (no plan yet, `requestedBy: 'operator'`), the only place that offers "plan again" besides editing
+  a row that has a request. `store/schedules.js` is read on every socket connection and updated by `scheduleUpdated`
+  (a reconnection also refetches missions and tasks, never the editor nor the selection). A schedule is confirmed only
+  through `ScheduleConfirm`, which shows its plan first, applies `confirmBlock` (plan on screen, row unchanged since
+  the card opened) when it opens and when the swipe ends. It and the "Schedule" dialog of the plan on screen are
+  rendered once, in `App.jsx` (`ScheduleHost`), and asked for through the store (`useReviewSchedule`,
+  `openPlanDialog`). What waits for a person also shows on the active missions icon (badge) and popover.
 - **Wire format:** a plan is stored as `{ tasks }` built by `routesToTasks`
   (`common/util/missionConvert.js`); `RuteConvert` reads `tasks[]` (v4), `route[]` (v3) and legacy.
   A route keeps its task's `altitude_ref` (`TASK_META`): absent = heights over the takeoff point, which is what
@@ -464,7 +477,8 @@ GeoJSON source, and nothing reports an error. Two separate fixes, one per mode (
 ### `SwipeConfirm` scope — not a chat/agent confirmation gate
 
 `common/components/SwipeConfirm.jsx` is used ONLY for manual, human-initiated actions
-from the UI (commanding a mission, through `components/mission/CommandConfirm.jsx`, and clearing the plan in
+from the UI (commanding a mission, through `components/mission/CommandConfirm.jsx`; launching and confirming a
+schedule, through `components/schedule/LaunchConfirm.jsx` and `ScheduleConfirm.jsx`; and clearing the plan in
 `Menu.jsx`). It has no relation to the LLM chat.
 
 The chat agents have their own, separate gate: `components/chat/ApprovalCard.jsx`.
