@@ -96,11 +96,14 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 
 ## Server — Misiones
 
-- [ ] **Volar en SITL el modelo solicitud → plan → misión** (antes de usarlo en vuelo real)
-  - Manual: dibujar, cargar, comandar; volver a volar el mismo plan sin editarlo (tiene que ser otra misión del mismo
-    `planId`, sin plan nuevo) y después editado (plan nuevo)
-  - Automática: `POST /missions/requests` hasta `finish`, y el reporte con su solicitud. Con un planner que falla: la
-    solicitud queda en `error`, sin misión
+- [ ] **Probar en el navegador el modelo solicitud → plan → misión** (Client). Por la API ya voló en PX4 SITL
+  - Dibujar un plan, cargarlo y comandarlo; volver a cargarlo sin editarlo (el mismo `planId`) y editado (plan nuevo)
+  - El reporte de una misión automática (solicitud y sus devices) y el de una manual
+
+- [ ] **`POST /missions/requests` responde `200 "all ok"` a una solicitud rechazada** (Server, acordar con ExtApp)
+  - Pasa cuando no hay bases asignadas o dispositivos disponibles (`requestPlanningModel.request` devuelve
+    `status: 'ERROR'` sin `error`, y el controller solo mira `error`). Tampoco devuelve nunca el `requestId`, así que
+    quien pide no puede seguir su solicitud
 
 - [ ] **El MCP carga y arranca misiones sin crear una `Mission`** (MCP + Server)
   - `load_mission_to_uav` lee el plan y manda el comando `LoadMission` suelto, y `start_mission` manda
