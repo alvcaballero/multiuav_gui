@@ -406,9 +406,8 @@ its dependents are skipped instead of waiting forever.
   `resetUAV`, `return2home`, `stopMission`, `END` — not a simple linear pipeline.
 
 **Endpoints:** `GET /missions/tasks` (tasks, filters `id`/`missionId`/`deviceId`/`status`),
-`POST /missions/requests`, `/load`, `/command`. Deprecated aliases kept for external
-systems: `GET /missions/routes` (MCP `resources.ts`) and `POST /missions/sendTask`
-(ExtApp) — remove them once those callers migrate.
+`POST /missions/requests`, `/load`, `/command`. Deprecated alias of `/requests` kept for the
+external system: `POST /missions/sendTask` (ExtApp) — remove it once ExtApp migrates.
 
 **Known gaps:** planners still emit `route[]` (no dependencies in the automatic flow);
 the UAV-to-UAV separation check (4D: space + time, `findInterRouteCollisions` in

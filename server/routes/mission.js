@@ -7,8 +7,6 @@ export const createMissionRouter = () => {
   missionRouter.get('/', missionController.getMission);
   missionRouter.post('/', missionController.createMission);
   missionRouter.get('/tasks', missionController.getTasks);
-  // Deprecated alias: the MCP server (resources.ts) still reads here. Remove once it uses /tasks.
-  missionRouter.get('/routes', missionController.getTasks);
   missionRouter.post('/requests', missionController.requestMission);
   // The same request, planned and returned: no mission, nothing sent to a device.
   missionRouter.post('/preview', missionController.previewMission);
@@ -16,8 +14,8 @@ export const createMissionRouter = () => {
   missionRouter.post('/sendTask', missionController.requestMission);
   missionRouter.post('/showXYZ', missionController.showMissionXYZ);
 
-  // Manual mission execution: load creates Plan+Mission+Routes and loads each
-  // drone; command promotes the loaded routes and starts the mission.
+  // Manual mission execution: load creates Plan+Mission+Tasks and loads the root
+  // tasks on their devices; command starts the loaded tasks and the mission.
   missionRouter.post('/load', missionController.loadMissionManual);
   missionRouter.post('/check', missionController.checkMission);
   missionRouter.post('/command', missionController.commandMissionManual);

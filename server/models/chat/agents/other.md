@@ -8,7 +8,7 @@ allowedTools:
   - download_device_camera_image
   - get_available_commands
   - send_command
-  - send_task
+  - request_mission
   - load_mission_to_uav
   - start_mission
   - show_mission_to_user

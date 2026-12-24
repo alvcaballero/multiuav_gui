@@ -113,7 +113,7 @@ const migrations = [
   `ALTER TABLE MissionPlan ADD COLUMN name TEXT DEFAULT NULL`,
   `ALTER TABLE MissionPlan ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'`,
   `ALTER TABLE Mission ADD COLUMN errorMessage TEXT DEFAULT NULL`,
-  // externalId split: the external system's task id no longer lives in the PK.
+  // externalId split: the external system's request id no longer lives in the PK.
   `ALTER TABLE Mission ADD COLUMN externalId INTEGER DEFAULT NULL`,
   // route-level error tracking: mirror Mission.errorMessage on each route so a
   // per-UAV failure (load failed, SFTP download empty/unreachable) is persisted.
@@ -360,7 +360,7 @@ if (sequelize.getDialect() === 'sqlite') {
 }
 
 // Data backfill (idempotent via WHERE externalId IS NULL): historical automatic
-// missions stored the external task id AS their primary key. Copy it into the new
+// missions stored the external request id AS their primary key. Copy it into the new
 // externalId column so ExtApp callbacks keep addressing them by the external id.
 // Manual missions (trigger='manual') have no external origin and stay NULL.
 try {

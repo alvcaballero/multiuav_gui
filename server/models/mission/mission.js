@@ -528,7 +528,7 @@ export class missionModel {
     eventsController.addEvent({
       type: 'info',
       deviceId: null,
-      attributes: { action: 'RcvTask', message: 'Received a mission request and sent it to the planner.' },
+      attributes: { action: 'MissionRequest', message: 'Received a mission request and sent it to the planner.' },
     });
 
     return { response: missionRequest, status: 'OK' };

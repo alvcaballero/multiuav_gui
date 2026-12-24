@@ -40,7 +40,7 @@ export class ExtApp {
     }
   }
 
-  // `externalId` is the task id the external system assigned — it is what ExtApp
+  // `externalId` is the request id the external system assigned — it is what ExtApp
   // must be addressed by, NOT our internal mission PK. Callers (missionModel)
   // translate PK → externalId before invoking these methods.
   static async missionStart(externalId, mission) {
