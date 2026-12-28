@@ -14,15 +14,10 @@ import {
   Tab,
   Tabs,
   TextField,
-  ToggleButton,
-  ToggleButtonGroup,
   Tooltip,
   Typography,
 } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import UploadFileIcon from '@mui/icons-material/UploadFile';
-import ViewInArIcon from '@mui/icons-material/ViewInAr';
-import CompareIcon from '@mui/icons-material/Compare';
 import SmartToyOutlinedIcon from '@mui/icons-material/SmartToyOutlined';
 import AutoFixHighIcon from '@mui/icons-material/AutoFixHigh';
 import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined';
@@ -33,7 +28,7 @@ import GeometryFields, { DEFAULT_CIRCLE_GEOMETRY } from '../common/components/Ge
 import TypeParameterSchemaEditor from './TypeParameterSchemaEditor';
 import TypeDefinitionYamlEditor from './TypeDefinitionYamlEditor';
 import TypeModel3DViewer from './TypeModel3DViewer';
-import TypeYamlCompareViewer from './TypeYamlCompareViewer';
+import { invalidateModelCache } from '../scene3d/models/ModelLoader.jsx';
 import { invalidateMarkerTypesCache } from '../common/util/useMarkerTypes';
 import ChatPanel from '../components/chat/ChatPanel';
 import useChatLogic from '../components/chat/useChatLogic';
@@ -185,13 +180,13 @@ const SettingsElementTypesPageEdit = () => {
 
   const [item, setItem] = useState(null);
   const [leftTab, setLeftTab] = useState('geometry');
-  const [viewerMode, setViewerMode] = useState('model'); // 'model' | 'compare'
   const [chatOpen, setChatOpen] = useState(false);
 
   // Live YAML mirror + external push state (for modeler agent proposals)
   const [yamlContent, setYamlContent] = useState('');
   const [externalYaml, setExternalYaml] = useState({ content: '', version: 0 });
   const [compareTrigger, setCompareTrigger] = useState(0);
+  const [modelVersion, setModelVersion] = useState(0);
 
   useAsyncTask(async () => {
     if (item) return;
@@ -236,18 +231,18 @@ const SettingsElementTypesPageEdit = () => {
     body.append('file', file);
     const response = await fetch(`/api/markers/types/${item.id}/model`, { method: 'POST', body });
     if (!response.ok) throw Error(await response.text());
+    invalidateModelCache(item.id);
     setItem(await response.json());
+    setModelVersion((v) => v + 1);
     invalidateMarkerTypesCache();
   });
 
   const handleApplyModelerYaml = (nextYaml) => {
+    setYamlContent(nextYaml);
     setExternalYaml((prev) => ({ content: nextYaml, version: prev.version + 1 }));
     setLeftTab('yaml');
-    setViewerMode('compare');
     setCompareTrigger((v) => v + 1);
   };
-
-  const modelFileName = item?.model3d ? item.model3d.split('/').pop() : null;
 
   return (
     <PageLayout menu={<SettingsMenu />} breadcrumbs={['Settings', 'Element Types']}>
@@ -486,7 +481,7 @@ const SettingsElementTypesPageEdit = () => {
               </Box>
             </Box>
 
-            {/* Center column: Unified 3D Model & YAML Compare viewer */}
+            {/* Center column: Unified 3D Model & YAML Studio viewer */}
             <Box
               sx={{
                 flex: 1,
@@ -498,112 +493,14 @@ const SettingsElementTypesPageEdit = () => {
                 overflow: 'hidden',
               }}
             >
-              <Box
-                sx={{
-                  px: 1.5,
-                  py: 0.75,
-                  minHeight: 38,
-                  borderBottom: 1,
-                  borderColor: 'divider',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 1,
-                  flexWrap: 'wrap',
-                  flexShrink: 0,
-                }}
-              >
-                <ToggleButtonGroup
-                  value={viewerMode}
-                  exclusive
-                  size="small"
-                  onChange={(_, next) => {
-                    if (!next) return;
-                    setViewerMode(next);
-                    if (next === 'compare') setCompareTrigger((v) => v + 1);
-                  }}
-                  sx={{
-                    '& .MuiToggleButton-root': {
-                      py: 0.25,
-                      px: 1,
-                      fontSize: '0.75rem',
-                      textTransform: 'none',
-                      gap: 0.5,
-                    },
-                  }}
-                >
-                  <ToggleButton value="model">
-                    <ViewInArIcon sx={{ fontSize: 15 }} />
-                    3D Model
-                  </ToggleButton>
-                  <ToggleButton value="compare" disabled={isNew}>
-                    <CompareIcon sx={{ fontSize: 15 }} />
-                    Compare YAML
-                  </ToggleButton>
-                </ToggleButtonGroup>
-
-                <Tooltip
-                  title={
-                    isNew
-                      ? 'Save the element type first to upload a 3D model'
-                      : 'Upload 3D model (.glb / .gltf)'
-                  }
-                >
-                  <span>
-                    <Button
-                      component="label"
-                      size="small"
-                      variant="outlined"
-                      disabled={isNew}
-                      startIcon={<UploadFileIcon fontSize="small" />}
-                      sx={{ py: 0.25, textTransform: 'none', fontSize: '0.75rem' }}
-                    >
-                      Upload 3D
-                      <input
-                        hidden
-                        type="file"
-                        accept=".glb,.gltf"
-                        onChange={(event) =>
-                          event.target.files[0] && handleUploadModel(event.target.files[0])
-                        }
-                      />
-                    </Button>
-                  </span>
-                </Tooltip>
-
-                {modelFileName && (
-                  <Tooltip title={item.model3d}>
-                    <Typography
-                      variant="caption"
-                      color="text.secondary"
-                      noWrap
-                      sx={{ fontFamily: 'monospace', maxWidth: 160, ml: 'auto' }}
-                    >
-                      {modelFileName}
-                    </Typography>
-                  </Tooltip>
-                )}
-              </Box>
-
-              <Box
-                sx={{
-                  flex: 1,
-                  minHeight: 0,
-                  p: 1.5,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  overflow: 'hidden',
-                }}
-              >
-                {viewerMode === 'model' ? (
-                  <TypeModel3DViewer item={item} />
-                ) : (
-                  <TypeYamlCompareViewer
-                    item={item}
-                    yamlContent={yamlContent}
-                    compareTrigger={compareTrigger}
-                  />
-                )}
-              </Box>
+              <TypeModel3DViewer
+                item={item}
+                isNew={isNew}
+                yamlContent={yamlContent}
+                compareTrigger={compareTrigger}
+                modelVersion={modelVersion}
+                onUploadModel={handleUploadModel}
+              />
             </Box>
 
             {/* Right column: Collapsible Modeler AI chat panel */}

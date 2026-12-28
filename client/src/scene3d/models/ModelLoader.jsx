@@ -101,25 +101,43 @@ const getModel = async (type) => {
   return await loadPromise;
 };
 
-export const useModelLoader = (type) => {
+export const invalidateModelCache = (type) => {
+  if (type == null) return;
+  modelCache.delete(type);
+  modelCache.delete(String(type));
+  loadingQueue.delete(type);
+  loadingQueue.delete(String(type));
+  delete modelPaths[type];
+};
+
+export const useModelLoader = (type, reloadKey = 0) => {
   //const { getModel } = useContext(ModelContext);
   const [model, setModel] = useState(null);
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    if (!type) return;
+    if (!type) {
+      setModel(null);
+      return;
+    }
+    let cancelled = false;
     const load = async () => {
       try {
         const gltf = await getModel(type);
+        if (cancelled) return;
         setModel(gltf);
         setError(null);
       } catch (err) {
+        if (cancelled) return;
         setError(err);
         setModel(modelCache.get('default'));
       }
     };
     load();
-  }, [type]);
+    return () => {
+      cancelled = true;
+    };
+  }, [type, reloadKey]);
 
   return { model, error };
 };
