@@ -525,6 +525,12 @@ It is a selector only while the chat has not been created (see "One way to start
 fixed when it is created. A connection problem shows up when a message is sent, as an error in the chat
 (`explainEveError` for eve: "The eve agent … is not reachable. Is it running?").
 
+**Tokens used** (`ChatUsageMenu`, in the title bar): the chip is the total of the open chat plus its subagents; the
+popover splits it into input (with its cached share), output, subagents and turns. `useChatUsage` reads
+`GET /chats/:chatId/usage?detail=turns` when a message arrives, the turn ends or a subagent changes state — no
+polling, because the server stores the usage of a request before it sends its messages. No chip when nothing was
+recorded. No cost in money: there is no price table.
+
 ### The assistant panel (design handoff "AI Assistant Panel")
 
 The panel keeps the handoff's layout and density, but **looks like the app**: it has no colour and no font of its

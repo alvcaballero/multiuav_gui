@@ -76,6 +76,7 @@ const ChatPanel = ({
   rootChatId,
   subagents,
   mainMeta,
+  usage,
   pendingApprovals,
   resolvedApprovals,
   handleSendMessage,
@@ -147,6 +148,7 @@ const ChatPanel = ({
             title={title}
             subtitle={subtitle}
             showBack={inHistory || isSubagent}
+            usage={inHistory ? null : usage}
             subagentCount={subagents.length}
             subagentRunning={subagents.some((subagent) => subagent.status === 'running')}
             subagentMenuOpen={Boolean(subMenuAnchor)}

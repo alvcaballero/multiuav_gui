@@ -5,6 +5,7 @@ import { sendChatMessage } from '../../common/util/sendChatMessage';
 import { cancelChatMessage } from '../../common/util/cancelChatMessage';
 import { fetchPendingApprovals } from '../../common/util/toolApproval';
 import { createChatBody, resolveDraftAgent, sameAgent } from '../../common/util/chatAgents';
+import useChatUsage from './useChatUsage';
 
 const EMPTY_MESSAGES = [];
 
@@ -327,6 +328,15 @@ const useChatLogic = (open = true, options = {}) => {
   const mainInfo = describeAgent(parentChat ?? activeChat);
   const mainMeta = [mainInfo.name, mainInfo.model].filter(Boolean).join(' · ');
   const subagentsRunning = subagents.some((subagent) => subagent.status === 'running');
+  // Read again when the thread moves, when the turn ends and when a subagent starts or finishes. The time of the
+  // newest message, not how many there are: the list is capped, so its length stops changing in a long chat.
+  const usageRevision = [
+    messages.at(-1)?.timestamp,
+    messages.length,
+    processing,
+    ...subagents.map((subagent) => subagent.status),
+  ].join('|');
+  const usage = useChatUsage(activeChatId, usageRevision, open);
 
   useEffect(() => {
     if (open) fetchAvailableChats();
@@ -708,6 +718,7 @@ const useChatLogic = (open = true, options = {}) => {
     rootChatId,
     subagents,
     mainMeta,
+    usage,
     pendingApprovals: chatPendingApprovals,
     resolvedApprovals,
     // Handlers

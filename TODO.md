@@ -311,7 +311,8 @@ eve tiene su propio plan activo: `docs/plans/eve.md`.
     (`ChatToolRun`, en `GET /chats/:id/usage`), agente + prompt de la corrida que guardó un plan
     (`MissionPlan.provenance`, vía el `inject` del subagente)
   - Falta: sellar un plan que NO pasa por `inject` (`POST /missions/plans` directo); guardar los
-    errores del proveedor LLM por tipo (hoy solo los de tools); mostrarlo en el cliente
+    errores del proveedor LLM por tipo (hoy solo los de tools); mostrar en el cliente la latencia y las tools
+    (los tokens ya se ven en la barra del chat)
 
 - [ ] **Tool loop y subagentes fire-and-forget** (P3)
   - No sobreviven a un reinicio (las aprobaciones sí, por la DB). Evaluar una cola persistente (sin exigir Redis)

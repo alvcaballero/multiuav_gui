@@ -17,7 +17,8 @@ import CloseIcon from '@mui/icons-material/Close';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import HistoryIcon from '@mui/icons-material/History';
 import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
-import { CHAT_THEME_OPTIONS } from './chatTheme';
+import ChatUsageMenu from './ChatUsageMenu';
+import { CHAT_THEME_OPTIONS, titleBarButtonSx } from './chatTheme';
 
 const iconButtonSx = {
   width: 30,
@@ -36,6 +37,7 @@ const ChatTitleBar = ({
   title,
   subtitle,
   showBack,
+  usage,
   subagentCount,
   subagentRunning,
   subagentMenuOpen,
@@ -92,6 +94,7 @@ const ChatTitleBar = ({
       </Box>
 
       <Box sx={{ display: 'flex', gap: '2px', alignItems: 'center' }}>
+        {usage && <ChatUsageMenu usage={usage} />}
         {subagentCount > 0 && (
           <Tooltip title="Subagent chats">
             <ButtonBase
@@ -99,19 +102,7 @@ const ChatTitleBar = ({
               aria-haspopup="true"
               aria-expanded={subagentMenuOpen}
               aria-label={`Subagent chats (${subagentCount})`}
-              sx={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 0.625,
-                height: 30,
-                px: 1,
-                mr: 0.5,
-                border: 1,
-                borderColor: 'titleBar.control',
-                borderRadius: '3px',
-                fontSize: 12.5,
-                '&:hover': { bgcolor: 'titleBar.hover' },
-              }}
+              sx={titleBarButtonSx}
             >
               <AccountTreeOutlinedIcon sx={{ fontSize: 15 }} />
               <Box component="span" sx={{ fontWeight: 500 }}>

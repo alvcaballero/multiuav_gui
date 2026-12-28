@@ -39,6 +39,21 @@ export const kickerSx = {
   lineHeight: 1.3,
 };
 
+/** A title bar button that carries a value and opens a popover (the subagents, the tokens used). */
+export const titleBarButtonSx = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 0.625,
+  height: 30,
+  px: 1,
+  mr: 0.5,
+  border: 1,
+  borderColor: 'titleBar.control',
+  borderRadius: '3px',
+  fontSize: 12.5,
+  '&:hover': { bgcolor: 'titleBar.hover' },
+};
+
 /**
  * Off-screen transcript rows are skipped by the browser instead of laid out, styled and painted.
  * `content-visibility: auto` is what buys that; the paired `contain-intrinsic-size` is what makes it
