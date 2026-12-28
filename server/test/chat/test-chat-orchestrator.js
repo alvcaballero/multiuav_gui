@@ -67,7 +67,10 @@ function setup(t, { agent = { name: 'test' } } = {}) {
     mcpClient: { executeTool: async () => ({ ok: true }), isReady: () => true },
   });
   t.mock.method(TurnContext, 'build', async () => ({ agent, tools: [] }));
-  t.mock.method(ChatHistoryManager, 'loadHistory', async () => [...history]);
+  // Pages like the real one: the oldest 100 unless told otherwise.
+  t.mock.method(ChatHistoryManager, 'loadHistory', async (_chatId, { limit = 100 } = {}) =>
+    limit === null ? [...history] : history.slice(0, limit)
+  );
   t.mock.method(ChatHistoryManager, 'addMessage', async (chatId, from, message) => {
     if (store.failToolItems && isToolItem(message)) throw new Error('database is locked');
     const item = { chatId, from, message };
@@ -85,6 +88,21 @@ function setup(t, { agent = { name: 'test' } } = {}) {
   t.mock.method(MessageOrchestrator, '_parkForApproval', async () => false);
   return { handler, history, toolRuns, store };
 }
+
+describe('the history a turn sends', () => {
+  it('is all of it, however long the chat is', async (t) => {
+    const { handler, history } = setup(t);
+    for (let i = 0; i < 150; i++) history.push({ from: 'user', message: text(`m${i}`) });
+    let sent;
+    handler.processMessage = async (_input, _tools, conversation) => {
+      sent = conversation;
+      return reply([text('done')]);
+    };
+    await MessageOrchestrator.processMessage('long-chat', 'and now?');
+    assert.equal(sent.length, 150);
+    assert.equal(sent.at(-1).message.content, 'm149');
+  });
+});
 
 describe('the per-chat lock', () => {
   it('runs the turns of one chat one after the other, in the order they came', async (t) => {

@@ -467,7 +467,11 @@ export class MessageOrchestrator {
     // send it to the provider twice. (With a live session the provider keeps the
     // conversation itself, so most handlers ignore this in the happy path — it
     // only matters as their session-error fallback.)
-    const history = await ChatHistoryManager.loadHistory(chatId);
+    //
+    // ALL of it: the default page is the OLDEST 100 messages, which past that hid from the model everything
+    // that had just happened. The newest 100 would not do either: they can start at a tool result whose call
+    // was left out, and providers reject that.
+    const history = await ChatHistoryManager.loadHistory(chatId, { limit: null });
 
     const providerInput = await this._applyInput(chatId, turnInput);
     signal?.throwIfAborted();
