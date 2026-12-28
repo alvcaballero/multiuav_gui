@@ -26,19 +26,19 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 
 ## ALTO — Cabos sueltos de la planificación por vehículo
 
-- [ ] **Cargar `battery.flight_time_min` real en cada modelo de device**
-  - El campo existe (`schemas/zod/deviceModel.js`) y el planner_sandbox lo usa para su presupuesto de vuelo
-    (`llm_planner_gcs/docs/insem/temas-abiertos.md` › T18, T19). Hecho: `dji_M300` (55 min, ficha de DJI sin carga
-    útil). Faltan los demás, que vuelan con los 40 min por defecto. Hay que sacarlo de la ficha del fabricante
-    (`dji_M210`, `dji_M600`, `x500`, los VTOL y los demás aéreos)
+- [ ] **Verificar `battery.flight_time_min` de los device models**
+  - El planner_sandbox lo usa para su presupuesto de vuelo (`llm_planner_gcs/docs/insem/temas-abiertos.md` › T18,
+    T19). `dji_M210`, `dji_M300` y `dji_M600` tienen el de la ficha de DJI SIN carga útil (optimista con payload);
+    `x500` un nominal. Los genéricos, `standard_vtol`, `x500_aerosub` y `sjtu_drone` no citan fuente, y los modelos
+    sin valor propio (`catec`, `fuvex`, `griffin`, `bcr_bot`, los `*_aerosub` de superficie) heredan el del genérico
+    de su tipo: un número estimado planifica mal sin avisar
   - Probar en SITL una misión con `min_battery`: el `taskDispatcher` tiene que dejar la tarea en
     `Esperando batería` y despacharla sola cuando la telemetría llegue al % pedido
 
 - [ ] **Commitear los punteros de los submódulos en `llm_planner_gcs`**
-  - `planners/Smart-Flies-MUAVPlanner` (`96e7733`), `mcp_server` (`d5c9f7d`, ya en su `main`, sin push: 14 commits
-    adelante de `origin/main`) y `multiuav_gcs` están modificados en el repo raíz sin commitear
-  - Smart-Flies ya tiene commiteado el `missionProfile` por dron (solo `.gitignore` queda sucio en su repo) y el GCS
-    ya lo manda (`models/planners/plannerSupport.js`). Falta pushear `mcp_server` y commitear los tres punteros
+  - `planners/Smart-Flies-MUAVPlanner`, `mcp_server` y `multiuav_gcs` están adelante del puntero que registra el
+    repo raíz. Antes de commitearlos, pushear `mcp_server` (tiene commits solo locales en `main`). Smart-Flies y
+    `multiuav_gcs` (rama `feat/eve-agent-integration`) ya están pusheados
 
 - [ ] **Probar un request real GCS → Smart-Flies con `vehicle`**
   - Los tests de Smart-Flies pasan (`uv run pytest tests/`, 35) pero nunca se corrió el camino completo: el request
@@ -63,8 +63,8 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
   - El mapa no arma un sobrevuelo con todos los tipos de objetivo: el tipo 4 es `type: object` (un punto por
     objetivo). Para sobrevolar una línea (`path-object`) o un área hace falta que el cliente deje elegir el tipo
     del objetivo; el planner ya trata cada grupo como un bloque ordenado
-  - Sin aviso de autonomía: ni `physics` ni `battery` del modelo traen una autonomía en minutos. Hoy no avisa si la
-    ruta no entra en la batería (`settings.battery_level` ni se mira)
+  - Sin aviso de autonomía: no avisa si la ruta no entra en la batería (`settings.battery_level` ni se mira), aunque
+    el modelo ya trae `battery.flight_time_min`
   - Sin 2-opt por dron: es la mejora barata si el vecino más cercano se queda corto
   - Nunca se voló una misión real con él (solo `missionValidator` sobre 5 interfaces); falta una en SITL, que
     confirme también el último waypoint sobre la base (a la altura de trabajo, no a la de despegue: decidido así)
@@ -83,10 +83,9 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
   - `psdk` ofrece solo `mode_gimbal` FREE (lo que hace WaypointV2); `mavlink` podría hacer lo mismo con
     `DO_MOUNT_CONTROL`. Hoy el perfil `mavlink` no tiene `mode_gimbal` y Smart-Flies lo omite
 
-- [ ] **eve: el asistente delega en el planner sandbox viejo** (eve repo)
-  - Delega en `subagents/planner_sandbox` (emite `route[]`, sin dependencias); el que emite `tasks[]`
-    (`agents/planner_sandbox`) es un agente de prueba
-  - Su `DEFAULT_PARAMS` lleva `mode_gimbal: 0`, que el validador del GCS rechaza en un dron sin `gimbal`
+- [ ] **eve: el planner sandbox manda `mode_gimbal` a drones sin gimbal** (eve repo)
+  - `DEFAULT_PARAMS` (`subagents/planner_sandbox/sandbox/workspace/lib/mission.py`) lleva `mode_gimbal: 0`, que el
+    validador del GCS rechaza en un dron sin `gimbal`
 
 - [ ] **Los planners emiten `route[]`, no `tasks[]`** (mip_planner + mcp_server)
   - `mip_planner/core/planner.py:603` y `MissionSchemaXYZ` (`mcp_server/src/schemas/missions.ts:76`): el flujo
@@ -101,9 +100,9 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
   - El reporte de una misión automática (solicitud y sus devices) y el de una manual
 
 - [ ] **`POST /missions/requests` responde `200 "all ok"` a una solicitud rechazada** (Server, acordar con ExtApp)
-  - Pasa cuando no hay bases asignadas o dispositivos disponibles (`requestPlanningModel.request` devuelve
-    `status: 'ERROR'` sin `error`, y el controller solo mira `error`). Tampoco devuelve nunca el `requestId`, así que
-    quien pide no puede seguir su solicitud
+  - Pasa en una solicitud SIN `scheduledAt` cuando no hay bases asignadas o dispositivos disponibles
+    (`requestPlanningModel.request` devuelve `status: 'ERROR'` sin `error`, y el controller solo mira `error`).
+    Sin `scheduledAt` tampoco devuelve el `requestId`, así que quien pide no puede seguir su solicitud
 
 - [ ] **Agenda y aprobaciones: lo que queda** (Server, `models/mission/missionAgenda.js`)
   - Volado en SITL (PX4): cargar y comandar, y una salida agendada y confirmada. Sin volar: `autoLaunch`, replanificar,
@@ -138,7 +137,9 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     (`standard_vtol`: 19.2 m) y de una misión real, no se adivina
 
 - [ ] **Colisiones respetando el grafo de tareas**
-  - Colisión 2D/3D según el dominio; el desvío vertical (`detourGenerator`) solo para vehículos aéreos
+  - Colisión 2D/3D según el dominio
+  - Los waypoints de desvío de `POST /missions/resolve` salen con `pos: {x, y, z}`, no con el `[x, y, z]` del formato
+    de misión (`detourGenerator.js`)
   - El tiempo detenido es una estimación: `action.stay` explícito (siempre) + `INSPECTION_DWELL` (3 s) en CADA
     waypoint de una tarea con `params.mode_trace` 1 o 2 (los modos "+stop"); con 0, 3 o sin `mode_trace` no suma
     nada, ni por foto ni por gimbal. Medirlo en vuelo real y ajustar la constante
@@ -438,7 +439,7 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
 ## Client
 
 - [ ] **Semáforo de estado por device** (Client + Server)
-  - Umbrales de batería distintos: `DeviceRow.jsx:122-136` 30/70, `TelemetryGrid.jsx:99-100` 15/30
+  - Umbrales de batería distintos: `DeviceRow.jsx:147-154` 30/70, `TelemetryGrid.jsx:91` 15/30
   - Un solo nivel rojo/amarillo/verde con batería, `telemetryWatchdog` stale/missing y altura fuera de límites
     (no existe: definir de dónde sale el límite)
 
@@ -467,11 +468,10 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
     `client/src/pages/PlanningPage.jsx:144-190`, `client/src/pages/Scene3DEditorPage.jsx:401`,
     `server/data/*.yaml` y lo que consumen planner y MCP. Todo en un commit (contrato WS)
 
-- [ ] **Tránsito e inspección en el 3D y en el editor**
-  - El mapa 2D ya dibuja punteado el tramo hacia un wp `type: transit` (`routesToLineFeatures`). Falta en
-    `MapMissions3D.js` y `scene3d/scene/R3FMission.jsx` (partir la polilínea por `type`, línea dashed) y en el
-    editor `MapMissionsCreate.js` (sigue con `routesToFeature`). Marcador distinto para los wps de inspección:
-    pide una variante de icono por color de ruta (`map/core/mapInstance.js`)
+- [ ] **Tránsito e inspección en el 3D**
+  - El mapa 2D y el editor ya dibujan punteado el tramo hacia un wp `type: transit` (`routesToLineFeatures`). Falta
+    en `MapMissions3D.js` y `scene3d/scene/R3FMission.jsx` (partir la polilínea por `type`, línea dashed). Marcador
+    distinto para los wps de inspección: pide una variante de icono por color de ruta (`map/core/mapInstance.js`)
 
 - [ ] **Suelo 3D que siga a la cámara**
   - `client/src/scene3d/core/MapTileGround.jsx:81-100` (7x7) y `MapVectorGround.jsx` (5x5) cargan una grilla fija
@@ -622,8 +622,9 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
 
 ## BAJO — Vehículos sin unidad que los use todavía
 
-- [ ] **ArduPlane / ArduRover**: sus modos en `vehicleStates.js` (hoy caen en `OTHER`)
+- [ ] **ArduPlane**: sus modos en `vehicleStates.js` (hoy caen en `OTHER`)
 - [ ] **VTOL por ROS**: `vtolState` y `vtol_transition` por `px4_ros2` / `px4_mavros` (su encoder descarta la
   acción con un warning; solo MAVLink la manda)
-- [ ] **USV / UGV**: `pos[2]` sin sentido, sin takeoff/land, `flightPhase` de superficie
+- [ ] **USV / UGV**: `flightPhase` de superficie; `pos[2]` sigue viajando en la misión (el editor ya lo oculta). La
+  misión MAVLink sin takeoff/land y los modos de ArduRover no se probaron en SITL
 - [ ] **Cooperación UAV↔USV** sobre el DAG de tareas (base móvil, aterrizar sobre un vehículo)
