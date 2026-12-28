@@ -17,7 +17,7 @@ import { resolveInspectionTargets } from '../models/markers/inspectionTargets.js
 import { devicesController } from './devices.js';
 import { missionLogger as logger } from '../common/logger.js';
 import { REQUESTED_BY } from '../config/status.js';
-import { missionTerrainProblems, formatProblem, PROBLEM_LEVEL } from '../models/mission/missionValidator.js';
+import { missionTerrainProblems, aerialDevices, formatProblem, PROBLEM_LEVEL } from '../models/mission/missionValidator.js';
 import { convertMissionXYZToLatLong, convertMissionBriefingToXYZ } from '../models/mission/coordinateConverter.js';
 import { terrainProvider } from '../models/terrain/terrainProvider.js';
 
@@ -558,8 +558,13 @@ class missionController {
         });
       }
 
-      // Resolve collisions
-      const result = resolveCollisionsAlgo(mission, collision_objects);
+      // Resolve collisions: a detour over an obstacle only for the devices that fly
+      const items = mission.tasks ?? mission.route ?? [];
+      const isAerial = await aerialDevices(
+        items.map((item) => item.device ?? item.uav),
+        (name) => devicesController.getByName(name)
+      );
+      const result = resolveCollisionsAlgo(mission, collision_objects, { isAerial });
 
       // Validate the corrected mission
       const finalValidation = validateMissionCollission(result.mission, collision_objects);

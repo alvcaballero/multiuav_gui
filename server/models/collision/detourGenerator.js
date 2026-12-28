@@ -384,9 +384,11 @@ export function applyDetoursToRoute(waypoints, collisions, obstacles, { allowVer
  * Resolve all collisions in a mission
  * @param {Object} mission - Mission with routes
  * @param {Obstacle[]} obstacles
+ * @param {Object} [options]
+ * @param {(device: string) => boolean} [options.isAerial] - A device that is not aerial only gets lateral detours
  * @returns {Object} Modified mission with detours applied
  */
-export function resolveCollisions(mission, obstacles) {
+export function resolveCollisions(mission, obstacles, { isAerial = () => true } = {}) {
   // tasks[] (v4) or legacy route[]: the detour edits wp in place, so the mission keeps its own shape.
   // Detours only move waypoints, never depends_on, so the graph stays valid.
   const key = Array.isArray(mission?.tasks) ? 'tasks' : Array.isArray(mission?.route) ? 'route' : null;
@@ -413,7 +415,9 @@ export function resolveCollisions(mission, obstacles) {
     report.push(`Found ${validation.collisions.length} collisions, ${validation.warnings.length} warnings`);
 
     // Apply detours
-    const result = applyDetoursToRoute(route.wp, validation.collisions, obstacles || []);
+    const result = applyDetoursToRoute(route.wp, validation.collisions, obstacles || [], {
+      allowVertical: isAerial(route.device ?? route.uav),
+    });
 
     modifiedMission[key][i].wp = result.waypoints;
     totalDetoursApplied += result.detoursApplied;

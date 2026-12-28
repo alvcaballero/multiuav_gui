@@ -383,12 +383,21 @@ export async function missionTerrainProblems(missionData, findDevice, { terrain 
   const { tasks } = normalizeMission(missionData);
   const { clearance, problems: clearanceProblems } = terrainClearanceOf(missionData);
   if (clearanceProblems.length > 0) return clearanceProblems;
-  const devices = new Map();
-  for (const task of tasks) {
-    if (!devices.has(task.device)) devices.set(task.device, await findDevice(task.device));
+  const flies = await aerialDevices(tasks.map((task) => task.device), findDevice);
+  return terrainProblems(tasks, { provider: terrain, minClearance: clearance, isAerial: (task) => flies(task.device) });
+}
+
+/**
+ * Which of these devices fly, by the vehicle type of their model: `(name) => boolean`. A device that does not exist,
+ * or with no known model, is not aerial.
+ */
+export async function aerialDevices(names, findDevice) {
+  const aerial = new Set();
+  for (const name of new Set(names.filter(Boolean))) {
+    const device = await findDevice(name);
+    if (isAerialVehicleType(deviceModelsModel.get(device?.deviceModel)?.vehicleType)) aerial.add(name);
   }
-  const isAerial = (task) => isAerialVehicleType(deviceModelsModel.get(devices.get(task.device)?.deviceModel)?.vehicleType);
-  return terrainProblems(tasks, { provider: terrain, minClearance: clearance, isAerial });
+  return (name) => aerial.has(name);
 }
 
 /** Throws MissionValidationError (400) when the mission has an ERROR; returns the warnings. */
