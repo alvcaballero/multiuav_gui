@@ -12,10 +12,11 @@ import { chatLogger } from '../../../../common/logger.js';
 import { LLMRequestTimeoutMs } from '../../../../config/config.js';
 
 //suported roles= 'assistant', 'system', 'developer', and 'user'
-// models: gpt-4.1, gpt-4o, o4-mini, gpt-5, gpt-5-mini,, gpt-5-nano gpt-5.2,etc.
+// OpenAI retires models, check before choosing one: https://developers.openai.com/api/docs/deprecations
+// (gpt-5.1 shuts down on 2027-04-01)
 class OpenAIHandler extends BaseLLMHandler {
   static CAPABILITY_MAP = {
-    low: { model: 'gpt-5-nano', reasoning: { effort: 'low' } },
+    low: { model: 'gpt-6-luna', reasoning: { effort: 'low' } },
     medium: { model: 'gpt-5.1', reasoning: { effort: 'medium' } },
     high: { model: 'gpt-5.1', reasoning: { effort: 'high' } },
   };
