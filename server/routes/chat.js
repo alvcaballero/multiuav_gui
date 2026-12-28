@@ -19,6 +19,7 @@ chatRouter.delete('/chats/:chatId', chatController.deleteChat);
 chatRouter.patch('/chats/:chatId', chatController.renameChat);
 chatRouter.post('/chats/:chatId/fork', chatController.forkChat);
 chatRouter.get('/chats/:chatId/usage', chatController.getChatUsage);
+chatRouter.get('/chats/:chatId/status', chatController.getChatStatus);
 
 chatRouter.post('/subagents', chatController.createSubAgent);
 chatRouter.get('/subagents/:parentChatId', chatController.getSubAgentsStatus);

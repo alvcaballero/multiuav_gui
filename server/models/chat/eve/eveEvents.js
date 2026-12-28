@@ -51,6 +51,9 @@ export const DENY_OPTION_ID = 'deny';
  * @property {Record<string, {name: string, input: *}>} calls - visible calls not settled yet
  * @property {string[]} hiddenCalls - callIds of calls the operator does not need to see (skill loads)
  * @property {Record<string, string>} approvalCalls - callId → interactionId of the calls that asked a human
+ * @property {?{runId: string, modelId: string, startedAt: ?string}} modelRun - the model run in progress: what
+ *   `usage.recorded` does not say about the tokens it reports
+ * @property {?string} error - why the turn failed, null while it runs or when it ended well
  * @property {boolean} settled - the turn (or the session) ended: nothing more to read until something is sent
  */
 
@@ -64,6 +67,8 @@ export const initialTurnState = (overrides = {}) => ({
   calls: {},
   hiddenCalls: [],
   approvalCalls: {},
+  modelRun: null,
+  error: null,
   settled: false,
   ...overrides,
 });
@@ -182,15 +187,42 @@ const endTurn = (state, phase, extra = {}) => {
   });
 
   return {
-    state: { ...state, phase, pending: [], tasks: {}, calls: {}, settled: true },
+    state: {
+      ...state,
+      phase,
+      pending: [],
+      tasks: {},
+      calls: {},
+      modelRun: null,
+      error: extra.error ?? null,
+      settled: true,
+    },
     effects: [{ kind: 'phase', phase }, ...effects],
   };
 };
 
 const startTurn = (state) =>
-  withPhase({ ...state, lastMessage: null, replies: {}, settled: false }, TURN_PHASE.RUNNING, []);
+  withPhase({ ...state, lastMessage: null, replies: {}, error: null, settled: false }, TURN_PHASE.RUNNING, []);
 
 const textOf = (value) => (typeof value === 'string' ? value : null);
+
+/** Milliseconds between two commit times, null when either is missing. */
+const elapsedMs = (from, to) => {
+  const ms = Date.parse(to) - Date.parse(from);
+  return Number.isFinite(ms) && ms >= 0 ? ms : null;
+};
+
+/**
+ * eve's `Usage` → the canonical usage of `ChatHistoryManager.recordUsage`. `inputTokens` already
+ * includes the cache reads and writes (seen in captures: 15895 = 15625 read + 267 written + 3), so
+ * `cached` is a subset of `input`. eve reports no reasoning tokens. `raw` keeps the rest
+ * (`cacheWriteTokens`, `costUsd` when the provider gives one).
+ */
+const normalizeUsage = (usage) => {
+  const input = usage.inputTokens ?? 0;
+  const output = usage.outputTokens ?? 0;
+  return { input, cached: usage.cacheReadTokens ?? 0, output, reasoning: 0, total: input + output, raw: usage };
+};
 
 /**
  * eve's own tool search (`eve__search`, "Search tools for …"): the agent looking up its own tool
@@ -297,6 +329,31 @@ export function reduceEvent(state, event) {
       };
     }
 
+    case 'model.started': {
+      // Repeats once per attempt: the clock starts at the first, retries are time the operator waited.
+      const startedAt = state.modelRun?.runId === data.runId ? state.modelRun.startedAt : (event.meta?.at ?? null);
+      return { state: { ...state, modelRun: { runId: data.runId, modelId: data.modelId, startedAt } }, effects: [] };
+    }
+
+    case 'usage.recorded': {
+      if (!data.usage) return { state, effects: [] };
+      const run = state.modelRun && state.modelRun.runId === data.owner?.runId ? state.modelRun : null;
+      return {
+        state,
+        effects: [
+          {
+            kind: 'usage',
+            // Usage outside a turn (a context summary, cache warming) still costs: it is kept apart.
+            turnId: event.scope?.turnId ?? 'no_turn',
+            position: positionId(event),
+            model: run?.modelId ?? null,
+            latencyMs: run ? elapsedMs(run.startedAt, event.meta?.at) : null,
+            usage: normalizeUsage(data.usage),
+          },
+        ],
+      };
+    }
+
     case 'task.started': {
       const name = data.name ?? data.taskId ?? 'task';
       return {
@@ -397,6 +454,27 @@ export function activityOf(state) {
   if (tasks.length > 0) return { phase: 'planning', label: tasks[0] };
   return { phase: 'running', label: null };
 }
+
+/**
+ * The phase of a stored turn, in the words the API uses for a chat's work. No phase yet (or `idle`)
+ * is a session whose turn has not started: something was sent, so it is running.
+ * @param {?string} phase - one of TURN_PHASE
+ * @returns {'running'|'waiting'|'done'|'error'|'cancelled'}
+ */
+export const statusOfPhase = (phase) => {
+  switch (phase) {
+    case TURN_PHASE.AWAITING_INPUT:
+      return 'waiting';
+    case TURN_PHASE.COMPLETED:
+      return 'done';
+    case TURN_PHASE.FAILED:
+      return 'error';
+    case TURN_PHASE.CANCELLED:
+      return 'cancelled';
+    default:
+      return 'running';
+  }
+};
 
 /** True when the reader has nothing more to do until something is sent to the session. */
 export const isReadComplete = (state) => state.phase === TURN_PHASE.AWAITING_INPUT || state.settled;

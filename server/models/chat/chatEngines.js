@@ -11,6 +11,7 @@ import { ChatHistoryManager } from './chatHistoryManager.js';
 //   respondToInput(chatId, responses, ctx)     answer what the engine parked on a person (a tool approval)
 //   getPendingApprovals(chatId)                what is still waiting for that answer
 //   cancel(chatId)                             stop what it is doing
+//   getTurnStatus(chatId)                      OPTIONAL, only eve: is the last turn running, or how did it end
 //
 // The orchestrators keep their own names for these (legacy `respondToApproval`, eve `respondToInput`) and stay
 // untouched: the adapters below are the only place that knows both. Each call looks the method up on the class when
@@ -39,6 +40,7 @@ export const eveEngine = {
   respondToInput: (chatId, responses) => EveOrchestrator.respondToInput(chatId, responses),
   getPendingApprovals: (chatId) => EveOrchestrator.getPendingApprovals(chatId),
   cancel: (chatId) => EveOrchestrator.cancel(chatId),
+  getTurnStatus: (chatId) => EveOrchestrator.getTurnStatus(chatId),
 };
 
 /**

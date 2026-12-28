@@ -46,6 +46,8 @@ export class ChatHistoryManager {
    * @param {number} [entry.iteration]
    * @param {string} [entry.promptHash] - which system prompt ran it (see `promptHashOf`)
    * @param {number} [entry.latencyMs] - wall time of the provider request
+   * @param {boolean} [entry.once] - skip it when the chat already has a row with this `responseId`: for a source
+   *   that can replay (the eve relay). Not a unique index: the caller must be the chat's only writer
    */
   static async recordUsage({
     chatId,
@@ -59,10 +61,15 @@ export class ChatHistoryManager {
     iteration = 0,
     promptHash = null,
     latencyMs = null,
+    once = false,
   }) {
     // A provider that reports no usage still has a latency worth keeping.
     if (!usage && latencyMs == null) return null;
     try {
+      if (once && responseId) {
+        const existing = await sequelize.models.ChatUsage.findOne({ where: { chatId, responseId } });
+        if (existing) return existing;
+      }
       const row = await sequelize.models.ChatUsage.create({
         chatId,
         turnId,

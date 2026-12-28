@@ -201,6 +201,25 @@ export class chatController {
     }
   }
 
+  /**
+   * GET /api/chat/chats/:chatId/status
+   * How the last turn of an eve chat is going or how it ended (`EveOrchestrator.getTurnStatus`). 501 for a
+   * chat whose engine does not report it (legacy: its end shows up in the history).
+   */
+  static async getChatStatus(req, res) {
+    const { chatId } = req.params;
+    try {
+      const engine = await chatEngines.engineOf(chatId);
+      if (!engine.getTurnStatus) {
+        return res.status(501).json({ error: `The ${engine.name} engine does not report the status of a turn.` });
+      }
+      return res.json({ chatId, engine: engine.name, ...(await engine.getTurnStatus(chatId)) });
+    } catch (error) {
+      logger.error('Error getting chat status:', error);
+      return res.status(500).json({ error: error.message });
+    }
+  }
+
   static async deleteChat(req, res) {
     const { chatId } = req.params;
     const { hard } = req.query;

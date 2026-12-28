@@ -1181,6 +1181,15 @@ package), so nothing fails to compile when eve's protocol moves: an eve upgrade 
   eve 1.0 (403), so the client has no `getInfo`.
 - Persisted items reuse the legacy shapes (`function_call`, `function_call_output`, `text`) so REST history and
   `ChatMessages` need no change. Narration texts and task events are NOT persisted.
+- **Tokens:** each `usage.recorded` is one `ChatUsage` row (`provider: 'eve'`, model and latency from the
+  `model.started` of the same run), so `GET /chats/:chatId/usage` works for eve chats. `responseId` is
+  `<sessionId>:<line>:<index>`, which makes a replayed fact a no-op (`recordUsage({once: true})`). eve's
+  `inputTokens` includes the cached ones. A parent's `totals` do NOT include its children's (each child chat has
+  its own): `subagents` in the same answer is their sum, at any depth, for both engines (`getSubagentUsage`).
+  Chats from before this have no rows (not backfilled).
+- **How a turn ended:** `GET /api/chat/chats/:chatId/status` → `{ status, error, agent, sessionId }`
+  (`EveOrchestrator.getTurnStatus`): `idle | running | waiting | done | error | cancelled`. For programs that poll
+  instead of listening to the WebSocket. `error` lives in `eveTurn.error`, not in the history. 501 for a legacy chat.
 
 **The stream is LINES, and the cursor is `{line, index}`.** A commit `{at, facts: [...]}` holds every fact
 of one transition; a stored `{progress}` is one preview. Each is one position, and `startIndex` counts

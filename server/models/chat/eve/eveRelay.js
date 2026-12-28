@@ -26,6 +26,8 @@ export const serializeTurn = (state) => ({
   calls: state.calls,
   hiddenCalls: state.hiddenCalls,
   approvalCalls: state.approvalCalls,
+  modelRun: state.modelRun,
+  error: state.error,
 });
 
 /** Where a read starts: line 0, nothing of it handled. */
@@ -90,8 +92,9 @@ const failureMessage = (error) => {
  * stored cursor.
  *
  * Delivery is at-least-once. The cursor is saved AFTER an event's effects ran, so a crash in
- * between replays that one event; the audit is idempotent (unique index), the persisted items are
- * not, and that window is a few milliseconds wide.
+ * between replays that one event; the audit is idempotent (unique index) and so is the usage (its
+ * place in the stream is its id), the persisted items are not, and that window is a few
+ * milliseconds wide.
  *
  * @param {object} deps - everything with a side effect, injected so the relay is testable offline
  * @param {object} deps.client - `eveClient`
@@ -100,6 +103,7 @@ const failureMessage = (error) => {
  * @param {object} deps.emit - the outbound side: assistantMessage, assistantError, busy, activity,
  *   approvalRequested, approvalResolved
  * @param {{recordSafe: Function}} deps.audit
+ * @param {(entry: object) => Promise<*>} [deps.recordUsage] - stores the tokens of one model run; must not throw
  * @param {(ms: number) => Promise<void>} [deps.sleep]
  */
 export class EveRelay {
@@ -109,6 +113,7 @@ export class EveRelay {
     items,
     emit,
     audit,
+    recordUsage = async () => {},
     onChildSession = async () => {},
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   }) {
@@ -117,6 +122,7 @@ export class EveRelay {
     this.items = items;
     this.emit = emit;
     this.audit = audit;
+    this.recordUsage = recordUsage;
     this.onChildSession = onChildSession;
     this.sleep = sleep;
     /** @type {Map<string, {controller: AbortController, again: boolean, promise: Promise<void>}>} */
@@ -170,7 +176,14 @@ export class EveRelay {
 
   async _read(chatId, entry) {
     const { signal } = entry.controller;
-    const { agent, sessionId, cursor: storedCursor, turn, parentChatId } = await this.store.load(chatId);
+    const {
+      agent,
+      agentName = agent,
+      sessionId,
+      cursor: storedCursor,
+      turn,
+      parentChatId,
+    } = await this.store.load(chatId);
     if (!sessionId) throw new Error(`chat ${chatId} has no eve session to read`);
 
     let state = restoreTurn(turn);
@@ -231,7 +244,9 @@ export class EveRelay {
             }
             const result = reduceEvent(state, event);
             state = result.state;
-            for (const effect of result.effects) await this._apply(chatId, effect, { parentChatId });
+            for (const effect of result.effects) {
+              await this._apply(chatId, effect, { parentChatId, agentName, sessionId });
+            }
             publish();
 
             const changed = result.effects.length > 0 || event.type === 'content.completed';
@@ -284,8 +299,23 @@ export class EveRelay {
     return failed;
   }
 
-  async _apply(chatId, effect, { parentChatId = null } = {}) {
+  async _apply(chatId, effect, { parentChatId = null, agentName = null, sessionId = null } = {}) {
     switch (effect.kind) {
+      case 'usage':
+        await this.recordUsage({
+          chatId,
+          turnId: effect.turnId,
+          usage: effect.usage,
+          // eve gives a model run no global id: its place in the stream is one, and a replay repeats it.
+          responseId: `${sessionId}:${effect.position}`,
+          provider: 'eve',
+          model: effect.model,
+          agent: agentName,
+          latencyMs: effect.latencyMs,
+          once: true,
+        });
+        break;
+
       case 'child_session':
         await this.onChildSession(chatId, effect);
         break;

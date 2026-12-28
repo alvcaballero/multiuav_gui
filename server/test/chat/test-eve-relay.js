@@ -14,7 +14,17 @@ const CHAT = 'chat_test';
 const makeRelay = ({ records = [], hang = false, cutAt = [], throwOnOpen = null, saved = {} } = {}) => {
   const script = { records, hang, cutAt: [...cutAt], throwOnOpen };
   const calls = { opens: [], sleeps: [] };
-  const out = { items: [], errors: [], busy: [], activity: [], requested: [], resolved: [], audit: [], briefs: [] };
+  const out = {
+    items: [],
+    errors: [],
+    busy: [],
+    activity: [],
+    requested: [],
+    resolved: [],
+    audit: [],
+    briefs: [],
+    usage: [],
+  };
   const stored = { agent: 'assistant', sessionId: 'session_1', cursor: null, turn: null, ...saved };
 
   const relay = new EveRelay({
@@ -43,6 +53,7 @@ const makeRelay = ({ records = [], hang = false, cutAt = [], throwOnOpen = null,
       approvalResolved: (chatId, resolutions) => out.resolved.push(...resolutions),
     },
     audit: { recordSafe: async (row) => out.audit.push(row) },
+    recordUsage: async (entry) => out.usage.push(entry),
     sleep: async (ms) => calls.sleeps.push(ms),
   });
 
@@ -76,6 +87,73 @@ describe('EveRelay — a turn with an MCP call (real capture, eve 1.21)', () => 
     // The capture ends with one commit holding turn.settled AND delivery.settled: the reader stops
     // at the first, so the cursor points at the second, not past the line.
     assert.deepEqual(stored.cursor, { line: lineCount(records) - 1, index: 1 });
+  });
+});
+
+describe('EveRelay — tokens and the reason of a failure', () => {
+  it('records every model run of a real capture, with its model and an id that a replay repeats', async () => {
+    const records = loadEveRecords('turn-tools');
+    const spent = records.flatMap((r) => r.facts ?? []).filter((f) => f.type === 'usage.recorded');
+    assert.ok(spent.length > 0, 'the capture must carry usage for this to mean anything');
+
+    const first = makeRelay({ records });
+    await withTimeout(first.relay.ensure(CHAT));
+    const replay = makeRelay({ records });
+    await withTimeout(replay.relay.ensure(CHAT));
+
+    const { usage } = first.out;
+    assert.deepEqual(
+      usage.map((u) => u.usage.raw),
+      spent.map((f) => f.data.usage)
+    );
+    assert.equal(usage[0].usage.total, spent[0].data.usage.inputTokens + spent[0].data.usage.outputTokens);
+    assert.ok(usage.every((u) => u.model && u.agent === 'assistant' && u.provider === 'eve' && u.once));
+    assert.ok(usage.every((u) => u.latencyMs >= 0 && u.latencyMs !== null));
+    assert.equal(new Set(usage.map((u) => u.responseId)).size, usage.length, 'one id per run');
+    assert.deepEqual(
+      replay.out.usage.map((u) => u.responseId),
+      usage.map((u) => u.responseId)
+    );
+  });
+
+  it('keeps the usage of something that is not the model run in progress, without guessing its model', async () => {
+    const records = [
+      eveLine('turn.started', { turnId: 't' }),
+      eveLine('model.started', { runId: 'r1', modelId: 'm', attempt: 0 }),
+      eveLine('usage.recorded', {
+        kind: 'model',
+        owner: { changeId: 'c1' },
+        usage: { inputTokens: 5, outputTokens: 2 },
+      }),
+      eveLine('turn.settled', { turnId: 't', outcome: 'completed' }),
+    ];
+    const { relay, out } = makeRelay({ records });
+    await withTimeout(relay.ensure(CHAT));
+    assert.equal(out.usage.length, 1);
+    assert.equal(out.usage[0].model, null);
+    assert.equal(out.usage[0].latencyMs, null);
+    assert.equal(out.usage[0].turnId, 'no_turn');
+    assert.equal(out.usage[0].usage.total, 7);
+  });
+
+  it('stores why a turn failed and forgets it when the next one starts', async () => {
+    const failed = [
+      eveLine('turn.started', { turnId: 't' }),
+      eveLine('turn.settled', { turnId: 't', outcome: 'failed', error: { message: 'model overloaded' } }),
+    ];
+    const { relay, script, stored } = makeRelay({ records: failed });
+    await withTimeout(relay.ensure(CHAT));
+    assert.equal(stored.turn.phase, TURN_PHASE.FAILED);
+    assert.equal(stored.turn.error, 'model overloaded');
+
+    script.records = [
+      ...failed,
+      eveLine('turn.started', { turnId: 't2' }),
+      eveLine('turn.settled', { turnId: 't2', outcome: 'completed' }),
+    ];
+    await withTimeout(relay.ensure(CHAT));
+    assert.equal(stored.turn.phase, TURN_PHASE.COMPLETED);
+    assert.equal(stored.turn.error, null);
   });
 });
 

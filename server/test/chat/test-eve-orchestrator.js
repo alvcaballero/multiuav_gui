@@ -202,3 +202,46 @@ describe('EveOrchestrator.getPendingApprovals', () => {
     assert.deepEqual(await EveOrchestrator.getPendingApprovals(CHAT), []);
   });
 });
+
+describe('EveOrchestrator.getTurnStatus', () => {
+  const statusWith = async (t, stored) => {
+    t.mock.method(EveOrchestrator, 'resumeChat', async () => {});
+    deps.store = {
+      load: async () => ({ agentName: 'planner_sandbox', sessionId: 'session_1', turn: null, ...stored }),
+    };
+    return EveOrchestrator.getTurnStatus(CHAT);
+  };
+
+  it('says how the last turn ended, with the reason and the session', async (t) => {
+    assert.deepEqual(await statusWith(t, { turn: { phase: 'failed', error: 'model overloaded' } }), {
+      status: 'error',
+      error: 'model overloaded',
+      agent: 'planner_sandbox',
+      sessionId: 'session_1',
+    });
+    for (const [phase, status] of [
+      ['completed', 'done'],
+      ['cancelled', 'cancelled'],
+      ['awaiting_input', 'waiting'],
+      ['running', 'running'],
+    ]) {
+      assert.equal((await statusWith(t, { turn: { phase } })).status, status);
+    }
+  });
+
+  it('is idle when nothing was ever sent', async (t) => {
+    assert.equal((await statusWith(t, { sessionId: null })).status, 'idle');
+  });
+
+  it('is running while a reader works, though the stored turn is still the previous one', async (t) => {
+    running = true;
+    const status = await statusWith(t, { turn: { phase: 'failed', error: 'the previous turn' } });
+    assert.equal(status.status, 'running');
+    assert.equal(status.error, null);
+  });
+
+  it('a child parked on a person is waiting, though its reader never stops', async (t) => {
+    running = true;
+    assert.equal((await statusWith(t, { parentChatId: 'p', turn: { phase: 'awaiting_input' } })).status, 'waiting');
+  });
+});

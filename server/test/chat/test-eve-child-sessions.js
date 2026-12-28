@@ -4,6 +4,7 @@ import sequelize from '../../common/sequelize.js';
 import { ChatHistoryManager } from '../../models/chat/chatHistoryManager.js';
 import { EveOrchestrator, eveRelay } from '../../models/chat/eve/eveOrchestrator.js';
 import { MessageOrchestrator } from '../../models/chat/legacy/chat.js';
+import { chatController } from '../../controllers/chat.js';
 import { eveLine, fakeStream, lineCount, loadEveRecords } from '../helpers/eveStream.js';
 
 describe('Eve child sessions through the bridge and SQL history', () => {
@@ -17,6 +18,8 @@ describe('Eve child sessions through the bridge and SQL history', () => {
   before(async () => {
     await sequelize.models.Chat.sync();
     await sequelize.models.ChatMessage.sync();
+    await sequelize.models.ChatUsage.sync();
+    await sequelize.models.ChatToolRun.sync();
     parent = await ChatHistoryManager.createChat('new Eve parent', {
       engine: 'eve',
       eveAgent: 'assistant',
@@ -123,5 +126,55 @@ describe('Eve child sessions through the bridge and SQL history', () => {
     assert.equal((await EveOrchestrator.listChildSessions(parent.id))[0].status, 'waiting');
     await ChatHistoryManager.updateChat(childId, { metadata: { eveTurn: { phase: 'failed' } } });
     assert.equal((await EveOrchestrator.listChildSessions(parent.id))[0].status, 'error');
+  });
+
+  it('serves the tokens of a real turn over HTTP handlers, once even if the stream is read twice', async () => {
+    const records = loadEveRecords('turn-tools');
+    const spent = records.flatMap((r) => r.facts ?? []).filter((f) => f.type === 'usage.recorded');
+    const sum = (key) => spent.reduce((total, f) => total + f.data.usage[key], 0);
+    const chat = await ChatHistoryManager.createChat('usage', {
+      engine: 'eve',
+      eveAgent: 'planner_tools',
+      sessionId: 'session_usage',
+    });
+    const childClient = eveRelay.client;
+    eveRelay.client = { streamEvents: fakeStream({ records }) };
+    const get = async (handler) => {
+      const res = { json: (body) => ((res.body = body), res), status: (code) => ((res.code = code), res) };
+      await handler({ params: { chatId: chat.id }, query: {} }, res);
+      return res;
+    };
+
+    try {
+      await eveRelay.ensure(chat.id);
+      // A crash before the cursor was saved: the whole stream is read again.
+      await ChatHistoryManager.updateChat(chat.id, { metadata: { eveTurn: null, eveCursor: null } });
+      await eveRelay.ensure(chat.id);
+
+      const { body } = await get(chatController.getChatUsage);
+      assert.equal(body.requestCount, spent.length);
+      assert.equal(body.totals.input, sum('inputTokens'));
+      assert.equal(body.totals.output, sum('outputTokens'));
+      assert.equal(body.totals.cached, sum('cacheReadTokens'));
+      assert.equal(body.requests[0].agent, 'planner_tools');
+
+      assert.deepEqual((await get(chatController.getChatStatus)).body, {
+        chatId: chat.id,
+        engine: 'eve',
+        status: 'done',
+        error: null,
+        agent: 'planner_tools',
+        sessionId: 'session_usage',
+      });
+    } finally {
+      eveRelay.client = childClient;
+    }
+  });
+
+  it('a legacy chat has no turn status to give: 501', async () => {
+    const chat = await ChatHistoryManager.createChat('legacy', {});
+    const res = { json: (body) => ((res.body = body), res), status: (code) => ((res.code = code), res) };
+    await chatController.getChatStatus({ params: { chatId: chat.id } }, res);
+    assert.equal(res.code, 501);
   });
 });

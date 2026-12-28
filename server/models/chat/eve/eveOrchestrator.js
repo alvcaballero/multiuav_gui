@@ -13,7 +13,7 @@ import {
 } from '../chatEvents.js';
 import { EveDefaultAgent } from '../../../config/config.js';
 import { chatLogger } from '../../../common/logger.js';
-import { APPROVE_OPTION_ID, TURN_PHASE } from './eveEvents.js';
+import { APPROVE_OPTION_ID, statusOfPhase, TURN_PHASE } from './eveEvents.js';
 import { createHash } from 'node:crypto';
 
 /**
@@ -28,6 +28,8 @@ const store = {
     const metadata = await ChatHistoryManager.getChatMetadata(chatId);
     return {
       agent: metadata.eveAgent ?? EveDefaultAgent,
+      // A child runs on its parent's endpoint (`eveAgent`) but is another agent
+      agentName: metadata.eveAgentName ?? metadata.eveAgent ?? EveDefaultAgent,
       sessionId: metadata.sessionId ?? null,
       cursor: metadata.eveCursor ?? null,
       turn: metadata.eveTurn ?? null,
@@ -56,6 +58,7 @@ export const eveRelay = new EveRelay({
     approvalResolved: emitToolApprovalResolved,
   },
   audit: InputAudit,
+  recordUsage: (entry) => ChatHistoryManager.recordUsage(entry),
 });
 
 /**
@@ -135,22 +138,38 @@ export class EveOrchestrator {
     );
     for (const chat of children) await this.resumeChat(chat.id);
     return children.map((chat) => {
-      const phase = chat.metadata.eveTurn?.phase;
+      const status = statusOfPhase(chat.metadata.eveTurn?.phase);
       return {
         chatId: chat.id,
         parentChatId,
         agentType: chat.metadata.eveAgentName ?? 'Subagent',
         createdAt: chat.createdAt,
-        status:
-          phase === TURN_PHASE.FAILED
-            ? 'error'
-            : phase === TURN_PHASE.AWAITING_INPUT
-              ? 'waiting'
-              : !phase || phase === TURN_PHASE.RUNNING
-                ? 'running'
-                : 'done',
+        // The subagent listing has no word for a cancelled one: it is over
+        status: status === 'cancelled' ? 'done' : status,
       };
     });
+  }
+
+  /**
+   * How the chat's last turn is going, or how it ended: what a program that is not listening to the
+   * WebSocket polls (the mission evaluator). `error` is why it failed; the chat history does not have it.
+   *
+   * The stored turn lags behind a message just sent (it still says how the PREVIOUS turn ended until the
+   * reader sees the new one start), so a chat with a message on its way or a reader at work is `running`
+   * whatever is stored. A child's reader does not stop when it parks (see `EveRelay._read`), so for a
+   * child a stored `waiting` is current.
+   *
+   * @param {string} chatId
+   * @returns {Promise<{status: 'idle'|'running'|'waiting'|'done'|'error'|'cancelled', error: ?string, agent: string, sessionId: ?string}>}
+   *   `idle` = nothing was ever sent. `sessionId` is eve's (it names the planner's sandbox dump)
+   */
+  static async getTurnStatus(chatId) {
+    await this.resumeChat(chatId);
+    const { agentName, sessionId, turn, parentChatId } = await deps.store.load(chatId);
+    const stored = sessionId ? statusOfPhase(turn?.phase) : 'idle';
+    const working = sending.has(chatId) || deps.relay.isRunning(chatId);
+    const status = working && !(parentChatId && stored === 'waiting') ? 'running' : stored;
+    return { status, error: status === 'error' ? (turn?.error ?? null) : null, agent: agentName, sessionId };
   }
 
   /**
