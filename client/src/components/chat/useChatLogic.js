@@ -5,6 +5,7 @@ import { sendChatMessage } from '../../common/util/sendChatMessage';
 import { cancelChatMessage } from '../../common/util/cancelChatMessage';
 import { fetchPendingApprovals } from '../../common/util/toolApproval';
 import { createChatBody, resolveDraftAgent, sameAgent } from '../../common/util/chatAgents';
+import { eveModelLabel } from '../../common/util/chatUsage';
 import useChatUsage from './useChatUsage';
 
 const EMPTY_MESSAGES = [];
@@ -70,17 +71,16 @@ const useChatLogic = (open = true, options = {}) => {
     : (draftAgent?.engine ?? 'legacy');
   const llmProvider = useSelector((state) => state.session.server?.llmProvider ?? null);
   const llmModel = useSelector((state) => state.session.server?.llmModel ?? null);
-  const describeAgent = (chat) => {
+  const describeAgent = (chat, eveModel = null) => {
     const engine = (chat ?? draftAgent)?.engine === 'eve' ? 'eve' : 'legacy';
     const name = chat ? chat.agent : draftAgent?.name;
     return engine === 'eve'
-      ? { name: name ?? 'agent', model: 'eve' }
+      ? { name: name ?? 'agent', model: eveModelLabel(eveModel) }
       : {
           name: name ?? agentCatalog?.default ?? 'default',
           model: [llmProvider, llmModel].filter(Boolean).join(' · ') || null,
         };
   };
-  const agentInfo = describeAgent(activeChat);
   // Starter prompts of the agent that answers (an eve agent has none: eve does not describe its agents).
   const answering = activeChat ? { name: activeChat.agent, engine: activeEngine } : draftAgent;
   const suggestions =
@@ -337,6 +337,8 @@ const useChatLogic = (open = true, options = {}) => {
     ...subagents.map((subagent) => subagent.status),
   ].join('|');
   const usage = useChatUsage(activeChatId, usageRevision, open);
+  // eve reports the model with each request it makes, so the usage is where the client learns it.
+  const agentInfo = describeAgent(activeChat, usage?.model);
 
   useEffect(() => {
     if (open) fetchAvailableChats();

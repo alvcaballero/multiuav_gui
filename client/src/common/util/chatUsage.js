@@ -11,11 +11,32 @@ export const formatTokens = (count) => compact.format(count ?? 0);
 export const cachedPercent = ({ input, cached }) =>
   input > 0 ? Math.round((cached / input) * 100) : 0;
 
+/** From here on the context is shown as a warning. */
+const CONTEXT_WARNING_PERCENT = 80;
+
+/** How full the context is; `percent` is null when the limit of the model is not known. */
+const summarizeContext = (context) => {
+  if (!context) return null;
+  const { tokens, limit } = context;
+  const percent = limit ? Math.round((tokens / limit) * 100) : null;
+  const warning = percent !== null && percent >= CONTEXT_WARNING_PERCENT;
+  return { tokens, limit, percent, warning };
+};
+
+/**
+ * The model of an eve chat, as the agent label shows it: 'openai/gpt-5.1' → 'eve · openai · gpt-5.1'.
+ * eve says which model runs only when it runs, so a chat with no request yet is just 'eve'. Only the first slash
+ * separates: the name of a local model may have its own.
+ * @param {?string} model - `provider/model`
+ */
+export const eveModelLabel = (model) =>
+  ['eve', model?.replace('/', ' · ')].filter(Boolean).join(' · ');
+
 /**
  * What the usage chip and its popover show.
  * @param {{totals: object, subagents?: object, turns?: Array<object>} | null} usage - the endpoint's answer
  * @returns {?object} null when nothing was recorded (a new chat, or one from before usage was stored).
- *   `total` and `requests` include the subagents; `input`, `output` and `turns` are the chat's own.
+ *   `total` and `requests` include the subagents; `input`, `output`, `context` and `turns` are the chat's own.
  */
 export const summarizeUsage = (usage) => {
   if (!usage) return null;
@@ -31,6 +52,8 @@ export const summarizeUsage = (usage) => {
     output: totals.output,
     reasoning: totals.reasoning,
     subagents: subagents?.total > 0 ? { total: subagents.total, chats: subagents.chats } : null,
+    context: summarizeContext(usage.context),
+    model: usage.context?.model ?? null, // the one that answered last
     // Numbered in the order they ran, shown newest first.
     turns: turns.map((turn, index) => ({ ...turn, number: index + 1 })).reverse(),
   };

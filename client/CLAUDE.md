@@ -517,7 +517,9 @@ Stopped icon. Busy/activity are transient and are not rehydrated on reload; pend
 are restored from the server. Stop cancels chat processing, not already dispatched vehicle commands.
 
 What answers the open chat is shown in the composer and in the assistant label of the thread (`agentInfo` in
-`useChatLogic`): `eve · <agent>`, or `<agent profile> · <provider> · <model>` for the legacy engine. `chat.agent`
+`useChatLogic`): `<agent> · eve · <provider> · <model>`, or `<agent profile> · <provider> · <model>` for the legacy
+engine. eve names its model only when it runs (`model.started`, stored with the usage of the request), so an eve chat
+says just `eve` until its first answer (`eveModelLabel`, from the last request in `/usage`). `chat.agent`
 is the eve agent or the legacy profile (`agents/*.md`, `default` when none was chosen); the server state's
 `llmModel` is the model really in use, which is the handler's default when `LLM_MODEL` is empty.
 It is a label, not a status: nothing is probed (the list of eve agents is what `EVE_AGENTS` says, not what is alive).
@@ -529,7 +531,9 @@ fixed when it is created. A connection problem shows up when a message is sent, 
 popover splits it into input (with its cached share), output, subagents and turns. `useChatUsage` reads
 `GET /chats/:chatId/usage?detail=turns` when a message arrives, the turn ends or a subagent changes state — no
 polling, because the server stores the usage of a request before it sends its messages. No chip when nothing was
-recorded. No cost in money: there is no price table.
+recorded. No cost in money: there is no price table. **Context** is another number: what the last request sent
+against the model's input limit (the server's `contextWindow.js`). From 80% it turns amber and the chip gets a dot;
+with a model whose limit is not known, only the tokens.
 
 ### The assistant panel (design handoff "AI Assistant Panel")
 

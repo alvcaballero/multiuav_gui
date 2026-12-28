@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Box, ButtonBase, Popover, Tooltip, Typography } from '@mui/material';
+import { Box, ButtonBase, LinearProgress, Popover, Tooltip, Typography } from '@mui/material';
 import DataUsageIcon from '@mui/icons-material/DataUsage';
 import { kickerSx, titleBarButtonSx } from './chatTheme';
 import { cachedPercent, formatTokens } from '../../common/util/chatUsage';
@@ -15,6 +15,34 @@ const UsageRow = ({ label, value, detail, strong }) => (
     >
       {value}
     </Typography>
+  </Box>
+);
+
+/** What the last request sent, against the most the model takes: how much room the chat has left. */
+const ContextRow = ({ context }) => (
+  <Box
+    sx={{
+      mt: 0.5,
+      py: 0.5,
+      borderTop: 1,
+      borderColor: 'divider',
+      ...(context.warning && { bgcolor: 'warning.tint', color: 'warning.text' }),
+    }}
+  >
+    <UsageRow
+      label="Context"
+      detail={context.limit ? `of ${formatTokens(context.limit)} (${context.percent}%)` : null}
+      value={formatTokens(context.tokens)}
+    />
+    {context.percent !== null && (
+      <LinearProgress
+        variant="determinate"
+        aria-label="Context used"
+        value={Math.min(context.percent, 100)}
+        color={context.warning ? 'warning' : 'primary'}
+        sx={{ mx: 1, mt: 0.25, borderRadius: '2px' }}
+      />
+    )}
   </Box>
 );
 
@@ -61,6 +89,15 @@ const ChatUsageMenu = ({ usage }) => {
           <Box component="span" sx={{ fontWeight: 500 }}>
             {total}
           </Box>
+          {usage.context?.warning && (
+            <Box
+              component="span"
+              role="img"
+              aria-label="Context almost full"
+              title="Context almost full"
+              sx={{ width: 6, height: 6, bgcolor: 'warning.main', borderRadius: '50%' }}
+            />
+          )}
           {/* No chevron: with the subagents button beside it, the title would not fit the drawer. */}
         </ButtonBase>
       </Tooltip>
@@ -96,6 +133,7 @@ const ChatUsageMenu = ({ usage }) => {
           />
         )}
         <UsageRow strong label="Total" detail={plural(usage.requests, 'request')} value={total} />
+        {usage.context && <ContextRow context={usage.context} />}
 
         {usage.turns.length > 0 && (
           <>

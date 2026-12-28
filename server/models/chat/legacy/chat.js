@@ -13,6 +13,7 @@ import {
 } from './toolApproval.js';
 import { TurnContext } from './turnContext.js';
 import { ChatHistoryManager } from '../chatHistoryManager.js';
+import { contextOf } from '../contextWindow.js';
 import {
   emitAssistantError,
   emitAssistantNotice,
@@ -1166,16 +1167,16 @@ export class MessageOrchestrator {
    * Token usage of a chat: per-LLM-call detail, per-turn breakdown and totals.
    * One turn = one user message, which can span many LLM requests
    * (the initial call plus every tool loop iteration).
-   * `subagents` is what its subagents spent, NOT included in `totals`.
+   * `subagents` is what its subagents spent, NOT included in `totals`; `context` how full its context is.
    * @param {string} chatId
-   * @returns {Promise<{totals: object, turns: Array, requests: Array, tools: Array, subagents: object}>}
+   * @returns {Promise<{totals: object, turns: Array, requests: Array, tools: Array, subagents: object, context: ?object}>}
    */
   static async getUsage(chatId) {
     const [usage, subagents] = await Promise.all([
       ChatHistoryManager.getUsageForChat(chatId),
       ChatHistoryManager.getSubagentUsage(chatId),
     ]);
-    return { ...usage, subagents };
+    return { ...usage, subagents, context: contextOf(usage.requests) };
   }
 
   /**

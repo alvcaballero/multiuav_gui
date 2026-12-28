@@ -175,6 +175,8 @@ export class chatController {
    * Token usage at three levels: `requests` (one entry per LLM call — the raw
    * numbers), `turns` (one per user message) and `totals` (whole chat).
    * `subagents` is what its subagents spent, which `totals` does NOT include;
+   * `context` is what its last request sent and the most its model takes
+   * (`limit`, null when unknown); null when there was no request yet;
    * `tools` is one entry per tool call (duration, status, kind of error).
    * Query: ?detail=totals | turns | full (default, the only one with `requests`
    * and `tools`). Use a narrower detail on long chats, where those can be
@@ -185,11 +187,12 @@ export class chatController {
     const { detail = 'full' } = req.query;
 
     try {
-      const { totals, turns, requests, tools, subagents } = await MessageOrchestrator.getUsage(chatId);
+      const { totals, turns, requests, tools, subagents, context } = await MessageOrchestrator.getUsage(chatId);
       res.json({
         chatId,
         totals,
         subagents,
+        context,
         turnCount: turns.length,
         requestCount: requests.length,
         ...(detail === 'totals' ? {} : { turns }),

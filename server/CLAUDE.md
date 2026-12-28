@@ -1064,7 +1064,7 @@ Where a file lives says which engine it belongs to (the engines are explained be
 | ------ | ---- | ----- |
 | `legacy/` | the engine the GCS runs itself: its LLM turn loop, tools and approvals | `chat.js` (`MessageOrchestrator`), `mcpClient.js`, `toolApproval.js`, `toolApprovalStore.js`, `approvalSweeper.js`, `subAgentManager.js`, `subAgentRegistry.js`, `subAgentSweeper.js`, `turnContext.js`, `allowedTools.js`, `runRecord.js`, `handlers/` (the LLM providers) |
 | `eve/` | the bridge to an eve agent, which runs its own loop | `eveClient.js`, `eveEvents.js`, `eveRelay.js`, `eveOrchestrator.js` |
-| root | what BOTH engines use, and the registries that tell them apart | `chatHistoryManager.js`, `chatEvents.js`, `inputAudit.js`, `messageProjection.js` (stores and events); `chatEngines.js`, `chatAgentRegistry.js` (registries) |
+| root | what BOTH engines use, and the registries that tell them apart | `chatHistoryManager.js`, `chatEvents.js`, `inputAudit.js`, `messageProjection.js` (stores and events); `contextWindow.js` (model limits); `chatEngines.js`, `chatAgentRegistry.js` (registries) |
 | `agents/` | the legacy agent profiles (`*.md`). Stays at the root: other repos name this path (`mcp_server`, `llm_mission_evaluator`, `gcs_eevee_assistant`) | `index.js`, `*.md` |
 
 A file that both engines import goes in the root, never in one engine's folder; `legacy/` and `eve/` never import each other (they meet in `chatEngines.js` and in the controller). The names below are given without their folder.
@@ -1082,6 +1082,7 @@ A file that both engines import goes in the root, never in one engine's folder; 
 - **Chat history** (`chatHistoryManager.js`, `messageProjection.js`; `legacy/turnContext.js` builds each turn's context from it): persistence and per-provider message-shape projection, so history stored once in DB can be replayed into any provider's expected format
 - **MCP Client** (`mcpClient.js`): Model Context Protocol client for UAV-specific tools, backed by the `mcp_server/` submodule
 - **Usage tracking** (`chatEvents.js` + `ChatUsage` model): token usage tracked per request/turn/chat
+- **Context window** (`contextWindow.js`): `context` in `GET /chats/:chatId/usage` is the input of the LAST request (the totals add the same context once per request) and the model's input limit. The limits are a table by model name: add the new model there, a missing one is `limit: null`. It only informs: the legacy engine never compacts, it sends the WHOLE history (`_runTurn`), and a request over the limit is the provider's error. eve compacts on its own
 
 **MCP Server Integration:**
 The project includes an external MCP server as a git submodule (`mcp_server/`):
