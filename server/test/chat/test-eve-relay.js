@@ -136,6 +136,24 @@ describe('EveRelay — tokens and the reason of a failure', () => {
     assert.equal(out.usage[0].usage.total, 7);
   });
 
+  it('leaves out what a subagent spent: its own chat has it, and counting it here would count it twice', async () => {
+    const usage = { inputTokens: 900, outputTokens: 90 };
+    const records = [
+      eveLine('turn.started', { turnId: 't' }),
+      eveLine('model.started', { runId: 'r1', modelId: 'm', attempt: 0 }),
+      eveLine('usage.recorded', { kind: 'model', owner: { runId: 'r1' }, usage: { inputTokens: 5, outputTokens: 2 } }),
+      eveLine('usage.recorded', { kind: 'delegated', owner: { callId: 'c1' }, usage }),
+      eveLine('usage.recorded', { kind: 'delegated-late', usage }),
+      eveLine('turn.settled', { turnId: 't', outcome: 'completed' }),
+    ];
+    const { relay, out } = makeRelay({ records });
+    await withTimeout(relay.ensure(CHAT));
+    assert.deepEqual(
+      out.usage.map((u) => u.usage.total),
+      [7]
+    );
+  });
+
   it('stores why a turn failed and forgets it when the next one starts', async () => {
     const failed = [
       eveLine('turn.started', { turnId: 't' }),

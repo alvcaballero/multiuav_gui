@@ -1186,6 +1186,8 @@ package), so nothing fails to compile when eve's protocol moves: an eve upgrade 
   `<sessionId>:<line>:<index>`, which makes a replayed fact a no-op (`recordUsage({once: true})`). eve's
   `inputTokens` includes the cached ones. A parent's `totals` do NOT include its children's (each child chat has
   its own): `subagents` in the same answer is their sum, at any depth, for both engines (`getSubagentUsage`).
+  eve also reports on the parent what a delegated call spent (`owner: {callId}`, `delegated-late`): `eveEvents.js`
+  drops those, or they would count twice.
   Chats from before this have no rows (not backfilled).
 - **How a turn ended:** `GET /api/chat/chats/:chatId/status` → `{ status, error, agent, sessionId }`
   (`EveOrchestrator.getTurnStatus`): `idle | running | waiting | done | error | cancelled`. For programs that poll

@@ -337,6 +337,8 @@ export function reduceEvent(state, event) {
 
     case 'usage.recorded': {
       if (!data.usage) return { state, effects: [] };
+      // What a subagent spent, repeated on its parent: the child chat already has those tokens as its own.
+      if (data.owner?.callId || data.kind === 'delegated-late') return { state, effects: [] };
       const run = state.modelRun && state.modelRun.runId === data.owner?.runId ? state.modelRun : null;
       return {
         state,
