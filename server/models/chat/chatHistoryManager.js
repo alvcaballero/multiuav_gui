@@ -256,6 +256,51 @@ export class ChatHistoryManager {
   }
 
   /**
+   * What the subagents of a chat spent, at any depth, added up. A subagent is a chat of its own, so none of this is
+   * in `getUsageForChat(chatId)`. A soft-deleted subagent still counts: its tokens were spent.
+   * @param {string} chatId
+   * @returns {Promise<{chats: number, input: number, cached: number, output: number, reasoning: number, total: number, requests: number}>}
+   *   `chats`: how many subagents there are, those with no recorded usage included
+   */
+  static async getSubagentUsage(chatId) {
+    const usage = { chats: 0, input: 0, cached: 0, output: 0, reasoning: 0, total: 0, requests: 0 };
+    try {
+      // Not `raw`: sqlite would hand `metadata` over as unparsed text.
+      const chats = await sequelize.models.Chat.findAll({ attributes: ['id', 'metadata'] });
+      const childrenOf = new Map();
+      for (const { id, metadata } of chats) {
+        const parent = metadata?.parentChatId;
+        if (parent) childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), id]);
+      }
+
+      // A Set is walked in insertion order, additions included: this visits the whole tree, each chat once.
+      const family = new Set([chatId]);
+      for (const id of family) (childrenOf.get(id) ?? []).forEach((child) => family.add(child));
+      family.delete(chatId);
+      if (family.size === 0) return usage;
+
+      const rows = await sequelize.models.ChatUsage.findAll({
+        attributes: ['inputTokens', 'cachedTokens', 'outputTokens', 'reasoningTokens', 'totalTokens'],
+        where: { chatId: [...family] },
+        raw: true,
+      });
+      usage.chats = family.size;
+      for (const r of rows) {
+        usage.input += r.inputTokens || 0;
+        usage.cached += r.cachedTokens || 0;
+        usage.output += r.outputTokens || 0;
+        usage.reasoning += r.reasoningTokens || 0;
+        usage.total += r.totalTokens || 0;
+        usage.requests += 1;
+      }
+      return usage;
+    } catch (error) {
+      chatLogger.error('Error reading the token usage of the subagents:', error);
+      return usage;
+    }
+  }
+
+  /**
    * Creates a chat item and persists to database
    * @param {string} chatId - Chat identifier
    * @param {string} from - Message sender ('user', 'assistant', 'system')

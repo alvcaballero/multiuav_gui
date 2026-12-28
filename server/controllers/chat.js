@@ -174,22 +174,26 @@ export class chatController {
    * GET /api/chat/chats/:chatId/usage
    * Token usage at three levels: `requests` (one entry per LLM call — the raw
    * numbers), `turns` (one per user message) and `totals` (whole chat).
-   * Query: ?detail=totals | turns | full (default). Use a narrower detail on
-   * long chats, where `requests` can be hundreds of entries.
+   * `subagents` is what its subagents spent, which `totals` does NOT include;
+   * `tools` is one entry per tool call (duration, status, kind of error).
+   * Query: ?detail=totals | turns | full (default, the only one with `requests`
+   * and `tools`). Use a narrower detail on long chats, where those can be
+   * hundreds of entries.
    */
   static async getChatUsage(req, res) {
     const { chatId } = req.params;
     const { detail = 'full' } = req.query;
 
     try {
-      const { totals, turns, requests } = await MessageOrchestrator.getUsage(chatId);
+      const { totals, turns, requests, tools, subagents } = await MessageOrchestrator.getUsage(chatId);
       res.json({
         chatId,
         totals,
+        subagents,
         turnCount: turns.length,
         requestCount: requests.length,
         ...(detail === 'totals' ? {} : { turns }),
-        ...(detail === 'full' ? { requests } : {}),
+        ...(detail === 'full' ? { requests, tools } : {}),
       });
     } catch (error) {
       logger.error('Error getting chat usage:', error);

@@ -18,6 +18,7 @@ import { freezeToolCall } from '../../models/chat/legacy/toolApproval.js';
 import { MessageOrchestrator, legacyDeps } from '../../models/chat/legacy/chat.js';
 import { SubAgentManager } from '../../models/chat/legacy/subAgentManager.js';
 import { registerSubAgent, getSubAgent, removeSubAgent } from '../../models/chat/legacy/subAgentRegistry.js';
+import { chatController } from '../../controllers/chat.js';
 import { eventBus, EVENTS } from '../../common/eventBus.js';
 import { MCPenable, TOOL_APPROVAL_ENFORCE } from '../../config/config.js';
 
@@ -357,6 +358,50 @@ describe('run record in the database', () => {
       report.tools.map(({ name, status, durationMs, errorType }) => ({ name, status, durationMs, errorType })),
       [{ name: 'get_devices', status: 'error', durationMs: 80, errorType: 'connection' }]
     );
+  });
+
+  it('serves what the subagents spent apart from the totals of the chat, and the tools only in full detail', async () => {
+    const { id: root } = await ChatHistoryManager.createChat('root', {});
+    const spend = async (chatId, input, cached, output) =>
+      ChatHistoryManager.recordUsage({
+        chatId,
+        turnId: `${chatId}-turn`,
+        usage: { input, cached, output, reasoning: 0, total: input + output },
+      });
+    const child = await ChatHistoryManager.createChat('child', { parentChatId: root });
+    const grandchild = await ChatHistoryManager.createChat('grandchild', { parentChatId: child.id });
+    const stranger = await ChatHistoryManager.createChat('stranger', { parentChatId: 'another-chat' });
+    await spend(root, 100, 50, 10);
+    await spend(child.id, 200, 80, 20);
+    await spend(grandchild.id, 300, 0, 30);
+    await spend(stranger.id, 9999, 0, 9999);
+    await ChatHistoryManager.recordToolRun({ chatId: root, turnId: 't', callId: 'c', toolName: 'x', status: 'ok' });
+
+    const get = async (chatId, query = {}) => {
+      const res = { json: (body) => ((res.body = body), res), status: (code) => ((res.code = code), res) };
+      await chatController.getChatUsage({ params: { chatId }, query }, res);
+      return res.body;
+    };
+
+    const full = await get(root);
+    assert.equal(full.totals.total, 110);
+    assert.deepEqual(full.subagents, {
+      chats: 2,
+      input: 500,
+      cached: 80,
+      output: 50,
+      reasoning: 0,
+      total: 550,
+      requests: 2,
+    });
+    assert.equal(full.tools.length, 1);
+
+    const turns = await get(root, { detail: 'turns' });
+    assert.equal(turns.turns.length, 1);
+    assert.equal(turns.subagents.total, 550);
+    assert.ok(!('requests' in turns) && !('tools' in turns));
+
+    assert.equal((await get(grandchild.id)).subagents.chats, 0);
   });
 
   it('keeps a latency even when the provider reported no usage', async () => {
