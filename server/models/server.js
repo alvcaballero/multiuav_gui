@@ -63,7 +63,7 @@ export class serverModel {
       openIdForce: false,
       llmEnabled: LLM,
       llmProvider: LLMProvider,
-      // The model really in use: LLM_MODEL is empty when the provider's default applies.
+      // The model of the default profile (each profile may run on another: `model` in /api/chat/agents and /chats).
       llmModel: MessageOrchestrator.getLLMModel() ?? (LLMModel || null),
       eveEnabled: EveEnable,
       eveDefaultAgent: EveDefaultAgent,

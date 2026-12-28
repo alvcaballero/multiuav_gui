@@ -24,7 +24,7 @@ import {
 } from '../chatEvents.js';
 import { ToolApprovalStore, toInputRequest } from './toolApprovalStore.js';
 import { InputAudit } from '../inputAudit.js';
-import { DEFAULT_AGENT } from '../agents/index.js';
+import { DEFAULT_AGENT, resolveAgent } from '../agents/index.js';
 import { getContextParams, removeSubAgent } from './subAgentRegistry.js';
 import { forceFinishItem, RETRY_AFTER_TOOL_ERROR_MESSAGE } from './handlers/baseLLMhandler.js';
 
@@ -36,6 +36,10 @@ const agentOf = (metadata = {}) =>
   metadata.engine === 'eve'
     ? (metadata.eveAgentName ?? metadata.eveAgent ?? EveDefaultAgent)
     : (metadata.agentProfile ?? DEFAULT_AGENT);
+
+/** The model that will answer a chat. Null for an eve one: eve says it with each request (see `/usage`). */
+const modelOf = (metadata = {}) =>
+  metadata.engine === 'eve' ? null : MessageOrchestrator.getLLMModel(agentOf(metadata));
 
 /** Chats that get a preview line in the list: the history view shows the recent ones. */
 const PREVIEW_CHATS = 60;
@@ -167,12 +171,13 @@ export class MessageOrchestrator {
   }
 
   /**
-   * The model the legacy engine really uses: the configured one, or the default the provider's
-   * handler picked when `LLM_MODEL` is empty (which the config alone cannot tell).
+   * The model the legacy engine runs a profile on. The handler decides it by the profile's `capability`; its own
+   * `model` (`LLM_MODEL`, or the provider's default) is only for a provider that has no model per capability.
+   * @param {string} [profileName]
    * @returns {?string} null while no handler exists
    */
-  static getLLMModel() {
-    return llmHandler?.model ?? null;
+  static getLLMModel(profileName = DEFAULT_AGENT) {
+    return llmHandler?.resolveModelConfig?.(resolveAgent(profileName))?.model ?? llmHandler?.model ?? null;
   }
 
   /**
@@ -1214,6 +1219,7 @@ export class MessageOrchestrator {
           source: 'database',
           engine: dbChat.metadata?.engine === 'eve' ? 'eve' : 'legacy',
           agent: agentOf(dbChat.metadata),
+          model: modelOf(dbChat.metadata),
           parentChatId,
           subagentCount: subagentCounts.get(dbChat.id) ?? 0,
           preview,
@@ -1300,6 +1306,7 @@ export class MessageOrchestrator {
         createdAt: chat.createdAt,
         engine: metadata.engine === 'eve' ? 'eve' : 'legacy',
         agent: agentOf(metadata),
+        model: modelOf(metadata),
       };
     } catch (error) {
       chatLogger.error('Error creating chat:', error);

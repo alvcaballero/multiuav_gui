@@ -123,7 +123,13 @@ export class chatController {
   }
 
   static listAgents(_req, res) {
-    res.json(chatAgents.describe());
+    const catalog = chatAgents.describe();
+    // The registry is only config; which model a legacy profile runs on is known by the handler of the provider.
+    const agents = catalog.agents.map((agent) => ({
+      ...agent,
+      model: agent.engine === 'legacy' ? MessageOrchestrator.getLLMModel(agent.name) : null,
+    }));
+    res.json({ ...catalog, agents });
   }
 
   static async listChats(_req, res) {
@@ -161,7 +167,9 @@ export class chatController {
       } else if (choice.name) {
         logger.info(`Setting agent profile '${choice.name}' for chat ${chat.id}`);
         await setAgentForChat(chat.id, choice.name);
-        chat.agent = choice.name; // createChat answered before the profile was stored
+        // createChat answered before the profile was stored
+        chat.agent = choice.name;
+        chat.model = MessageOrchestrator.getLLMModel(choice.name);
       }
       res.status(201).json(chat);
     } catch (error) {

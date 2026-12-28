@@ -78,7 +78,10 @@ const useChatLogic = (open = true, options = {}) => {
       ? { name: name ?? 'agent', model: eveModelLabel(eveModel) }
       : {
           name: name ?? agentCatalog?.default ?? 'default',
-          model: [llmProvider, llmModel].filter(Boolean).join(' · ') || null,
+          // Each profile runs on the model of its capability; `llmModel` is the default profile's.
+          model:
+            [llmProvider, (chat ?? draftAgent)?.model ?? llmModel].filter(Boolean).join(' · ') ||
+            null,
         };
   };
   // Starter prompts of the agent that answers (an eve agent has none: eve does not describe its agents).

@@ -1266,7 +1266,8 @@ In production eve rejects everything but Vercel OIDC unless the agent's
 `test-chat-create-agent.js`). ONE list of what a person can start a chat with, whatever engine runs it: the legacy profiles a
 user may pick (`userAgents`: `default`, `defaultFast`, `agv`) first, then the eve agents of `EVE_AGENTS` (only with
 `EVE_ENABLE`). `GET /api/chat/agents` → `{ default, defaultEngine, agents: [{ name, engine: 'legacy'|'eve', description,
-suggestions }] }`; eve does not describe its agents, so an eve agent shows only what `EVE_AGENTS` declares next to its URL (`{"monitor": {"url": "…", "description": "…", "suggestions": ["…"]}}`; a plain URL string is still valid and declares nothing: `parseEveAgentsConfig`, `test-eve-agents-config.js`). An agent is
+suggestions, model }] }` (`model`: what a legacy profile runs on, by its `capability`, `getLLMModel(profile)`; also in each row of
+`/chats`. Null for eve, which names it with each request); eve does not describe its agents, so an eve agent shows only what `EVE_AGENTS` declares next to its URL (`{"monitor": {"url": "…", "description": "…", "suggestions": ["…"]}}`; a plain URL string is still valid and declares nothing: `parseEveAgentsConfig`, `test-eve-agents-config.js`). An agent is
 identified by `engine + name`, the two namespaces being separate. `default` is `CHAT_DEFAULT_AGENT`; one that matches no
 agent falls back to the first with a warning. `POST /api/chat/chats` resolves the engine from the agent
 (`chatAgents.choose`): `{ engine:'eve', agent? }` → eve (the eve default when no agent), `{ agentProfile }` → ANY legacy

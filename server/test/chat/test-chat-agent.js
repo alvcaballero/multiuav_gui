@@ -1,7 +1,8 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import sequelize from '../../common/sequelize.js';
-import { MessageOrchestrator } from '../../models/chat/legacy/chat.js';
+import { chatController } from '../../controllers/chat.js';
+import { MessageOrchestrator, legacyDeps } from '../../models/chat/legacy/chat.js';
 import { DEFAULT_AGENT } from '../../models/chat/agents/index.js';
 import { EveDefaultAgent } from '../../config/config.js';
 
@@ -48,5 +49,30 @@ describe('which agent answers a chat (the header label)', () => {
 
   it('knows no model until a handler exists (the header then falls back to the provider alone)', () => {
     assert.equal(MessageOrchestrator.getLLMModel(), null);
+  });
+
+  it('a legacy chat reports the model of its profile, not the one the handler was created with', async () => {
+    legacyDeps.llmHandler = {
+      model: 'base',
+      resolveModelConfig: ({ capability }) => ({ low: { model: 'small' }, high: { model: 'big' } })[capability] ?? {},
+    };
+    try {
+      assert.equal((await make('low', {})).model, 'small');
+      const planner = await make('high', { agentProfile: 'planner' });
+      const agv = await make('no model for its capability', { agentProfile: 'agv' });
+      const eve = await make('eve', { engine: 'eve' });
+
+      const listed = await MessageOrchestrator.listChats();
+      const modelIn = ({ id }) => listed.find((c) => c.id === id).model;
+      assert.deepEqual([planner, agv, eve].map(modelIn), ['big', 'base', null]);
+
+      let body;
+      chatController.listAgents({}, { json: (answer) => (body = answer) });
+      const models = Object.fromEntries(body.agents.map(({ engine, name, model }) => [`${engine}:${name}`, model]));
+      assert.equal(models['legacy:default'], 'small');
+      assert.equal(models['legacy:agv'], 'base');
+    } finally {
+      legacyDeps.llmHandler = null;
+    }
   });
 });

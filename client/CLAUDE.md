@@ -521,7 +521,8 @@ What answers the open chat is shown in the composer and in the assistant label o
 engine. eve names its model only when it runs (`model.started`, stored with the usage of the request), so an eve chat
 says just `eve` until its first answer (`eveModelLabel`, from the last request in `/usage`). `chat.agent`
 is the eve agent or the legacy profile (`agents/*.md`, `default` when none was chosen); the server state's
-`llmModel` is the model really in use, which is the handler's default when `LLM_MODEL` is empty.
+`llmModel` is the default profile's model. Each legacy profile runs on the model of its `capability`, so the label uses
+the `model` of the chat (or of the picked agent, before there is a chat) and `llmModel` only when that is missing.
 It is a label, not a status: nothing is probed (the list of eve agents is what `EVE_AGENTS` says, not what is alive).
 It is a selector only while the chat has not been created (see "One way to start a chat" below): a chat's agent is
 fixed when it is created. A connection problem shows up when a message is sent, as an error in the chat
