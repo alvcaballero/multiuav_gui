@@ -13,15 +13,14 @@ import { LLMRequestTimeoutMs } from '../../../../config/config.js';
 
 //suported roles= 'assistant', 'system', 'developer', and 'user'
 // OpenAI retires models, check before choosing one: https://developers.openai.com/api/docs/deprecations
-// (gpt-5.1 shuts down on 2027-04-01)
 class OpenAIHandler extends BaseLLMHandler {
   static CAPABILITY_MAP = {
     low: { model: 'gpt-6-luna', reasoning: { effort: 'low' } },
-    medium: { model: 'gpt-5.1', reasoning: { effort: 'medium' } },
-    high: { model: 'gpt-5.1', reasoning: { effort: 'high' } },
+    medium: { model: 'gpt-6.1-terra', reasoning: { effort: 'medium' } },
+    high: { model: 'gpt-6.1-terra', reasoning: { effort: 'high' } },
   };
 
-  constructor(apiKey, model = 'gpt-5.1', systemPrompt = SystemPrompts.openai) {
+  constructor(apiKey, model = 'gpt-6.1-terra', systemPrompt = SystemPrompts.openai) {
     //logger.info(`Apikey in handler ${apiKey}, ${model}`);
     super(apiKey, model, systemPrompt);
     if (!apiKey) {
