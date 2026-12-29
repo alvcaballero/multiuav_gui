@@ -37,8 +37,8 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 
 - [ ] **Commitear los punteros de los submódulos en `llm_planner_gcs`**
   - `planners/Smart-Flies-MUAVPlanner`, `mcp_server` y `multiuav_gcs` están adelante del puntero que registra el
-    repo raíz. Antes de commitearlos, pushear `mcp_server` (tiene commits solo locales en `main`). Smart-Flies y
-    `multiuav_gcs` (rama `feat/eve-agent-integration`) ya están pusheados
+    repo raíz. Antes de commitearlos, pushear `mcp_server` (`main`) y `multiuav_gcs` (`feat/eve-agent-integration`),
+    que tienen commits locales sin subir; solo Smart-Flies ya está pusheado
 
 - [ ] **Probar un request real GCS → Smart-Flies con `vehicle`**
   - Los tests de Smart-Flies pasan (`uv run pytest tests/`, 35) pero nunca se corrió el camino completo: el request
@@ -445,23 +445,21 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
     `client/src/pages/PlanningPage.jsx:144-190`, `client/src/pages/Scene3DEditorPage.jsx:401`,
     `server/data/*.yaml` y lo que consumen planner y MCP. Todo en un commit (contrato WS)
 
-- [ ] **Marcador distinto para waypoints de inspección**
-  - Pide una variante de icono por color de ruta (`map/core/mapInstance.js`)
+- [ ] **Marcador distinto para waypoints de inspección en el mapa 2D**
+  - En 3D ya llevan aro (`scene3d/primitives/NumberedSphere.jsx`); en 2D pide una variante de icono por color de ruta
+    (`map/core/mapInstance.js`)
 
-- [ ] **Elevación del terreno en el mapa y en el 3D, y ver lo que está bajo el agua** (Client + Server)
+- [ ] **Elevación del terreno en el mapa 2D, DEM local en 3D y batimetría bajo el agua** (Client + Server)
   - Mapa MapLibre: hoy es plano. No hay fuente `raster-dem`, ni `setTerrain`, ni hillshade (`client/src/map/core/`,
     estilo en `martinStyle.js`). Falta una fuente de elevación (DEM) y activar el relieve en 3D con el pitch
-  - Vista 3D (`scene3d/`): el suelo es plano (`MapTileGround.jsx`, `MapVectorGround.jsx`) y el agua un plano con
-    textura (`R3FCanvas.jsx`, `textures.js`). Falta darle relieve a la malla con el mismo DEM, y que los
-    waypoints, las rutas y los devices se asienten sobre el terreno (hoy la altura es relativa a un plano)
-  - Bajo el agua: el plano de agua tapa todo. Para el UUV y los elementos sumergidos hace falta agua translúcida (o
-    un corte) y batimetría para el fondo; los devices con `pos[2]` negativo hoy quedarían ocultos
-  - Decidir de dónde sale el DEM y la batimetría: el servidor ya tiene una fuente de elevación detrás de un factory
-    (`server/models/terrain/terrainProvider.js`, hoy opentopodata y `none`; la usan el perfil del mapa y el chequeo de
-    terreno del validador). Un DEM propio (teselas o GeoTIFF) es una entrada más en `PROVIDERS`, y sirve a los dos.
-    La batimetría es otro dato distinto del DEM terrestre
-  - Hacerlo junto con "Suelo 3D que siga a la cámara" (la grilla de teselas) y "Consolidar la conversión geo↔XYZ"
-    (la altitud pasa a depender del terreno)
+  - Vista 3D (`scene3d/`): el relieve DEM (`MapTerrainGround.jsx`, que ya sigue a la cámara) y el asentamiento de
+    waypoints, marcadores y devices sobre el terreno (`terrainHeight.js`) ya existen, pero el DEM está fijo en las
+    teselas públicas AWS Terrarium (online). Falta una fuente local/offline compartida con el server
+    (`server/models/terrain/terrainProvider.js`, hoy opentopodata y `none`)
+  - Bajo el agua: la vista submarina ya tiene agua translúcida, recorte stencil en `MapVectorGround.jsx`, cámara que
+    bucea y fondo plano en `y = -20 m` (`R3FCanvas.jsx`). Falta batimetría real para el fondo y que la vista
+    submarina funcione también sobre el suelo `terrain` (hoy oculta el fondo marino cuando
+    `groundStyle.type === 'terrain'`)
 
 - [ ] **Modelos 3D propios para los genéricos de cada tipo** (Client + Server)
   - `generic_multirotor`, `generic_flapping_wing` y `generic_ugv` (`server/config/devices/device_models/`) usan
