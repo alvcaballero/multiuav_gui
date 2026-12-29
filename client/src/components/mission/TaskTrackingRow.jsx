@@ -6,6 +6,9 @@ import { STATUS } from '../../common/theme/palette';
 // Anomaly overrides the task's own status color — an anomalous task is worth
 // flagging regardless of where it is in its lifecycle.
 const ANOMALY_STYLE = statusStyle({ color: STATUS.attention, label: 'Anomaly' });
+// Tasks held by the dispatcher stay `init` with a prefixed errorMessage: distinguish them from normal waiting.
+const BLOCKED_STYLE = statusStyle({ color: STATUS.attention, label: 'Blocked' });
+const BATTERY_WAIT_STYLE = statusStyle({ color: STATUS.attention, label: 'Waiting battery' });
 
 const ANOMALY_LABEL = {
   DEVIATION: 'Deviating from route',
@@ -30,8 +33,17 @@ const TaskTrackingRow = ({ task, devicesMap }) => {
   const anomalyText = task.anomalies?.map((a) => ANOMALY_LABEL[a] ?? a).join(' · ') ?? '';
   const showEstimate =
     task.wpEstimate !== null && task.wpEstimate !== undefined && task.wpEstimate !== task.currentWp;
-  const waitingFor = task.status === 'init' ? (task.dependsOn ?? []) : [];
-  const style = hasAnomaly ? ANOMALY_STYLE : taskStyle(task.status);
+  const isBlocked = task.status === 'init' && Boolean(task.errorMessage?.startsWith('Bloqueada:'));
+  const isWaitingBattery =
+    task.status === 'init' && Boolean(task.errorMessage?.startsWith('Esperando batería'));
+  const waitingFor = task.status === 'init' && !isBlocked ? (task.dependsOn ?? []) : [];
+  const style = hasAnomaly
+    ? ANOMALY_STYLE
+    : isBlocked
+      ? BLOCKED_STYLE
+      : isWaitingBattery
+        ? BATTERY_WAIT_STYLE
+        : taskStyle(task.status);
 
   return (
     <Box sx={{ px: 2, py: 0.5 }}>
@@ -87,10 +99,28 @@ const TaskTrackingRow = ({ task, devicesMap }) => {
           waits for {waitingFor.join(', ')}
         </Typography>
       )}
+      {task.errorMessage && (
+        <Tooltip title={task.errorMessage} placement="top" arrow>
+          <Typography
+            variant="caption"
+            noWrap
+            color={task.status === 'error' ? 'error' : 'warning.main'}
+            sx={{ display: 'block' }}
+          >
+            {task.errorMessage}
+          </Typography>
+        </Tooltip>
+      )}
       <LinearProgress
         variant="determinate"
         value={pct}
-        color={task.status === 'complete' ? 'success' : hasAnomaly ? 'warning' : 'primary'}
+        color={
+          task.status === 'complete'
+            ? 'success'
+            : hasAnomaly || isBlocked || isWaitingBattery
+              ? 'warning'
+              : 'primary'
+        }
         sx={{ height: 4, borderRadius: 2 }}
       />
     </Box>

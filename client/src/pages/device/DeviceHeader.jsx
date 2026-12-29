@@ -13,6 +13,7 @@ import {
   vtolLabel,
 } from '../../common/util/vehicleState';
 import { blink } from './animations';
+import { batterySeverity } from '../../common/util/deviceHealth';
 
 const useStyles = makeStyles()((theme) => ({
   root: {
@@ -97,7 +98,10 @@ const deviceStatus = (device, attributes = {}) => {
   return { text: device?.status ?? 'Unknown', color: 'neutral' };
 };
 
-const batteryColor = (level) => (level < 15 ? 'error' : level < 30 ? 'warning' : null);
+const batteryColor = (level) => {
+  const severity = batterySeverity(level);
+  return severity === 'error' || severity === 'warning' ? severity : null;
+};
 
 const DeviceHeader = ({
   device,

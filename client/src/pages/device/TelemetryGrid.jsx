@@ -9,6 +9,7 @@ import {
   phaseLabel,
 } from '../../common/util/vehicleState';
 import { homeVector } from '../../common/util/homeGeometry';
+import { batterySeverity } from '../../common/util/deviceHealth';
 
 const useStyles = makeStyles()((theme) => ({
   root: {
@@ -87,8 +88,12 @@ const EVENTS_SHOWN = 4;
 const fixed = (value, digits = 1) =>
   value == null || Number.isNaN(Number(value)) ? '—' : Number(value).toFixed(digits);
 
-const batteryColor = (theme, level) =>
-  level < 15 ? theme.palette.error.main : level < 30 ? theme.palette.warning.main : undefined;
+const batteryColor = (theme, level) => {
+  const severity = batterySeverity(level);
+  if (severity === 'error') return theme.palette.error.main;
+  if (severity === 'warning') return theme.palette.warning.main;
+  return undefined;
+};
 
 // Only what the GCS actually receives: cells for data the device doesn't publish show "—".
 const TelemetryGrid = ({ position }) => {

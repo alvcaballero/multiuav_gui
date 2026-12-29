@@ -32,6 +32,7 @@ import {
   heightOf,
   homeVector,
 } from '../../common/util/homeGeometry';
+import { batterySeverity, deviceHealthStatus } from '../../common/util/deviceHealth';
 import { deviceIconKey, mapIcons } from '../../map/core/preloadImages';
 import EngineIcon from '../../resources/images/data/engine.svg';
 import { makeStyles } from 'tss-react/mui';
@@ -144,14 +145,15 @@ const PositionRtk = React.memo(({ inUse, rtk, classes }) => (
 
 const PositionBattery = React.memo(({ batteryLevel, charge, classes }) => {
   const getBatteryIcon = (level, isCharging) => {
-    if (level > 70) {
+    const severity = batterySeverity(level);
+    if (severity === 'success') {
       return isCharging ? (
         <BatteryChargingFullIcon fontSize="small" className={classes.success} />
       ) : (
         <BatteryFullIcon fontSize="small" className={classes.success} />
       );
     }
-    if (level > 30) {
+    if (severity === 'warning') {
       return isCharging ? (
         <BatteryCharging60Icon fontSize="small" className={classes.warning} />
       ) : (
@@ -188,6 +190,7 @@ const DeviceRow = ({ devices, index, style }) => {
   const vtolState = position?.attributes?.vtolState;
   const height = useMemo(() => heightOf(position), [position]);
   const toHome = useMemo(() => homeVector(position, position?.attributes?.home), [position]);
+  const health = useMemo(() => deviceHealthStatus(item, position), [item, position]);
 
   const secondaryText = useMemo(() => {
     const vehicleState = [armLabel(armState), phaseLabel(flightPhase), vtolLabel(vtolState)]
@@ -221,9 +224,26 @@ const DeviceRow = ({ devices, index, style }) => {
         disabled={item.disabled}
       >
         <ListItemAvatar>
-          <Avatar>
-            <img className={classes.icon} src={mapIcons[deviceIconKey(item)]} alt="" />
-          </Avatar>
+          <Tooltip title={health.reasons.length > 0 ? health.reasons.join(' · ') : 'Status OK'}>
+            <div style={{ position: 'relative', display: 'inline-flex' }}>
+              <Avatar>
+                <img className={classes.icon} src={mapIcons[deviceIconKey(item)]} alt="" />
+              </Avatar>
+              <span
+                style={{
+                  position: 'absolute',
+                  right: 0,
+                  bottom: 0,
+                  width: 10,
+                  height: 10,
+                  borderRadius: '50%',
+                  border: '2px solid currentColor',
+                  backgroundColor: 'currentColor',
+                }}
+                className={classes[health.level]}
+              />
+            </div>
+          </Tooltip>
         </ListItemAvatar>
         <ListItemText
           primary={devicePrimary}

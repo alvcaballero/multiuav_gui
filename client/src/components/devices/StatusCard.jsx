@@ -38,6 +38,7 @@ import CommandCard from '../commands/CommandCard';
 import { CommandType } from '../../common/util/commandTypes';
 import { getStatusColor } from '../../common/util/formatter';
 import { armLabel, flightHoldReason, phaseLabel, vtolLabel } from '../../common/util/vehicleState';
+import { batterySeverity } from '../../common/util/deviceHealth';
 
 const ATTRIBUTE_LABELS = {
   speed: 'Speed',
@@ -247,10 +248,8 @@ const StatusRow = ({ name, content, classes }) => (
 );
 
 const batteryColor = (level) => {
-  if (typeof level !== 'number') return 'text.primary';
-  if (level > 50) return 'success.main';
-  if (level > 20) return 'warning.main';
-  return 'error.main';
+  const severity = batterySeverity(level);
+  return severity ? `${severity}.main` : 'text.primary';
 };
 
 // Every action says what it is. The span lets a disabled button keep its tooltip.

@@ -12,6 +12,7 @@ const MenuCenterStatus = ({
   is3D,
   missionName,
   currentStatus,
+  wpProgress,
   onGoToMission,
   onOpenMissionDetail,
 }) => (
@@ -93,6 +94,20 @@ const MenuCenterStatus = ({
             >
               {hasMission ? missionName : 'No plan loaded'}
             </Typography>
+            {hasMission && wpProgress && (
+              <Typography
+                sx={{
+                  fontSize: '10px',
+                  fontWeight: 700,
+                  fontVariantNumeric: 'tabular-nums',
+                  color: 'grey.600',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                }}
+              >
+                WP {wpProgress.current}/{wpProgress.total}
+              </Typography>
+            )}
             {hasMission && (
               <ExpandMoreIcon sx={{ fontSize: 14, color: 'grey.400', flexShrink: 0 }} />
             )}

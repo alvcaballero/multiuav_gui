@@ -19,6 +19,7 @@ import { isPlanBlock } from '../../common/util/commandRule';
 import CommandConfirm from '../mission/CommandConfirm';
 import { useShowMissionPlan } from '../mission/useShowMissionPlan';
 import { getMissionCentroid } from '../../common/util/missionGeo';
+import { missionWpProgress } from '../../common/util/deviceHealth';
 import SwipeConfirm from '../../common/components/SwipeConfirm';
 import { NO_PLAN_NAME } from '../../store/mission';
 import { useLoadMission } from '../mission/useLoadMission';
@@ -217,6 +218,7 @@ const MenuComponent = () => {
   const selectedMission = selectedMissionId != null ? activeMissions[selectedMissionId] : null;
   const currentStatus = selectedMission?.status ?? null;
   const isRunning = currentStatus === 'running';
+  const wpProgress = missionWpProgress(selectedMission);
 
   const [eventsLastSeen, setEventsLastSeen] = useState(() => Date.now());
   const unseenErrors = events.filter(
@@ -301,6 +303,7 @@ const MenuComponent = () => {
         is3D={is3D}
         missionName={missionName}
         currentStatus={currentStatus}
+        wpProgress={wpProgress}
         onGoToMission={goToMission}
         onOpenMissionDetail={openMissionDetail}
       />
