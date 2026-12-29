@@ -313,7 +313,7 @@ export function applyDetoursToRoute(waypoints, collisions, obstacles, { allowVer
     // Validate detour doesn't create new collisions
     const detourWps = detourPoints.map((p, i) => ({
       type: 'transit',
-      pos: p,
+      pos: [p.x, p.y, p.z],
       notes: `Detour ${strategy.type} around ${primaryCollision.obstacleName} (${i + 1}/${detourPoints.length})`,
     }));
 
@@ -353,7 +353,7 @@ export function applyDetoursToRoute(waypoints, collisions, obstacles, { allowVer
 
       const altDetourWps = altWaypoints.map((p, i) => ({
         type: 'transit',
-        pos: p,
+        pos: [p.x, p.y, p.z],
         notes: `Detour ${altStrategy.type} around ${primaryCollision.obstacleName} (${i + 1}/${altWaypoints.length})`,
       }));
 

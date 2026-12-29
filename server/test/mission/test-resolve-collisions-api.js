@@ -46,20 +46,25 @@ async function resolve(mission, deviceModel) {
 }
 
 const tasks = () => ({ tasks: [{ task_id: 'T1', device: 'v_1', depends_on: [], wp: wp() }] });
-// the detour waypoints come as { x, y, z }, the original ones as [x, y, z]
-const xyz = ({ pos }) => (Array.isArray(pos) ? pos : [pos.x, pos.y, pos.z]);
-const climbs = (points) => points.some((p) => xyz(p)[2] > 10);
-const leavesTheLine = (points) => points.some((p) => xyz(p)[1] !== 0);
+const assertArrayPos = (points) => {
+  for (const p of points) {
+    assert.ok(Array.isArray(p.pos) && p.pos.length === 3, `expected [x, y, z], got ${JSON.stringify(p.pos)}`);
+  }
+};
+const climbs = (points) => points.some((p) => p.pos[2] > 10);
+const leavesTheLine = (points) => points.some((p) => p.pos[1] !== 0);
 
 describe('POST /missions/resolve › detour by vehicle type', () => {
   test('a multirotor goes over the obstacle', async () => {
     const mission = await resolve(tasks(), 'generic_multirotor');
+    assertArrayPos(mission.tasks[0].wp);
     assert.ok(climbs(mission.tasks[0].wp), JSON.stringify(mission.tasks[0].wp));
   });
 
   for (const model of ['generic_usv', 'generic_ugv', null]) {
     test(`${model ?? 'an unknown device'} goes around it, never over`, async () => {
       const mission = await resolve(tasks(), model);
+      assertArrayPos(mission.tasks[0].wp);
       assert.equal(climbs(mission.tasks[0].wp), false, JSON.stringify(mission.tasks[0].wp));
       assert.ok(leavesTheLine(mission.tasks[0].wp));
     });
@@ -67,6 +72,7 @@ describe('POST /missions/resolve › detour by vehicle type', () => {
 
   test('a legacy route[] is judged by its uav', async () => {
     const mission = await resolve({ route: [{ id: 1, uav: 'v_1', wp: wp() }] }, 'generic_usv');
+    assertArrayPos(mission.route[0].wp);
     assert.equal(climbs(mission.route[0].wp), false, JSON.stringify(mission.route[0].wp));
   });
 });
