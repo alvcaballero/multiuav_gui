@@ -97,6 +97,7 @@ const Navigation = () => {
             <Route path="devices" element={<SettingsDevicesPage />} />
             <Route path="devices/:id" element={<SettingsDevicesPageEdit />} />
             <Route path="category" element={<SettingsCategoryPage />} />
+            <Route path="category/new" element={<SettingsCategoryPageEdit />} />
             <Route path="category/:id" element={<SettingsCategoryPageEdit />} />
             <Route path="elementTypes" element={<SettingsElementTypesPage />} />
             <Route path="elementTypes/new" element={<SettingsElementTypesPageEdit />} />

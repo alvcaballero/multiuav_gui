@@ -25,6 +25,8 @@ const EditItemView = ({
   breadcrumbs,
   // Where the item is loaded from, when it is not where it is saved (`/api/${endpoint}/${id}`).
   loadPath,
+  // Where the item is saved, when POST/PUT needs a custom URL (e.g. POST /api/category/:name).
+  savePath,
 }) => {
   const navigate = useNavigate();
   const { classes } = useSettingsStyles();
@@ -47,10 +49,7 @@ const EditItemView = ({
   }, [id, item, defaultItem, endpoint, setItem, loadPath]);
 
   const handleSave = useCatch(async () => {
-    let url = `/api/${endpoint}`;
-    if (id) {
-      url += `/${id}`;
-    }
+    const url = savePath ? savePath(id, item) : id ? `/api/${endpoint}/${id}` : `/api/${endpoint}`;
 
     const response = await fetch(url, {
       method: !id ? 'POST' : 'PUT',

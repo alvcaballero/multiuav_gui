@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Table, TableRow, TableCell, TableHead, TableBody, IconButton } from '@mui/material';
+import { Table, TableRow, TableCell, TableHead, TableBody, IconButton, Fab } from '@mui/material';
 import Tooltip from '@mui/material/Tooltip';
+import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
-import { useAsyncTask } from '../reactHelper';
+import { useCatchCallback } from '../reactHelper';
 import PageLayout from '../common/components/PageLayout';
 import SettingsMenu from './components/SettingsMenu';
 import TableShimmer from '../common/components/TableShimmer';
@@ -23,7 +24,7 @@ const SettingsCategoryPage = () => {
   const [removing, setRemoving] = useState(false);
   const [myCategory, setMyCategory] = useState(null);
 
-  useAsyncTask(async () => {
+  const loadItems = useCatchCallback(async () => {
     setLoading(true);
     try {
       const response = await fetch(`/api/category`);
@@ -37,6 +38,10 @@ const SettingsCategoryPage = () => {
     }
   }, []);
 
+  useEffect(() => {
+    loadItems();
+  }, [loadItems]);
+
   const handleEdit = (item) => {
     navigate(`/settings/category/${item}`);
   };
@@ -46,9 +51,10 @@ const SettingsCategoryPage = () => {
     setRemoving(true);
   };
 
-  const hamdleRemoveResult = () => {
+  const handleRemoveResult = (removed) => {
     setMyCategory(null);
     setRemoving(false);
+    if (removed) loadItems();
   };
 
   return (
@@ -69,7 +75,7 @@ const SettingsCategoryPage = () => {
                 if (!filterByKeyword(searchKeyword)(item)) return rows;
                 const indexItem = rows.length;
                 rows.push(
-                  <TableRow key={indexItem}>
+                  <TableRow key={item}>
                     <TableCell>{indexItem}</TableCell>
                     <TableCell>{item}</TableCell>
                     <TableCell className={classes.columnAction} padding="none">
@@ -95,13 +101,23 @@ const SettingsCategoryPage = () => {
             )}
           </TableBody>
         </Table>
+        <Tooltip title="Add category">
+          <Fab
+            color="primary"
+            size="medium"
+            onClick={() => navigate('/settings/category/new')}
+            sx={{ position: 'fixed', bottom: 24, right: 24 }}
+          >
+            <AddIcon />
+          </Fab>
+        </Tooltip>
       </PageLayout>
       {myCategory && (
         <RemoveDialog
           open={removing}
           endpoint="category"
-          ItemId={myCategory}
-          onResult={hamdleRemoveResult}
+          itemId={myCategory}
+          onResult={handleRemoveResult}
         />
       )}
     </>

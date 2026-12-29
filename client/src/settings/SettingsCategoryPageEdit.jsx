@@ -141,19 +141,42 @@ const EndpointSection = ({ block, title, item, setItem, options }) => {
   );
 };
 
+const CATEGORY_KEY_RE = /^[A-Za-z0-9_]+$/;
+const DEFAULT_NEW_CATEGORY = {};
+
 const SettingsCategoryPageEdit = () => {
+  const { classes } = useSettingsStyles();
   const { id } = useParams();
+  const isNew = !id;
   const [item, setItem] = useState(null);
   const [catalog, setCatalog] = useState(null);
+  const [existingCategories, setExistingCategories] = useState([]);
+  const [categoryName, setCategoryName] = useState('');
 
   useAsyncTask(async () => {
-    const response = await fetch('/api/category/messages');
-    if (response.ok) {
-      setCatalog(await response.json());
+    const [msgRes, listRes] = await Promise.all([
+      fetch('/api/category/messages'),
+      isNew ? fetch('/api/category') : Promise.resolve(null),
+    ]);
+    if (msgRes.ok) {
+      setCatalog(await msgRes.json());
     } else {
-      throw Error(await response.text());
+      throw Error(await msgRes.text());
     }
-  }, []);
+    if (listRes?.ok) {
+      setExistingCategories(await listRes.json());
+    }
+  }, [isNew]);
+
+  const trimmedName = categoryName.trim();
+  const nameInvalid = isNew && trimmedName.length > 0 && !CATEGORY_KEY_RE.test(trimmedName);
+
+  const handleExtendsChange = (value) => {
+    const next = { ...item };
+    if (value) next.extends = value;
+    else delete next.extends;
+    setItem(next);
+  };
 
   return (
     <EditItemView
@@ -161,13 +184,45 @@ const SettingsCategoryPageEdit = () => {
       // The file as written (own entries + `extends`), not the resolved category: saving the
       // resolved one would copy every inherited entry into this file and cut it off from its parent.
       loadPath={(categoryId) => `/api/category/${encodeURIComponent(categoryId)}/raw`}
+      savePath={(categoryId) => `/api/category/${encodeURIComponent(categoryId || trimmedName)}`}
+      defaultItem={DEFAULT_NEW_CATEGORY}
       item={item}
       setItem={setItem}
-      validate={() => Boolean(item)}
+      validate={() => Boolean(item) && (!isNew || CATEGORY_KEY_RE.test(trimmedName))}
       menu={<SettingsMenu />}
       breadcrumbs={['Category', id ?? 'New']}
     >
-      {item?.extends && (
+      {isNew && item && (
+        <Accordion defaultExpanded>
+          <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+            <Typography variant="subtitle1">Category</Typography>
+          </AccordionSummary>
+          <AccordionDetails className={classes.details}>
+            <TextField
+              required
+              label="Name"
+              value={categoryName}
+              error={nameInvalid}
+              helperText={
+                nameInvalid
+                  ? 'Use only letters, digits, and underscores (e.g. px4_custom)'
+                  : 'File key in config/devices/interfaces/<name>.yaml'
+              }
+              onChange={(e) => setCategoryName(e.target.value)}
+            />
+            <SelectField
+              fullWidth
+              label="Extends (optional)"
+              data={existingCategories}
+              value={item.extends ?? ''}
+              keyGetter={(e) => e}
+              titleGetter={(e) => e}
+              onChange={(e) => handleExtendsChange(e.target.value)}
+            />
+          </AccordionDetails>
+        </Accordion>
+      )}
+      {!isNew && item?.extends && (
         <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 1 }}>
           Extends <b>{item.extends}</b>: only what this category changes is listed below; everything
           else comes from {item.extends}.
