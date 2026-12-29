@@ -19,7 +19,7 @@ const PositionValue = ({ position, property, attribute }) => {
   const device = useSelector((state) => state.devices.items[position.deviceId]);
 
   const key = property || attribute;
-  const value = property ? position[property] : position.attributes[attribute];
+  const value = property ? position[property] : position.attributes?.[attribute];
 
   const distanceUnit = 'm';
   const altitudeUnit = 'm';
@@ -34,31 +34,41 @@ const PositionValue = ({ position, property, attribute }) => {
       case 'serverTime':
         return formatTime(value, 'seconds', hours12);
       case 'latitude':
-        return formatCoordinate('latitude', value, coordinateFormat);
+        return value == null ? '—' : formatCoordinate('latitude', value, coordinateFormat);
       case 'longitude':
-        return formatCoordinate('longitude', value, coordinateFormat);
+        return value == null ? '—' : formatCoordinate('longitude', value, coordinateFormat);
       case 'speed':
-        return formatSpeed(value, speedUnit);
+        return value == null ? '—' : formatSpeed(value, speedUnit);
       case 'course':
-        return formatCourse(value);
+        return value == null ? '—' : formatCourse(value);
       case 'altitude':
-        return formatAltitude(value, altitudeUnit);
+        return value == null ? '—' : formatAltitude(value, altitudeUnit);
       case 'batteryLevel':
         return formatPercentage(value);
       case 'alarm':
         return formatAlarm(value);
       case 'gimbal':
-        return value.toString();
+        if (value == null) {
+          return '—';
+        }
+        return Array.isArray(value)
+          ? value.map((v) => (v == null ? '—' : v)).join(', ')
+          : String(value);
       case 'localposition':
-        return Array.isArray(value) ? `[${value.join(', ')}] m` : String(value ?? '');
+        return Array.isArray(value) ? `[${value.join(', ')}] m` : String(value ?? '—');
       case 'obstacle_info':
-        return value.toString();
+        if (value == null) {
+          return '—';
+        }
+        return Array.isArray(value)
+          ? value.map((v) => (v == null ? '—' : v)).join(', ')
+          : String(value);
       case 'odometer':
       case 'distance':
       case 'totalDistance':
-        return formatDistance(value, distanceUnit);
+        return value == null ? '—' : formatDistance(value, distanceUnit);
       case 'hours':
-        return formatNumericHours(value);
+        return value == null ? '—' : formatNumericHours(value);
       default:
         if (typeof value === 'number') {
           return formatNumber(value);
@@ -70,7 +80,7 @@ const PositionValue = ({ position, property, attribute }) => {
         if (value !== null && typeof value === 'object') {
           return JSON.stringify(value);
         }
-        return value || '';
+        return value ?? '';
     }
   };
 
@@ -78,10 +88,12 @@ const PositionValue = ({ position, property, attribute }) => {
     case 'image':
     case 'video':
     case 'audio':
-      return (
-        <Link href={`/api/media/${device.uniqueId}/${value}`} target="_blank">
+      return value ? (
+        <Link href={`/api/media/${device?.uniqueId}/${value}`} target="_blank">
           {value}
         </Link>
+      ) : (
+        ''
       );
     case 'totalDistance':
     case 'hours':
@@ -89,7 +101,7 @@ const PositionValue = ({ position, property, attribute }) => {
     case 'network':
       return '';
     default:
-      return formatValue(value);
+      return formatValue();
   }
 };
 
