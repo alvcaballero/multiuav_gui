@@ -445,14 +445,8 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
     `client/src/pages/PlanningPage.jsx:144-190`, `client/src/pages/Scene3DEditorPage.jsx:401`,
     `server/data/*.yaml` y lo que consumen planner y MCP. Todo en un commit (contrato WS)
 
-- [ ] **Tránsito e inspección en el 3D**
-  - El mapa 2D y el editor ya dibujan punteado el tramo hacia un wp `type: transit` (`routesToLineFeatures`). Falta
-    en `MapMissions3D.js` y `scene3d/scene/R3FMission.jsx` (partir la polilínea por `type`, línea dashed). Marcador
-    distinto para los wps de inspección: pide una variante de icono por color de ruta (`map/core/mapInstance.js`)
-
-- [ ] **Suelo 3D que siga a la cámara**
-  - `client/src/scene3d/core/MapTileGround.jsx:81-100` (7x7) y `MapVectorGround.jsx` (5x5) cargan una grilla fija
-    alrededor de `scene3d.origin`: pasados ~2.6 km el dron vuela sobre el vacío
+- [ ] **Marcador distinto para waypoints de inspección**
+  - Pide una variante de icono por color de ruta (`map/core/mapInstance.js`)
 
 - [ ] **Elevación del terreno en el mapa y en el 3D, y ver lo que está bajo el agua** (Client + Server)
   - Mapa MapLibre: hoy es plano. No hay fuente `raster-dem`, ni `setTerrain`, ni hillshade (`client/src/map/core/`,
@@ -469,11 +463,6 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
   - Hacerlo junto con "Suelo 3D que siga a la cámara" (la grilla de teselas) y "Consolidar la conversión geo↔XYZ"
     (la altitud pasa a depender del terreno)
 
-- [ ] **Consolidar la conversión geo↔XYZ**
-  - Helpers inversos locales en `client/src/pages/Scene3DEditorPage.jsx:50-75` y `:619-622` → a
-    `client/src/scene3d/core/conversion.js`. Revisar los `MercatorCoordinate` directos de `MapMissions3D.js` y
-    `MapMarkers3D.js` (ojo: unos usan Z relativa y otros absoluta)
-
 - [ ] **Modelos 3D propios para los genéricos de cada tipo** (Client + Server)
   - `generic_multirotor`, `generic_flapping_wing` y `generic_ugv` (`server/config/devices/device_models/`) usan
     `model3d: dji_M300` como placeholder: un rover o un ala batiente sin modelo propio se dibuja como un multirotor
@@ -487,9 +476,9 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
   - `rover.svg` (ugv) es un dibujo simple hecho de relleno; falta uno de diseño
   - Sin verificar en el navegador: el vtol (viewBox cuadrado nuevo), el rover y un device de cada tipo en el mapa
 
-- [ ] **Alta de device models desde la UI**
-  - Hoy un modelo propio (privado o no) se copia a mano a `server/data/device-models/<key>/` y hay que reiniciar el
-    server para que lo lea. Falta subir el `model.yaml` y el GLB desde la UI y recargar el catálogo sin reiniciar
+- [ ] **Probar en el navegador el alta de device models desde la UI**
+  - `SettingsDeviceModelsPage` (`/settings/deviceModels`) y `/api/device-models` (POST/PUT/DELETE/reload) están
+    implementados con tests de API; falta probar la subida de `model.yaml` + `model.glb` en el navegador
   - Los devices ya creados guardan su `deviceModel` en la DB: al aparecer un modelo nuevo no se reasignan solos
     (un device creado con el genérico sigue dibujando el genérico hasta que se le cambie el modelo)
 
