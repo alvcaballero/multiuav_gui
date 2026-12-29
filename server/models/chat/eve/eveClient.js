@@ -142,6 +142,23 @@ export const createLineReader = (startIndex = 0) => {
   };
 };
 
+/**
+ * The chat panel sends a message with images as Responses-API blocks (`input_text` /
+ * `input_image`), which eve refuses: it takes `text` and `file` parts. Strings pass untouched.
+ * @param {string|Array<object>} message
+ */
+export const toEveMessage = (message) => {
+  if (!Array.isArray(message)) return message;
+  return message.map((block) => {
+    if (block?.type === 'input_text') return { type: 'text', text: block.text };
+    if (block?.type === 'input_image') {
+      const mediaType = /^data:([^;,]+)/.exec(block.image_url)?.[1] ?? 'image/jpeg';
+      return { type: 'file', mediaType, data: block.image_url };
+    }
+    return block;
+  });
+};
+
 const parseErrorCode = (body) => {
   try {
     const parsed = JSON.parse(body);
@@ -210,13 +227,19 @@ export function createEveClient({
 
     /** Creates a session and sends its first message in one call. */
     async createSession(agent, message) {
-      const body = await request(agent, '/session', 'session create', { method: 'POST', body: { message } });
+      const body = await request(agent, '/session', 'session create', {
+        method: 'POST',
+        body: { message: toEveMessage(message) },
+      });
       return { sessionId: body.sessionId, status: body.status };
     },
 
     /** A follow-up message. While a tool approval is open, free text CANCELS it (eve outcome `ignored`). */
     sendMessage: (agent, sessionId, message) =>
-      request(agent, `/session/${sessionId}`, 'send message', { method: 'POST', body: { message } }),
+      request(agent, `/session/${sessionId}`, 'send message', {
+        method: 'POST',
+        body: { message: toEveMessage(message) },
+      }),
 
     /**
      * Answers open interactions. eve accepts `message` OR `answers`, never both, and refuses (400)

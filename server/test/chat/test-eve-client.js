@@ -53,6 +53,27 @@ describe('eve base URL', () => {
 });
 
 describe('eveClient — requests', () => {
+  it('turns the chat panel image blocks into eve parts, on the first message and on follow-ups', async () => {
+    const { fetch, calls } = makeFetch(() => json({ sessionId: 'wrun_1', status: 'accepted' }, 202));
+    const client = createEveClient({ fetch, agents: AGENTS, defaultAgent: 'assistant' });
+    const message = [
+      { type: 'input_text', text: 'more detail per floor' },
+      { type: 'input_image', image_url: 'data:image/png;base64,AAAA' },
+    ];
+    const expected = [
+      { type: 'text', text: 'more detail per floor' },
+      { type: 'file', mediaType: 'image/png', data: 'data:image/png;base64,AAAA' },
+    ];
+
+    await client.createSession('assistant', message);
+    await client.sendMessage('assistant', 'wrun_1', message);
+
+    assert.deepEqual(
+      calls.map((call) => call.body.message),
+      [expected, expected]
+    );
+  });
+
   it('builds every URL from the agent base plus /v1, for both dev modes', async () => {
     const { fetch, calls } = makeFetch(() => json({ sessionId: 'wrun_1', status: 'accepted' }, 202));
     const client = createEveClient({ fetch, agents: AGENTS, defaultAgent: 'assistant' });
