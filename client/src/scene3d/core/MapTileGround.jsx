@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import * as THREE from 'three';
-import { useThree } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as maplibregl from 'maplibre-gl';
-import { calculateDistanceMercatorToMeters } from './conversion';
+import { calculateDistanceMercatorToMeters, XYZ2LatLon } from './conversion';
+import { radialFogCenter } from './radialFog';
 
 const DEFAULT_ZOOM = 17;
 const GRID = 7; // 7x7 tiles centered on origin (~5.3 km at lat 37°)
@@ -149,19 +150,60 @@ const TileMesh = ({ url, offsetX, offsetZ, width, height }) => {
   );
 };
 
-const MapTileGround = ({ tileUrl = defaultTileUrl, zoom = DEFAULT_ZOOM }) => {
+const MapTileGround = ({ tileUrl = defaultTileUrl, zoom = DEFAULT_ZOOM, controlsRef }) => {
   const origin = useSelector((state) => state.session.scene3d.origin);
+  const { camera, invalidate } = useThree();
+
+  const originTile = useMemo(
+    () => (origin ? lngLatToTile(origin.lng, origin.lat, zoom) : null),
+    [origin, zoom],
+  );
+
+  // Dynamically follows the orbit target (or camera) as it moves past the origin so drones never
+  // fly off the edge of the static 7x7 tile patch.
+  const [centerTile, setCenterTile] = useState(originTile);
+  const centerTileRef = useRef(centerTile);
+
+  useEffect(() => {
+    centerTileRef.current = originTile;
+    setCenterTile(originTile);
+  }, [originTile]);
+
+  useEffect(
+    () => () => {
+      radialFogCenter.x = 0;
+      radialFogCenter.z = 0;
+    },
+    [],
+  );
+
+  useFrame(() => {
+    if (!origin) return;
+    const target = controlsRef?.current?.target ?? camera.position;
+    radialFogCenter.x = target.x;
+    radialFogCenter.z = target.z;
+
+    const { lat, lng } = XYZ2LatLon(origin, target.x, target.z);
+    const next = lngLatToTile(lng, lat, zoom);
+    const prev = centerTileRef.current;
+    if (!prev || next.x !== prev.x || next.y !== prev.y) {
+      centerTileRef.current = next;
+      setCenterTile(next);
+      invalidate();
+    }
+  });
+
+  const activeCenter = centerTile ?? originTile;
 
   const tiles = useMemo(() => {
-    if (!origin) return [];
-    const center = lngLatToTile(origin.lng, origin.lat, zoom);
+    if (!origin || !activeCenter) return [];
     const half = Math.floor(GRID / 2);
     const result = [];
 
     for (let dy = -half; dy <= half; dy++) {
       for (let dx = -half; dx <= half; dx++) {
-        const tx = center.x + dx;
-        const ty = center.y + dy;
+        const tx = activeCenter.x + dx;
+        const ty = activeCenter.y + dy;
         const url = tileUrl(zoom, tx, ty);
         const offset = tileOffsetFromOrigin(tx, ty, zoom, origin);
         const size = tileSizeMeters(tx, ty, zoom);
@@ -169,7 +211,7 @@ const MapTileGround = ({ tileUrl = defaultTileUrl, zoom = DEFAULT_ZOOM }) => {
       }
     }
     return result;
-  }, [origin, tileUrl, zoom]);
+  }, [origin, activeCenter, tileUrl, zoom]);
 
   return (
     <>

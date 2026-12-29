@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import * as THREE from 'three';
-import { useThree } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as maplibregl from 'maplibre-gl';
-import { calculateDistanceMercatorToMeters } from './conversion';
+import { calculateDistanceMercatorToMeters, XYZ2LatLon } from './conversion';
+import { radialFogCenter } from './radialFog';
 import { activeTerrainGroupRef, setActiveTerrainSampler } from './terrainHeight';
 
 const DEFAULT_ZOOM = 16;
@@ -278,14 +279,28 @@ const TerrainTileMesh = ({
   );
 };
 
-const MapTerrainGround = ({ tileUrl = defaultTextureUrl, zoom = DEFAULT_ZOOM }) => {
+const MapTerrainGround = ({ tileUrl = defaultTextureUrl, zoom = DEFAULT_ZOOM, controlsRef }) => {
   const origin = useSelector((state) => state.session.scene3d.origin);
-  const { invalidate } = useThree();
+  const { camera, invalidate } = useThree();
   const [demState, setDemState] = useState({ tiles: null, originElev: null });
   const groupRef = useRef(null);
   // Vertical reference anchor: stays fixed across floating-origin horizontal shifts (<10 km)
   // so missions, markers and camera never jump in Y; resets only when jumping to a new region.
   const refAnchorRef = useRef(null); // { lat, lng, elev }
+
+  const originTile = useMemo(() => {
+    if (!origin) return null;
+    const f = lngLatToTileFloat(origin.lng, origin.lat, zoom);
+    return { x: Math.floor(f.x), y: Math.floor(f.y) };
+  }, [origin, zoom]);
+
+  const [centerTile, setCenterTile] = useState(originTile);
+  const centerTileRef = useRef(centerTile);
+
+  useEffect(() => {
+    centerTileRef.current = originTile;
+    setCenterTile(originTile);
+  }, [originTile]);
 
   useEffect(() => {
     const group = groupRef.current;
@@ -294,14 +309,34 @@ const MapTerrainGround = ({ tileUrl = defaultTextureUrl, zoom = DEFAULT_ZOOM }) 
       if (activeTerrainGroupRef.current === group) {
         activeTerrainGroupRef.current = null;
       }
+      radialFogCenter.x = 0;
+      radialFogCenter.z = 0;
     };
   }, []);
 
+  useFrame(() => {
+    if (!origin) return;
+    const target = controlsRef?.current?.target ?? camera.position;
+    radialFogCenter.x = target.x;
+    radialFogCenter.z = target.z;
+
+    const { lat, lng } = XYZ2LatLon(origin, target.x, target.z);
+    const f = lngLatToTileFloat(lng, lat, zoom);
+    const next = { x: Math.floor(f.x), y: Math.floor(f.y) };
+    const prev = centerTileRef.current;
+    if (!prev || next.x !== prev.x || next.y !== prev.y) {
+      centerTileRef.current = next;
+      setCenterTile(next);
+      invalidate();
+    }
+  });
+
+  const activeCenter = centerTile ?? originTile;
+
   const { tiles, demCoords } = useMemo(() => {
-    if (!origin) return { tiles: [], demCoords: [] };
-    const centerF = lngLatToTileFloat(origin.lng, origin.lat, zoom);
-    const cx = Math.floor(centerF.x);
-    const cy = Math.floor(centerF.y);
+    if (!origin || !activeCenter) return { tiles: [], demCoords: [] };
+    const cx = activeCenter.x;
+    const cy = activeCenter.y;
     const half = Math.floor(GRID / 2);
     const scale = Math.pow(2, DEM_ZOOM - zoom);
 
@@ -331,7 +366,7 @@ const MapTerrainGround = ({ tileUrl = defaultTextureUrl, zoom = DEFAULT_ZOOM }) 
     }
 
     return { tiles: tileList, demCoords: Array.from(demSet.values()) };
-  }, [origin, tileUrl, zoom]);
+  }, [origin, activeCenter, tileUrl, zoom]);
 
   useEffect(() => {
     if (!origin || demCoords.length === 0) return undefined;

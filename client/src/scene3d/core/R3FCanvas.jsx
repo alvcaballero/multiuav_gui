@@ -110,10 +110,10 @@ const renderGround = (style, buildingsVisible, underwaterView, controlsRef) => {
     );
   }
   if (style.type === 'raster') {
-    return <MapTileGround tileUrl={style.tileUrl} zoom={style.zoom} />;
+    return <MapTileGround tileUrl={style.tileUrl} zoom={style.zoom} controlsRef={controlsRef} />;
   }
   if (style.type === 'terrain') {
-    return <MapTerrainGround tileUrl={style.tileUrl} zoom={style.zoom} />;
+    return <MapTerrainGround tileUrl={style.tileUrl} zoom={style.zoom} controlsRef={controlsRef} />;
   }
   return <Ground underwaterView={underwaterView} />;
 };
