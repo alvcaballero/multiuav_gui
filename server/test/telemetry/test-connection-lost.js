@@ -93,4 +93,20 @@ describe('connection_lost', () => {
     await deviceHealthMonitor.setPresence(4, true);
     assert.equal(emitted.length, 0);
   });
+
+  test('a device left ONLINE from before startup goes OFFLINE silently without connection_lost', async () => {
+    const beforeStart = new Date(deviceHealthMonitor._startedAt - 60_000).toISOString();
+    const afterStart = new Date(deviceHealthMonitor._startedAt + 1_000).toISOString();
+    rows = [
+      { id: 10, name: 'stale_uav', status: DEVICE_STATUS.ONLINE, lastUpdate: beforeStart, timedOut: true },
+      { id: 11, name: 'live_uav', status: DEVICE_STATUS.ONLINE, lastUpdate: afterStart, timedOut: true },
+    ];
+    await deviceHealthMonitor._checkDeviceOnline();
+    assert.equal(rows[0].status, DEVICE_STATUS.OFFLINE);
+    assert.equal(rows[1].status, DEVICE_STATUS.OFFLINE);
+    assert.deepEqual(
+      emitted.map((e) => e.deviceId),
+      [11]
+    );
+  });
 });

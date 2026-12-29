@@ -59,6 +59,7 @@ export function mayMarkOnline(update, offlineSince) {
 
 class DeviceHealthMonitor {
   constructor() {
+    this._startedAt = Date.now();
     this._offlineSince = new Map(); // deviceId -> ms: the transport said it is gone (setPresence)
     this._updateTimer = setInterval(() => this._updateDeviceTime(), DEVICE_UPDATE_INTERVAL_MS).unref();
     this._checkTimer = setInterval(() => this._checkDeviceOnline(), DEVICE_CHECK_INTERVAL_MS).unref();
@@ -157,6 +158,13 @@ class DeviceHealthMonitor {
         { where: { id: lost.map((d) => d.id) } }
       );
       for (const device of lost) {
+        // A device left ONLINE in the DB from before this process started did not lose its link now:
+        // mark it OFFLINE silently instead of raising a stale `connection_lost` after every restart.
+        const lastUpdateMs = device.lastUpdate != null ? new Date(device.lastUpdate).getTime() : null;
+        if (lastUpdateMs !== null && Number.isFinite(lastUpdateMs) && lastUpdateMs < this._startedAt) {
+          logger.info(`DeviceHealthMonitor: ${device.name} was stale from before startup, marked offline`);
+          continue;
+        }
         this._reportConnectionLost(device, `no telemetry for more than ${DEVICE_TIMEOUT_MS / 1000}s`);
       }
     } catch (error) {
