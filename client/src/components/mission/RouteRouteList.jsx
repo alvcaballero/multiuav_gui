@@ -26,8 +26,10 @@ import ExpandMore from '@mui/icons-material/ExpandMore';
 import SelectField from '../../common/components/SelectField';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import DeleteIcon from '@mui/icons-material/Delete';
+import ErrorOutlineIcon from '@mui/icons-material/ErrorOutlineOutlined';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutlineOutlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
+import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import { routeColor, routeColorKey } from '../../common/util/styles/routeColors';
 import { map } from '../../map/core/mapInstance';
 import WaypointRouteList from './WaypointRouteList';
@@ -368,6 +370,8 @@ const RouteRoutesList = ({
   setExpanded,
   NoEdit = false,
   coordMode = 'latlon',
+  taskProblems = [],
+  problemsByWp = {},
 }) => {
   const { classes } = useStyles();
   const dispatch = useDispatch();
@@ -503,6 +507,8 @@ const RouteRoutesList = ({
   const routeSubtitle = [route.name, route.uav].filter(Boolean).join(' · ');
   const wpCount = route.wp?.length ?? 0;
   const color = routeColor(routeColorKey(route, index));
+  const taskHasError = taskProblems.some((p) => p.level === 'error');
+  const taskProblemSummary = taskProblems.map((p) => p.message).join(' · ');
 
   return (
     <Accordion expanded={!!isRouteOpen} onChange={handleChange_route}>
@@ -530,6 +536,15 @@ const RouteRoutesList = ({
           {routeSubtitle}
           {route.depends_on?.length > 0 && ` ← ${route.depends_on.join(', ')}`}
         </Typography>
+        {taskProblems.length > 0 && (
+          <Tooltip title={taskProblemSummary}>
+            {taskHasError ? (
+              <ErrorOutlineIcon sx={{ fontSize: 16, color: 'error.main', flexShrink: 0 }} />
+            ) : (
+              <WarningAmberIcon sx={{ fontSize: 16, color: 'warning.main', flexShrink: 0 }} />
+            )}
+          </Tooltip>
+        )}
         <Chip
           size="small"
           variant="outlined"
@@ -612,6 +627,7 @@ const RouteRoutesList = ({
                   NoEdit={NoEdit}
                   coordMode={coordMode}
                   isSurface={isSurface}
+                  wpProblems={problemsByWp[`${route.task_id}:${index_wp}`]}
                 />
               ))}
             </Stack>

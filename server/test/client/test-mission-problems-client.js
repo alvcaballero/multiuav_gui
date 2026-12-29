@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { problemWhere, loadWarningsToShow } from '../../../client/src/common/util/missionProblems.js';
+import { problemWhere, loadWarningsToShow, groupProblems } from '../../../client/src/common/util/missionProblems.js';
 import { formatProblem, batteryProblems } from '../../models/mission/missionValidator.js';
 
 // What the operator is told after a load. The client has no test runner, so the rule lives in a pure module and is
@@ -44,5 +44,20 @@ describe('loadWarningsToShow', () => {
   it('is an empty list for nothing, or for an older server that sent no `warnings`', () => {
     assert.deepEqual(loadWarningsToShow([], tasks), []);
     assert.deepEqual(loadWarningsToShow(undefined, tasks), []);
+  });
+});
+
+describe('groupProblems', () => {
+  it('indexes problems by task and by task:wp (0-based), ignoring plan-level ones', () => {
+    const p1 = { level: 'error', task: 'T1', wp: 0, message: 'bad alt' };
+    const p2 = { level: 'warning', task: 'T1', wp: null, message: 'low battery' };
+    const p3 = { level: 'error', task: null, wp: null, message: 'cycle' };
+    const { byTask, byWp } = groupProblems([p1, p2, p3]);
+    assert.deepEqual(byTask, { T1: [p1, p2] });
+    assert.deepEqual(byWp, { 'T1:0': [p1] });
+  });
+
+  it('handles empty or undefined input', () => {
+    assert.deepEqual(groupProblems(undefined), { byTask: {}, byWp: {} });
   });
 });

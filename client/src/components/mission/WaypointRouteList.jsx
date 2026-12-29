@@ -26,6 +26,7 @@ import { map } from '../../map/core/mapInstance';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import SelectField from '../../common/components/SelectField';
 import DeleteIcon from '@mui/icons-material/Delete';
+import ErrorOutlineIcon from '@mui/icons-material/ErrorOutlineOutlined';
 import MyLocationIcon from '@mui/icons-material/MyLocation';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
@@ -33,6 +34,7 @@ import AddIcon from '@mui/icons-material/Add';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import NotesIcon from '@mui/icons-material/NotesOutlined';
+import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import useWaypoint from './useWaypoint';
 import { missionCatalogUrl } from './missionDefaults';
 import { latLonToXyz, xyzToLatLon } from '../../common/util/missionGeo';
@@ -287,6 +289,7 @@ const WaypointRouteList = ({
   NoEdit = false,
   coordMode = 'latlon',
   isSurface = false,
+  wpProblems = [],
 }) => {
   const { classes } = useStyles();
   const origin = useSelector((state) => state.session.scene3d.origin);
@@ -377,8 +380,22 @@ const WaypointRouteList = ({
     action();
   };
 
+  const wpHasError = wpProblems.some((p) => p.level === 'error');
+  const wpProblemSummary = wpProblems.map((p) => p.message).join(' · ');
+
   return (
-    <Accordion expanded={isOpen} onChange={handleChange_wp}>
+    <Accordion
+      expanded={isOpen}
+      onChange={handleChange_wp}
+      sx={
+        wpProblems.length > 0
+          ? {
+              borderLeft: 3,
+              borderLeftColor: wpHasError ? 'error.main' : 'warning.main',
+            }
+          : undefined
+      }
+    >
       <AccordionSummary
         expandIcon={<ExpandMore fontSize="small" />}
         component="div"
@@ -387,6 +404,19 @@ const WaypointRouteList = ({
         <Typography variant="body2" sx={{ flexShrink: 0 }}>
           {`WP ${indexWp}`}
         </Typography>
+        {wpProblems.length > 0 && (
+          <Tooltip title={wpProblemSummary}>
+            {wpHasError ? (
+              <ErrorOutlineIcon
+                sx={{ ml: 0.5, fontSize: 16, color: 'error.main', flexShrink: 0 }}
+              />
+            ) : (
+              <WarningAmberIcon
+                sx={{ ml: 0.5, fontSize: 16, color: 'warning.main', flexShrink: 0 }}
+              />
+            )}
+          </Tooltip>
+        )}
         {waypoint.type && (
           <Tooltip
             title={`Type: ${WAYPOINT_TYPES.find((t) => t.value === waypoint.type)?.label ?? waypoint.type}`}

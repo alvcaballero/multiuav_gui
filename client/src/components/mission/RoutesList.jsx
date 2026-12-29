@@ -1,9 +1,10 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 
 import { Box, Button, Stack, TextField } from '@mui/material';
 
 import { missionActions } from '../../store';
+import { groupProblems } from '../../common/util/missionProblems';
 import RouteRoutesList from './RouteRouteList';
 import MissionValidation from './MissionValidation';
 
@@ -16,6 +17,8 @@ const RoutesList = ({ mission: missionProp, setScrool, NoEdit = false, coordMode
   const selectwp = useSelector((state) => state.mission.selectpoint);
 
   const [expanded, setExpanded] = useState(null);
+  const [validationProblems, setValidationProblems] = useState([]);
+  const { byTask, byWp } = useMemo(() => groupProblems(validationProblems), [validationProblems]);
 
   const hasMission = mission.route.length > 0;
   // What each route can depend on: the other routes, by their task id.
@@ -90,6 +93,8 @@ const RoutesList = ({ mission: missionProp, setScrool, NoEdit = false, coordMode
               setExpanded={setExpanded}
               NoEdit={NoEdit}
               coordMode={coordMode}
+              taskProblems={byTask[item_route.task_id]}
+              problemsByWp={byWp}
             />
           ))}
           {!NoEdit && (
@@ -99,6 +104,7 @@ const RoutesList = ({ mission: missionProp, setScrool, NoEdit = false, coordMode
               </Button>
               <MissionValidation
                 mission={mission}
+                onProblems={setValidationProblems}
                 onSelect={(routeIndex, wp) =>
                   setExpanded(wp != null ? `r${routeIndex}-wp${wp}` : `r${routeIndex}`)
                 }

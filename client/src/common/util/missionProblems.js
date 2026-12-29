@@ -24,3 +24,23 @@ export function loadWarningsToShow(warnings, tasks) {
   const answered = new Set(lowBatteryOfRoots(warnings, tasks));
   return (warnings ?? []).filter((warning) => !answered.has(warning));
 }
+
+/**
+ * Groups validator problems by task id (`byTask`) and by `${task}:${wp}` (`byWp`, 0-based wp index)
+ * so the mission editor can mark each task and waypoint directly.
+ * @param {object[]|undefined} problems
+ * @returns {{ byTask: Record<string, object[]>, byWp: Record<string, object[]> }}
+ */
+export function groupProblems(problems) {
+  const byTask = {};
+  const byWp = {};
+  for (const problem of problems ?? []) {
+    if (!problem?.task) continue;
+    (byTask[problem.task] ??= []).push(problem);
+    if (problem.wp != null) {
+      const key = `${problem.task}:${problem.wp}`;
+      (byWp[key] ??= []).push(problem);
+    }
+  }
+  return { byTask, byWp };
+}

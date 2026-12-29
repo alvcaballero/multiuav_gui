@@ -1,27 +1,55 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, List, ListItemButton, Stack, Typography } from '@mui/material';
 import FactCheckIcon from '@mui/icons-material/FactCheck';
 import { checkMission } from '../../common/util/fetchs';
 import { problemWhere as whereOf } from '../../common/util/missionProblems';
 import { useCatch } from '../../reactHelper';
 
+const AUTO_VALIDATE_DEBOUNCE_MS = 800;
+
 // The Validate button of the mission editor and what it found. The rules are the server's
 // (models/mission/missionValidator.js), the same a load is refused with: nothing is decided here.
-// A result belongs to the mission it checked, so any edit drops it.
-const MissionValidation = ({ mission, onSelect }) => {
+// Re-runs automatically (debounced) as the plan changes so errors show up right on the tasks/WPs.
+const MissionValidation = ({ mission, onSelect, onProblems }) => {
   const [result, setResult] = useState(null);
   const [checking, setChecking] = useState(false);
+  const seqRef = useRef(0);
+  const onProblemsRef = useRef(onProblems);
+  onProblemsRef.current = onProblems;
 
   useEffect(() => {
     setResult(null);
-  }, [mission.route]);
+    onProblemsRef.current?.([]);
+    if (!mission?.route?.length) return undefined;
+
+    const seq = ++seqRef.current;
+    const timer = setTimeout(async () => {
+      setChecking(true);
+      try {
+        const next = await checkMission(mission);
+        if (seq !== seqRef.current) return;
+        setResult(next);
+        onProblemsRef.current?.(next?.problems ?? []);
+      } catch {
+        // Silent during background edits: the explicit Validate button surfaces transport errors.
+      } finally {
+        if (seq === seqRef.current) setChecking(false);
+      }
+    }, AUTO_VALIDATE_DEBOUNCE_MS);
+
+    return () => clearTimeout(timer);
+  }, [mission]);
 
   const handleCheck = useCatch(async () => {
+    const seq = ++seqRef.current;
     setChecking(true);
     try {
-      setResult(await checkMission(mission));
+      const next = await checkMission(mission);
+      if (seq !== seqRef.current) return;
+      setResult(next);
+      onProblemsRef.current?.(next?.problems ?? []);
     } finally {
-      setChecking(false);
+      if (seq === seqRef.current) setChecking(false);
     }
   });
 
