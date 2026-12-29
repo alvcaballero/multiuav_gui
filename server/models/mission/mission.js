@@ -3,7 +3,7 @@ import { missionSMModel } from './missionSM.js';
 import { filesController } from '../../controllers/files.js';
 import { eventsController } from '../../controllers/events.js';
 import { commandsController } from '../../controllers/commands.js';
-import { sleep, withRetry } from '../../common/utils.js';
+import { sleep } from '../../common/utils.js';
 import sequelize from '../../common/sequelize.js';
 import { Op } from 'sequelize';
 import { eventBus, EVENTS } from '../../common/eventBus.js';
@@ -389,8 +389,8 @@ export class missionModel {
 
   /**
    * Loads only the ROOT tasks (no depends_on) on their vehicles, each with its one-task mission. Dependents stay
-   * INIT: the dispatcher loads them once the mission runs. A root that fails to load (after one retry) goes to
-   * ERROR, which skips its dependents. Returns one result per root.
+   * INIT: the dispatcher loads them once the mission runs. A root that fails to load goes to ERROR, which skips its
+   * dependents. Returns one result per root.
    */
   static async _loadRoots(missionId, graph, devices, created, { allowLowBattery }) {
     const results = [];
@@ -402,15 +402,13 @@ export class missionModel {
       }
       let response;
       try {
-        response = await withRetry(() =>
-          commandsController.sendCommandDevice(
-            {
-              deviceId: device.id,
-              type: CommandType.LOAD_MISSION,
-              attributes: missionForTask(graph, task.task_id),
-            },
-            { allowLowBattery }
-          )
+        response = await commandsController.sendCommandDevice(
+          {
+            deviceId: device.id,
+            type: CommandType.LOAD_MISSION,
+            attributes: missionForTask(graph, task.task_id),
+          },
+          { allowLowBattery }
         );
       } catch (err) {
         response = { state: 'error', msg: err instanceof Error ? err.message : String(err) };
@@ -844,9 +842,10 @@ export class missionModel {
     for (const task of loaded) {
       let response;
       try {
-        response = await withRetry(() =>
-          commandsController.sendCommandDevice({ deviceId: task.deviceId, type: CommandType.COMMAND_MISSION })
-        );
+        response = await commandsController.sendCommandDevice({
+          deviceId: task.deviceId,
+          type: CommandType.COMMAND_MISSION,
+        });
       } catch (err) {
         response = { state: 'error', msg: err instanceof Error ? err.message : String(err) };
       }

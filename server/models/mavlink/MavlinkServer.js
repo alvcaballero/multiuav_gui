@@ -70,8 +70,9 @@ const MAV_AUTOPILOT_PX4 = 12;
 // (PX4 mavlink_mission.cpp, update_mission_state). An invalid mission that is armed on makes PX4 refuse
 // the mode and disarm by itself, so the upload only counts as loaded once the verdict is in.
 // The verdict is polled (the stream is slow and MISSION_CURRENT is not sent on a validity change) and
-// asked for with REQUEST_MESSAGE every few polls. 50 × 100 ms = 5 s.
-const MISSION_VERDICT_POLLS = 50;
+// asked for with REQUEST_MESSAGE every few polls. 25 × 100 ms = 2.5 s (a valid mission in PX4 SITL
+// resolves in ~300 ms).
+const MISSION_VERDICT_POLLS = 25;
 const MISSION_VERDICT_POLL_MS = 100;
 const MISSION_VERDICT_ASK_EVERY = 3;
 const MISSION_STATE = common.MissionState;
