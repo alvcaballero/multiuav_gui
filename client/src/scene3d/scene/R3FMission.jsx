@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { routeColor, routeColorKey } from '../../common/util/styles/routeColors';
 import { Line } from '@react-three/drei';
 import { collectRouteTelemetry, computeRouteEndpoints } from '../../common/util/missionEndpoints';
+import { splitRouteSegments } from '../../common/util/routeSegments';
 
 import NumberedSphere from '../primitives/NumberedSphere';
 import { LatLon2XYZ, LatLon2XYZObj } from '../core/conversion';
@@ -68,10 +69,16 @@ function routesTowaypoints(myroute, originalRoutes, getTerrainHeight) {
   return waypoint;
 }
 
-function routesToLines(routes) {
-  return routes.flatMap((rt) => {
-    const line = rt.map((point) => [point[0], point[2], -point[1]]);
-    return line.length >= 2 ? [line] : [];
+function routesToLineRuns(routesXYZ, routes) {
+  return routesXYZ.flatMap((rt, routeIndex) => {
+    const points = rt.map((point) => [point[0], point[2], -point[1]]);
+    const color = routeColor(routeColorKey(routes[routeIndex], routeIndex));
+    return splitRouteSegments(points, routes[routeIndex]?.wp).map((run, runIndex) => ({
+      key: `route-${routeIndex}-seg-${runIndex}-${run.dashed ? 'dash' : 'solid'}`,
+      points: run.points,
+      dashed: run.dashed,
+      color,
+    }));
   });
 }
 
@@ -304,9 +311,9 @@ const R3FMission = ({ routes = EMPTY_ROUTES }) => {
     return routesXYZ.length > 0 ? routesTowaypoints(routesXYZ, routes, getTerrainHeight) : [];
   }, [routesXYZ, routes, getTerrainHeight]);
 
-  const routeLines = useMemo(() => {
-    return routesXYZ.length > 0 ? routesToLines(routesXYZ) : [];
-  }, [routesXYZ]);
+  const routeLineRuns = useMemo(() => {
+    return routesXYZ.length > 0 ? routesToLineRuns(routesXYZ, routes) : [];
+  }, [routesXYZ, routes]);
 
   // Batched vertical drop lines from every elevated or submerged waypoint to ground (1 draw call).
   const { aboveDropGeo, belowDropGeo } = useMemo(() => {
@@ -354,16 +361,18 @@ const R3FMission = ({ routes = EMPTY_ROUTES }) => {
       {/* Waypoints*/}
       <MissionWaypoints routeWP={routeWP} origin3d={origin3d} getTerrainHeight={getTerrainHeight} />
 
-      {routeLines.map((line, index) => (
-        <Fragment key={'line' + index}>
-          <Line
-            points={line}
-            color={routeColor(routeColorKey(routes[index], index))}
-            linewidth={3}
-            linecap={'round'}
-            linejoin={'round'}
-          />
-        </Fragment>
+      {routeLineRuns.map((run) => (
+        <Line
+          key={run.key}
+          points={run.points}
+          color={run.color}
+          linewidth={run.dashed ? 2.5 : 3}
+          dashed={run.dashed}
+          dashSize={run.dashed ? 2 : undefined}
+          gapSize={run.dashed ? 1.5 : undefined}
+          linecap={'round'}
+          linejoin={'round'}
+        />
       ))}
       {endpointLines.map((seg) => (
         <Line

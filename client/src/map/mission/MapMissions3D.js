@@ -9,21 +9,12 @@ import * as THREE from 'three';
 
 import { map } from '../core/mapInstance';
 import { routeColor, routeColorKey } from '../../common/util/styles/routeColors';
+import { splitRouteSegments } from '../../common/util/routeSegments';
+import { calculateDistanceMercatorToMeters } from '../../scene3d/core/conversion';
 
 const modelOrigin = [-6.485616, 37.144592];
 const modelRotate = [Math.PI / 2, 0, 0];
 const WAYPOINT_MARKER_SIZE = 3; // meters, billboard diameter for the numbered wp marker
-
-function calculateDistanceMercatorToMeters(from, to) {
-  const mercatorPerMeter = from.meterInMercatorCoordinateUnits();
-  // mercator x: 0=west, 1=east
-  const dEast = to.x - from.x;
-  const dEastMeter = dEast / mercatorPerMeter;
-  // mercator y: 0=north, 1=south
-  const dNorth = to.y - from.y;
-  const dNorthMeter = dNorth / mercatorPerMeter;
-  return { dEastMeter, dNorthMeter };
-}
 
 // numbered circle marker for a waypoint, billboard-style (always faces the camera)
 function createWaypointMarker(number, color) {
@@ -91,21 +82,23 @@ export const MapMissions3D = () => {
           wp['pos'][2],
         );
         let distance = calculateDistanceMercatorToMeters(origen2, destino);
-        let point = [distance.dEastMeter, distance.dNorthMeter, wp['pos'][2] - origen[2]];
+        // MapMissions3D scene rotates X by +90°, so scene Z maps to -dNorth (same as to.y - from.y).
+        let point = [distance.x, -distance.y, wp['pos'][2] - origen[2]];
 
         line.push(point);
         waypoints.push({ point, number: index + 1 });
       });
-      routeLines.push(line);
+      const runs = splitRouteSegments(line, rt.wp).map((run) => ({
+        dashed: run.dashed,
+        geometry: new THREE.BufferGeometry().setFromPoints(
+          run.points.map((point) => new THREE.Vector3(point[0], point[2], point[1])),
+        ),
+      }));
+      routeLines.push(runs);
       routeWaypoints.push(waypoints);
     });
 
-    let routeLineGeometry = routeLines.map((line) => {
-      let points = line.map((point) => new THREE.Vector3(point[0], point[2], point[1]));
-      return new THREE.BufferGeometry().setFromPoints(points);
-    });
-
-    return { lines: routeLineGeometry, waypoints: routeWaypoints };
+    return { lines: routeLines, waypoints: routeWaypoints };
   }, [routes]);
 
   // configuration of the custom layer for a 3D model per the CustomLayerInterface
@@ -129,15 +122,17 @@ export const MapMissions3D = () => {
 
         this.map = map;
         let assets = prepareAssets();
-        // do a for bucle to add the lines and their waypoint markers
+        // Add solid/dashed line segments (transit legs dashed) and waypoint markers
         for (let i = 0; i < assets.lines.length; i++) {
           let color = routeColor(routeColorKey(routes[i], i));
-          let material = new THREE.LineBasicMaterial({
-            linewidth: 3,
-            color,
-          });
-          let myline = new THREE.Line(assets.lines[i], material);
-          this.scene.add(myline);
+          for (const run of assets.lines[i]) {
+            const material = run.dashed
+              ? new THREE.LineDashedMaterial({ color, dashSize: 3, gapSize: 2 })
+              : new THREE.LineBasicMaterial({ linewidth: 3, color });
+            const myline = new THREE.Line(run.geometry, material);
+            if (run.dashed) myline.computeLineDistances();
+            this.scene.add(myline);
+          }
 
           assets.waypoints[i].forEach(({ point, number }) => {
             let marker = createWaypointMarker(number, color);
