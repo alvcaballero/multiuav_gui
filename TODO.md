@@ -128,9 +128,6 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     inexistente, y que Menu y Navbar lo muestren una sola vez. Las otras vías de carga (flujo automático, MCP) no los
     muestran: el warning solo queda en la respuesta
 
-- [ ] **Validar mientras se edita** (con debounce) y marcar el waypoint con error dentro del editor (Client)
-  - Hoy: lista de problemas + click
-
 - [ ] **Poner `wp_acceptance_radius` en los device models de ala fija / VTOL**
   - El campo ya existe (`device_models/*.yaml`, m) y `missionWpTracking` lo lee; sin él cae a `WP_ACCEPTANCE_RADIUS_M`
     (2). Falta el valor de cada ala: ninguno lo declara todavía. Un número razonable sale de `limits.min_turn_radius`
@@ -138,8 +135,6 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 
 - [ ] **Colisiones respetando el grafo de tareas**
   - Colisión 2D/3D según el dominio
-  - Los waypoints de desvío de `POST /missions/resolve` salen con `pos: {x, y, z}`, no con el `[x, y, z]` del formato
-    de misión (`detourGenerator.js`)
   - El tiempo detenido es una estimación: `action.stay` explícito (siempre) + `INSPECTION_DWELL` (3 s) en CADA
     waypoint de una tarea con `params.mode_trace` 1 o 2 (los modos "+stop"); con 0, 3 o sin `mode_trace` no suma
     nada, ni por foto ni por gimbal. Medirlo en vuelo real y ajustar la constante
@@ -206,7 +201,6 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     - Sin override en el flujo automático (planner / ExtApp / LLM): un dron bajo bloquea la tarea, sin salida. Ahora
       también un 0 % (la caché arranca en `null`, así que un 0 es una lectura): un simulador o un bridge que publique
       0 % fijo no despega en automático. Probarlo con los SITL y simuladores que se usan (sjtu, ArduPilot, PX4)
-    - El umbral de `battery_low` (20 %) sigue siendo global, aparte de este
   - **(2)** después de "Verificar los datos físicos de los device models" (un dato falso estima mal sin avisar)
 
 - [ ] **Reservas espacio-tiempo entre UAVs (desconflicto 4D)** (Server)
@@ -215,13 +209,9 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
   - Depende de "Colisiones respetando el grafo de tareas": los tiempos tienen que contar `depends_on`
 
 - [ ] **`battery_low` y `connection_lost`: lo que quedó** (Server + Client)
-  - Ya se emiten (`positionReducers.js`, `DeviceHealthMonitor`), con test. Falta el umbral de batería POR DEVICE MODEL:
-    hoy es uno global (`BATTERY_LOW_PERCENT`, 20) y el reducer es puro, no conoce el modelo; hay que pasárselo
   - Nada probado en el navegador: el snackbar de ambos y que `connection_lost` suene la alarma (se trata como `error`)
-  - `connection_lost` no distingue "se cayó" de "el server arrancó y lo encontró ONLINE en la DB con `lastUpdate` viejo":
-    tras un reinicio sale un evento por cada device que estaba ONLINE
   - Sin evento de vuelta (`connection_restored`) ni por `failsafe` de telemetría (`msgDecode.js:159,424`)
-  - Hay dos umbrales de batería distintos hardcodeados en el cliente (ver "Semáforo de estado")
+  - Ningún device model declara todavía `low_battery` (todos usan el default `BATTERY_LOW_PERCENT`, 20 %)
 
 - [ ] **El dispatcher contiene un UAV caído o con batería baja: lo que quedó** (Server + Client)
   - Hecho (`taskDispatcher._onDeviceEvent`, ver `server/CLAUDE.md` › Dispatcher): la tarea en vuelo pasa a ERROR con el
@@ -234,7 +224,6 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     conversación ni a un tool del MCP
   - `battery_low` cierra la tarea en el GCS pero el dron SIGUE volando la misión: el GCS la deja de contar y libera el
     dron, que otra tarea podría tomar. Conviene que el gate de batería (más abajo) impida lanzar sobre un dron con poca
-  - El cliente no muestra "bloqueada" distinto de "esperando": ambas son `init`; solo el `errorMessage` lo diferencia
   - Replanificar sigue siendo cosa de un humano o del LLM (ver "Replanificación determinista")
 
 - [ ] **Replanificación determinista en el server** (Server)
@@ -351,11 +340,6 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
   - Serie sin implementar (`links.js:29` lo rechaza) hasta tener las radios. Con ella: `UPLOAD_STEP_MS = 1500`
     fijo (`MavlinkServer.js:61`) dará timeouts por SiK (~1-2 KB/s); SiK multipunto; `serialport` en el Dockerfile
 
-- [ ] **Detectar en runtime un vehículo dado de alta por ROS 2 y por MAVLink a la vez**
-  - Documentado en `server/CLAUDE.md` › MAVLink Protocol; en el alta no se puede rechazar (un device ROS no guarda
-    `systemId`). En runtime sí: el `system_id` de `VehicleStatus` de un device `px4_ros2` contra el `systemId` de los
-    devices MAVLink online → warning una vez (`_warnOnce`)
-
 ---
 
 ## Server — Arquitectura
@@ -417,8 +401,6 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
 
 - [ ] **Editor de categorías**
   - Pierde los comentarios del archivo (`models/interfaces/interfaceStore.js:52` regenera el YAML)
-  - No se puede crear una categoría desde la UI: `client/src/Navigation.jsx:100` no tiene ruta de alta y
-    `client/src/settings/components/EditItemView.jsx:57` haría POST a `/api/category`, que no matchea `routes/category.js:17`
   - Nunca se probó en el navegador
 
 - [ ] **Versionado de migraciones** (`server/common/sequelize.js`)
@@ -439,9 +421,8 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
 ## Client
 
 - [ ] **Semáforo de estado por device** (Client + Server)
-  - Umbrales de batería distintos: `DeviceRow.jsx:147-154` 30/70, `TelemetryGrid.jsx:91` 15/30
-  - Un solo nivel rojo/amarillo/verde con batería, `telemetryWatchdog` stale/missing y altura fuera de límites
-    (no existe: definir de dónde sale el límite)
+  - Batería unificada y `telemetryWatchdog` (stale/missing) ya están en `deviceHealth.js` (`DeviceRow`); falta incluir
+    altura fuera de límites cuando se defina de dónde sale el límite
 
 - [ ] **RSSI / calidad de enlace** (Client + Server)
   - Nada implementado. MAVLink trae RADIO_STATUS (SiK): decodificarlo en `server/models/msgDecode.js` y mostrarlo.
@@ -450,10 +431,6 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
 - [ ] **Telemetría extendida en el detalle** (Client + Server)
   - Satélites y fix GPS, presión, IMU, latencia: no llegan del server (`msgDecode.js`, `positionReducers.js`) ni se
     muestran en `TelemetryGrid.jsx`
-
-- [ ] **Progreso de la misión en la barra superior**
-  - `client/src/components/layout/menu/MenuCenterStatus.jsx` solo muestra nombre y estado; "WP x/total" solo se ve
-    en el popover (`MissionDetailPopover.jsx:61-63`)
 
 - [ ] **Probar en el navegador el toast del ACK** (Client)
   - El server encola cada ACK (`attributes.commandAcks`) y `useDeviceCommands` los procesa uno por uno, pero el hook no
