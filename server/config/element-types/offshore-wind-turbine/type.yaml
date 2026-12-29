@@ -5,8 +5,8 @@ attributes:
   geometry:
     geometry_type: circle
     dimensions:
-      radius: 28
-      height: 120
+      radius: 83
+      height: 187
   parameterDefs:
     - key: nacelle_heading_deg
       label: nacelle_heading_deg
