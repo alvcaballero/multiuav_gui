@@ -1,4 +1,5 @@
 import * as maplibregl from 'maplibre-gl';
+export { xyzToLatLon, latLonToXyz, metersOffsetToDeltaLatLng } from '../../common/util/missionGeo';
 
 const round = (number, decimals = 0) => {
   const factor = Math.pow(10, decimals);

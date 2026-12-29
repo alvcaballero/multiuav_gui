@@ -38,44 +38,12 @@ import HandymanIcon from '@mui/icons-material/Handyman';
 import RotateRightIcon from '@mui/icons-material/RotateRight';
 import OpenWithIcon from '@mui/icons-material/OpenWith';
 
-import * as maplibregl from 'maplibre-gl';
-
 import Navbar from '../components/layout/Navbar';
 import { Menu } from '../components/layout/Menu';
 import Scene3DCanvas from '../scene3d/Scene3DCanvas';
+import { xyzToLatLon, latLonToXyz, metersOffsetToDeltaLatLng } from '../scene3d/core/conversion';
 import { sessionActions, missionActions } from '../store';
 import { useCatch } from '../reactHelper';
-
-// ---------------------------------------------------------------------------
-// Helpers — mirrors conversion.js but inverse: XYZ (meters) → lat/lon
-// ---------------------------------------------------------------------------
-
-/** Local XYZ (East, North, Up in metres) relative to origin → { lat, lng, alt } */
-const xyzToLatLon = (origin, x, y, z) => {
-  const ref = maplibregl.MercatorCoordinate.fromLngLat(
-    { lng: origin.lng, lat: origin.lat },
-    origin.alt ?? 0,
-  );
-  const mpu = ref.meterInMercatorCoordinateUnits();
-  const mCoord = new maplibregl.MercatorCoordinate(ref.x + x * mpu, ref.y - y * mpu, ref.z);
-  const lngLat = mCoord.toLngLat();
-  return { lat: lngLat.lat, lng: lngLat.lng, alt: z };
-};
-
-/** { lat, lng, alt } → local XYZ (East, North, Up in metres) relative to origin */
-const latLonToXyz = (origin, lat, lng, alt) => {
-  const ref = maplibregl.MercatorCoordinate.fromLngLat(
-    { lng: origin.lng, lat: origin.lat },
-    origin.alt ?? 0,
-  );
-  const pt = maplibregl.MercatorCoordinate.fromLngLat({ lng, lat }, alt ?? 0);
-  const mpu = ref.meterInMercatorCoordinateUnits();
-  return {
-    x: +((pt.x - ref.x) / mpu).toFixed(2),
-    y: +((ref.y - pt.y) / mpu).toFixed(2),
-    z: +(alt ?? 0),
-  };
-};
 
 // ---------------------------------------------------------------------------
 // Styles
@@ -615,18 +583,11 @@ const TransformDialog = ({ open, onClose, routes, origin }) => {
     if (mode === 'rotate') {
       dispatch(missionActions.rotateMission({ angleDeg: parseFloat(angleDeg), routeIndex }));
     } else {
-      // Convert metres (XYZ) → delta lat/lng using origin as reference
-      const ref = maplibregl.MercatorCoordinate.fromLngLat({ lng: origin.lng, lat: origin.lat }, 0);
-      const mpu = ref.meterInMercatorCoordinateUnits();
-      // X = East → +lng,  Y = North → +lat
-      const shifted = new maplibregl.MercatorCoordinate(
-        ref.x + parseFloat(dx) * mpu,
-        ref.y - parseFloat(dy) * mpu,
-        0,
+      const { deltaLat, deltaLng } = metersOffsetToDeltaLatLng(
+        origin,
+        parseFloat(dx),
+        parseFloat(dy),
       );
-      const shiftedLL = shifted.toLngLat();
-      const deltaLat = shiftedLL.lat - origin.lat;
-      const deltaLng = shiftedLL.lng - origin.lng;
       dispatch(missionActions.translateMission({ deltaLat, deltaLng, routeIndex }));
     }
     handleClose();
