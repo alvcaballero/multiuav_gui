@@ -1,7 +1,7 @@
 // Device models at runtime: what each vehicle is (docs/decisions/vehicle-platforms.md › F2). A device
 // is a model + one of the interfaces that model lists (its `category`); this module says which pairs work.
 import { readFileSync } from 'node:fs';
-import { parse } from 'yaml';
+import { parse, parseDocument } from 'yaml';
 import { capabilitiesFile, deviceModelsDir, userDeviceModelsDir } from '../../config/config.js';
 import { logger } from '../../common/logger.js';
 import { categoryModel } from '../category.js';
@@ -13,13 +13,32 @@ import {
   effectiveCapabilities,
 } from '../capabilities/capabilityCatalog.js';
 import {
+  buildDeviceModelCatalog,
   defaultModelOf,
   genericModelOf,
   incompatibility,
   loadDeviceModels,
   modelInterfaceProblem,
 } from './deviceModelCatalog.js';
+import {
+  deleteUserDeviceModel,
+  readDeviceModelDir,
+  readRawDeviceModelText,
+  writeUserDeviceModel,
+} from './deviceModelStore.js';
+import { isInterfaceKey, INTERFACE_KEY } from '../interfaces/interfaceStore.js';
 import { formatProblem } from '../interfaces/interfaceCatalog.js';
+
+const GLB_MAGIC = 0x46546c67; // 'glTF'
+
+/** A write to the user device model catalog the API refuses: `errors` are `{ path, message }`. */
+export class DeviceModelError extends Error {
+  constructor(status, message, errors = []) {
+    super(message);
+    this.status = status;
+    this.errors = errors;
+  }
+}
 
 function reportProblems(problems) {
   if (problems.length === 0) return;
@@ -63,14 +82,28 @@ function capabilityNameProblems(catalog) {
   return problems;
 }
 
-const loaded = loadDeviceModels(deviceModelsDir, userDeviceModelsDir);
-const listProblems = [...listedInterfaceProblems(loaded.catalog), ...capabilityNameProblems(loaded.catalog)];
-const models = Object.fromEntries(
-  Object.entries(loaded.catalog).filter(([key]) => !listProblems.some((p) => p.path[0] === key))
-);
-// 3D files kept in a model's folder (repo or data/device-models/), of the models that loaded. Read at boot, like
-// the YAML: a private model dropped in later is seen after a restart.
-const assets = Object.fromEntries(Object.entries(loaded.assets).filter(([key]) => key in models));
+let activeBuiltinDir = deviceModelsDir;
+let activeUserDir = userDeviceModelsDir;
+let builtinKeys = new Set();
+let rawModels = {};
+let models = {};
+let assets = {};
+
+function loadAllCatalogs() {
+  const builtin = readDeviceModelDir(activeBuiltinDir);
+  const loaded = loadDeviceModels(activeBuiltinDir, activeUserDir);
+  const listProblems = [...listedInterfaceProblems(loaded.catalog), ...capabilityNameProblems(loaded.catalog)];
+  const nextModels = Object.fromEntries(
+    Object.entries(loaded.catalog).filter(([key]) => !listProblems.some((p) => p.path[0] === key))
+  );
+  // 3D files kept in a model's folder (repo or data/device-models/), of the models that loaded.
+  const nextAssets = Object.fromEntries(Object.entries(loaded.assets).filter(([key]) => key in nextModels));
+  builtinKeys = new Set(Object.keys(builtin.raw));
+  rawModels = loaded.raw;
+  models = nextModels;
+  assets = nextAssets;
+  return [...loaded.problems, ...listProblems];
+}
 
 /**
  * What the client loads for the 3D model of `key`, or null: the file in its own folder (a URL the server
@@ -102,10 +135,118 @@ function defaultModelProblems() {
 const PLANNING_BLOCKS = ['speeds', 'limits', 'vtol', 'physics', 'battery', 'obstacle_sensor'];
 
 reportProblems(capabilitiesLoaded.problems.map((p) => ({ ...p, path: ['capabilities.yaml', ...p.path] })));
-reportProblems([...loaded.problems, ...listProblems]);
+reportProblems(loadAllCatalogs());
 reportProblems(defaultModelProblems());
 
 export class deviceModelsModel {
+  /** Re-reads the built-in and user device model folders without restarting the server. */
+  static reload() {
+    const problems = loadAllCatalogs();
+    if (problems.length > 0) {
+      for (const p of problems) logger.warn(`device model reload: ${formatProblem(p)}`);
+    }
+    return { count: Object.keys(models).length, problems };
+  }
+
+  /** Overrides the directories for isolated unit tests and reloads the catalog. */
+  static _setDirsForTest(nextBuiltinDir = deviceModelsDir, nextUserDir = userDeviceModelsDir) {
+    activeBuiltinDir = nextBuiltinDir;
+    activeUserDir = nextUserDir;
+    return this.reload();
+  }
+
+  static isCustom(key) {
+    return Object.hasOwn(models, key) && !builtinKeys.has(key);
+  }
+
+  /** Returns raw YAML text and metadata for a device model, or null if not found. */
+  static getRaw(key) {
+    if (!Object.hasOwn(models, key)) return null;
+    const yaml = readRawDeviceModelText([activeBuiltinDir, activeUserDir], key);
+    if (yaml == null) return null;
+    return { yaml, isCustom: !builtinKeys.has(key), hasModel3d: Object.hasOwn(assets, key) };
+  }
+
+  /**
+   * Validates and saves a custom device model into `server/data/device-models/<key>/`, then reloads
+   * the catalog in place. Built-in models cannot be overwritten.
+   */
+  static saveUserModel(key, { yamlText, glbBuffer = null, overwrite = false } = {}) {
+    if (!isInterfaceKey(key)) {
+      throw new DeviceModelError(400, `invalid device model key '${key}' (must match ${INTERFACE_KEY})`, [
+        { path: ['key'], message: `must match ${INTERFACE_KEY}` },
+      ]);
+    }
+    if (builtinKeys.has(key)) {
+      throw new DeviceModelError(409, `cannot overwrite built-in device model '${key}'`);
+    }
+    if (!overwrite && Object.hasOwn(rawModels, key)) {
+      throw new DeviceModelError(409, `device model '${key}' already exists`);
+    }
+    if (typeof yamlText !== 'string' || !yamlText.trim()) {
+      throw new DeviceModelError(400, 'model.yaml content is required', [{ path: ['yaml'], message: 'required' }]);
+    }
+    const doc = parseDocument(yamlText);
+    if (doc.errors.length) {
+      const errors = doc.errors.map((err) => ({ path: [key], message: err.message }));
+      throw new DeviceModelError(400, `invalid YAML: ${doc.errors[0].message}`, errors);
+    }
+    const parsed = doc.toJS();
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new DeviceModelError(400, 'model.yaml must define a YAML mapping', [
+        { path: [key], message: 'expected a YAML object' },
+      ]);
+    }
+    if (parsed.abstract) {
+      throw new DeviceModelError(400, 'uploaded device models must be concrete (abstract: true is not allowed)', [
+        { path: [key, 'abstract'], message: 'must not be abstract' },
+      ]);
+    }
+
+    if (glbBuffer != null) {
+      if (!Buffer.isBuffer(glbBuffer) || glbBuffer.length < 12 || glbBuffer.readUInt32LE(0) !== GLB_MAGIC) {
+        throw new DeviceModelError(400, 'invalid GLB file: missing glTF binary header', [
+          { path: ['glb'], message: 'invalid GLB header' },
+        ]);
+      }
+    }
+
+    // Validate the candidate model against the full catalog + interfaces + capabilities BEFORE touching disk.
+    const candidateRaw = { ...rawModels, [key]: parsed };
+    const { catalog, problems: catalogProblems } = buildDeviceModelCatalog(candidateRaw);
+    const allProblems = [...catalogProblems, ...listedInterfaceProblems(catalog), ...capabilityNameProblems(catalog)];
+    const ownProblems = allProblems.filter((p) => p.path[0] === key);
+    if (ownProblems.length > 0 || !(key in catalog)) {
+      const message = ownProblems.length
+        ? ownProblems.map(formatProblem).join('; ')
+        : `device model '${key}' did not resolve to a valid model`;
+      throw new DeviceModelError(400, message, ownProblems);
+    }
+
+    writeUserDeviceModel(activeUserDir, key, { yamlText, glbBuffer });
+    this.reload();
+    return {
+      name: key,
+      isCustom: true,
+      hasModel3d: Object.hasOwn(assets, key),
+      ...models[key],
+    };
+  }
+
+  /** Removes a custom device model from `server/data/device-models/` and reloads the catalog. */
+  static deleteUserModel(key) {
+    if (!isInterfaceKey(key)) {
+      throw new DeviceModelError(400, `invalid device model key '${key}'`);
+    }
+    if (builtinKeys.has(key)) {
+      throw new DeviceModelError(403, `cannot delete built-in device model '${key}'`);
+    }
+    if (!Object.hasOwn(rawModels, key)) {
+      throw new DeviceModelError(404, `unknown device model '${key}'`);
+    }
+    deleteUserDeviceModel(activeUserDir, key);
+    this.reload();
+  }
   /** Every model, key → resolved definition. */
   static getAll() {
     return models;
@@ -124,7 +265,13 @@ export class deviceModelsModel {
     const defaultKey = category ? this.defaultFor(category) : null;
     return Object.entries(models)
       .filter(([, model]) => !category || model.interfaces.includes(category))
-      .map(([key, model]) => ({ name: key, isDefault: key === defaultKey, ...model }))
+      .map(([key, model]) => ({
+        name: key,
+        isDefault: key === defaultKey,
+        isCustom: !builtinKeys.has(key),
+        hasModel3d: Object.hasOwn(assets, key),
+        ...model,
+      }))
       .sort(
         (a, b) =>
           b.isDefault - a.isDefault ||

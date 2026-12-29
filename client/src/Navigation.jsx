@@ -26,6 +26,7 @@ const SettingsDevicesPage = lazy(() => import('./settings/SettingsDevicesPage'))
 const SettingsDevicesPageEdit = lazy(() => import('./settings/SettingsDevicesPageEdit'));
 const SettingsElementTypesPage = lazy(() => import('./settings/SettingsElementTypesPage'));
 const SettingsElementTypesPageEdit = lazy(() => import('./settings/SettingsElementTypesPageEdit'));
+const SettingsDeviceModelsPage = lazy(() => import('./settings/SettingsDeviceModelsPage'));
 const GeofencesPage = lazy(() => import('./pages/other/GeofencesPage'));
 const GeofencePage = lazy(() => import('./settings/GeofencePage'));
 const ChatPage = lazy(() => import('./pages/ChatPage'));
@@ -102,6 +103,7 @@ const Navigation = () => {
             <Route path="elementTypes" element={<SettingsElementTypesPage />} />
             <Route path="elementTypes/new" element={<SettingsElementTypesPageEdit />} />
             <Route path="elementTypes/:id" element={<SettingsElementTypesPageEdit />} />
+            <Route path="deviceModels" element={<SettingsDeviceModelsPage />} />
             <Route path="geofence/:id" element={<GeofencePage />} />
           </Route>
 

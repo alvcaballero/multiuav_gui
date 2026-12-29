@@ -10,7 +10,7 @@
 // The folder name is the key, so the file system keeps keys unique within one place; across the two, the repo's
 // wins and the repeat is reported. Without the private folder the model does not exist in that installation.
 // IO only: what a model must contain is deviceModelCatalog.js.
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseDocument } from 'yaml';
 import { INTERFACE_KEY, isInterfaceKey, readInterfaceDir } from '../interfaces/interfaceStore.js';
@@ -80,4 +80,38 @@ export function readDeviceModelDirs(dirs) {
     }
   });
   return out;
+}
+
+/** Reads the raw YAML text of `key` from the first directory that holds it, or null. */
+export function readRawDeviceModelText(dirs, key) {
+  if (!isInterfaceKey(key)) return null;
+  for (const dir of dirs) {
+    const folderFile = path.join(dir, key, MODEL_FILE);
+    if (existsSync(folderFile)) return readFileSync(folderFile, 'utf8');
+    const flatFile = path.join(dir, `${key}.yaml`);
+    if (existsSync(flatFile)) return readFileSync(flatFile, 'utf8');
+  }
+  return null;
+}
+
+/** Writes a user device model into `<userDir>/<key>/model.yaml` (+ optional `model.glb`). */
+export function writeUserDeviceModel(userDir, key, { yamlText, glbBuffer = null }) {
+  if (!isInterfaceKey(key)) throw new Error(`invalid device model key '${key}'`);
+  const flatFile = path.join(userDir, `${key}.yaml`);
+  if (existsSync(flatFile)) rmSync(flatFile, { force: true });
+  const folder = path.join(userDir, key);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(path.join(folder, MODEL_FILE), yamlText, 'utf8');
+  if (glbBuffer) {
+    writeFileSync(path.join(folder, MODEL_3D_FILE), glbBuffer);
+  }
+}
+
+/** Deletes a user device model (folder or flat file) from `userDir`. */
+export function deleteUserDeviceModel(userDir, key) {
+  if (!isInterfaceKey(key)) throw new Error(`invalid device model key '${key}'`);
+  const folder = path.join(userDir, key);
+  if (existsSync(folder)) rmSync(folder, { recursive: true, force: true });
+  const flatFile = path.join(userDir, `${key}.yaml`);
+  if (existsSync(flatFile)) rmSync(flatFile, { force: true });
 }
