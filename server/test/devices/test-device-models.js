@@ -522,3 +522,65 @@ describe('capabilities: mission content', () => {
     for (const action of ['vtol_transition', 'gimbal', 'photo']) assert.ok(all.includes(action), action);
   });
 });
+
+describe('device model camera optics block', () => {
+  test('schema accepts valid camera optics and rejects invalid values or unknown keys', () => {
+    assert.deepEqual(
+      problemsOf({
+        cam_drone: {
+          vehicleType: 'multirotor',
+          interfaces: [],
+          capabilities: {},
+          camera: { hfov_deg: 63.5, aspect: 1.5, focal_mm: 35 },
+        },
+      }),
+      [],
+    );
+    assert.ok(
+      problemsOf({
+        bad_fov: {
+          vehicleType: 'multirotor',
+          interfaces: [],
+          capabilities: {},
+          camera: { hfov_deg: 200 },
+        },
+      }).length > 0,
+    );
+    assert.ok(
+      problemsOf({
+        bad_key: {
+          vehicleType: 'multirotor',
+          interfaces: [],
+          capabilities: {},
+          camera: { sensor: 'full-frame' },
+        },
+      }).length > 0,
+    );
+  });
+
+  test('platformOf exposes camera optics declared on a custom model', () => {
+    const tmpUser = mkdtempSync(path.join(tmpdir(), 'muav-cam-model-'));
+    try {
+      deviceModelsModel._setDirsForTest(deviceModelsDir, tmpUser);
+      deviceModelsModel.saveUserModel('cam_test_quad', {
+        yamlText: [
+          'vehicleType: multirotor',
+          'interfaces: [px4_mavlink]',
+          'capabilities: { camera: standard, gimbal: standard }',
+          'camera:',
+          '  hfov_deg: 60',
+          '  aspect: 1.5',
+          '  focal_mm: 35',
+        ].join('\n'),
+      });
+      assert.deepEqual(deviceModelsModel.platformOf('cam_test_quad').camera, {
+        hfov_deg: 60,
+        aspect: 1.5,
+        focal_mm: 35,
+      });
+    } finally {
+      deviceModelsModel._setDirsForTest(deviceModelsDir, userDeviceModelsDir);
+      rmSync(tmpUser, { recursive: true, force: true });
+    }
+  });
+});

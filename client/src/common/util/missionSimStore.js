@@ -16,6 +16,10 @@ let state = {
 const frameListeners = new Set();
 // React UI listeners fire on discrete state changes + throttled during continuous playback.
 const uiListeners = new Set();
+// Terrain-resolved 3D scene points published by R3FWaypointGhost while a 3D view is mounted,
+// so MissionTimeline4D and MapMissionSim share the exact same 3D DEM geometry when available.
+let scene3dPoints = { routes: null, points: null };
+const scene3dPointsListeners = new Set();
 
 let rafId = null;
 let lastFrameMs = 0;
@@ -98,6 +102,27 @@ const subscribeUi = (listener) => {
 
 export const useMissionSimState = () =>
   useSyncExternalStore(subscribeUi, getMissionSimState, getMissionSimState);
+
+const getScene3dPoints = () => scene3dPoints;
+const subscribeScene3dPoints = (listener) => {
+  scene3dPointsListeners.add(listener);
+  return () => scene3dPointsListeners.delete(listener);
+};
+
+export const useMissionSimScenePoints = () =>
+  useSyncExternalStore(subscribeScene3dPoints, getScene3dPoints, getScene3dPoints);
+
+export const setMissionSimScenePoints = (routes, points) => {
+  if (scene3dPoints.routes === routes && scene3dPoints.points === points) return;
+  scene3dPoints = { routes, points };
+  scene3dPointsListeners.forEach((fn) => fn());
+};
+
+export const clearMissionSimScenePoints = () => {
+  if (scene3dPoints.routes === null && scene3dPoints.points === null) return;
+  scene3dPoints = { routes: null, points: null };
+  scene3dPointsListeners.forEach((fn) => fn());
+};
 
 export const setMissionSimDuration = (totalDuration) => {
   const nextDur = Math.max(0, Number(totalDuration) || 0);

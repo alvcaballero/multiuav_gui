@@ -73,15 +73,35 @@ export const bearingBetweenPos = (fromPos, toPos) => {
 };
 
 /**
- * Converts horizontal FOV (or 35mm-equiv focal length in mm) into Three.js vertical FOV (degrees).
+ * Resolves a device model's optional `camera` block (`{ hfov_deg, aspect, focal_mm }`)
+ * into validated numeric optics, falling back to the default inspection camera.
  */
-export const computeCameraVfovDeg = (zoomMm = null, aspect = DEFAULT_CAMERA_ASPECT) => {
+export const resolveCameraSpec = (cameraSpec = null) => {
+  const hfovDeg = toFiniteNumber(cameraSpec?.hfov_deg ?? cameraSpec?.hfovDeg);
+  const aspect = toFiniteNumber(cameraSpec?.aspect);
+  const focalMm = toFiniteNumber(cameraSpec?.focal_mm ?? cameraSpec?.focalMm);
+  return {
+    hfovDeg: hfovDeg != null && hfovDeg > 5 && hfovDeg < 175 ? hfovDeg : DEFAULT_CAMERA_HFOV_DEG,
+    aspect: aspect != null && aspect > 0.2 && aspect < 5 ? aspect : DEFAULT_CAMERA_ASPECT,
+    focalMm: focalMm != null && focalMm > 1 ? focalMm : DEFAULT_FOCAL_MM,
+  };
+};
+
+/**
+ * Converts horizontal FOV (or 35mm-equiv focal length in mm) into Three.js vertical FOV (degrees).
+ * `cameraSpecOrAspect` may be a device model `camera` block (`{ hfov_deg, aspect, focal_mm }`)
+ * or a numeric aspect ratio (legacy shorthand).
+ */
+export const computeCameraVfovDeg = (zoomMm = null, cameraSpecOrAspect = null) => {
+  const spec =
+    typeof cameraSpecOrAspect === 'number'
+      ? resolveCameraSpec({ aspect: cameraSpecOrAspect })
+      : resolveCameraSpec(cameraSpecOrAspect);
   const focal = toFiniteNumber(zoomMm);
+  const baseTanHalfHfov = Math.tan(spec.hfovDeg * 0.5 * DEG_TO_RAD);
   const tanHalfHfov =
-    focal != null && focal > 1
-      ? (DEFAULT_FOCAL_MM / focal) * Math.tan(DEFAULT_CAMERA_HFOV_DEG * 0.5 * DEG_TO_RAD)
-      : Math.tan(DEFAULT_CAMERA_HFOV_DEG * 0.5 * DEG_TO_RAD);
-  const tanHalfVfov = tanHalfHfov / (aspect > 0 ? aspect : DEFAULT_CAMERA_ASPECT);
+    focal != null && focal > 1 ? (spec.focalMm / focal) * baseTanHalfHfov : baseTanHalfHfov;
+  const tanHalfVfov = tanHalfHfov / spec.aspect;
   return Math.min(110, Math.max(10, 2 * Math.atan(tanHalfVfov) * RAD_TO_DEG));
 };
 
@@ -122,10 +142,11 @@ const autoLegYawAt = (wps, index) => {
  * - `vfovDeg`, `zoomMm`
  * - `speed` (m/s), `hasPhoto`, `videoAction`, `isRecording`, `staySeconds`, `type`, `notes`
  */
-export const resolveRouteWaypointPoses = (route) => {
+export const resolveRouteWaypointPoses = (route, cameraSpec = null) => {
   const wps = route?.wp ?? [];
   if (wps.length === 0) return [];
 
+  const cam = resolveCameraSpec(cameraSpec);
   const attrs = route?.attributes ?? {};
   const modeYaw = toFiniteNumber(attrs.mode_yaw);
   const modeGimbal = toFiniteNumber(attrs.mode_gimbal) ?? 1;
@@ -248,7 +269,9 @@ export const resolveRouteWaypointPoses = (route) => {
       hasExplicitGimbal: expGimbal !== null,
       turnMode,
       zoomMm: currentZoomMm,
-      vfovDeg: computeCameraVfovDeg(currentZoomMm),
+      vfovDeg: computeCameraVfovDeg(currentZoomMm, cam),
+      cameraAspect: cam.aspect,
+      cameraHfovDeg: cam.hfovDeg,
       speed,
       hasPhoto,
       videoAction,
@@ -279,11 +302,11 @@ const fallbackScenePointsFromGeo = (wps) => {
  * Builds a continuous time-indexed simulation schedule for a route.
  * `sceneWaypoints` (optional): array of `{ x, y, z, groundY, rawAlt }` from R3FMission.
  */
-export const buildRouteTimeline = (route, sceneWaypoints = null) => {
+export const buildRouteTimeline = (route, sceneWaypoints = null, cameraSpec = null) => {
   const wps = route?.wp ?? [];
   if (wps.length === 0) return null;
 
-  const poses = resolveRouteWaypointPoses(route);
+  const poses = resolveRouteWaypointPoses(route, cameraSpec);
   const points =
     Array.isArray(sceneWaypoints) && sceneWaypoints.length === wps.length
       ? sceneWaypoints

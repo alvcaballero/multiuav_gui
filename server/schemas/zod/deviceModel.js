@@ -81,6 +81,16 @@ const vtol = z
 const range = z.tuple([z.number().min(0), z.number().positive()]);
 const obstacleSensor = z.record(z.enum(['down', 'front', 'right', 'back', 'left', 'up']), range);
 
+// Inspection / gimbal camera optics (used by the 3D ghost frustum & Gimbal POV).
+// Absent = client defaults (72° HFOV, 4:3, 24 mm 35mm-equiv focal length).
+const camera = z
+  .object({
+    hfov_deg: z.number().gt(5).lt(175).optional(), // horizontal FOV in degrees at base focal length
+    aspect: z.number().gt(0.2).lt(5).optional(), // width / height (e.g. 1.333 for 4:3, 1.5 for 3:2, 1.778 for 16:9)
+    focal_mm: positive.optional(), // 35mm-equivalent base focal length in mm (reference for `zoom_camera`)
+  })
+  .strict();
+
 export const deviceModelSchema = z
   .object({
     extends: key.optional(),
@@ -122,6 +132,7 @@ export const deviceModelSchema = z
     low_battery: z.number().min(0).max(100).optional(),
     vtol: vtol.optional(),
     obstacle_sensor: obstacleSensor.optional(),
+    camera: camera.optional(),
   })
   .strict();
 

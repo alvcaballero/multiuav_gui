@@ -9,6 +9,7 @@ import {
   angleDeltaDeg,
   computeCameraVfovDeg,
   normalizeAngleDeg,
+  resolveCameraSpec,
   resolveRouteWaypointPoses,
 } from './waypointPose.js';
 
@@ -16,7 +17,8 @@ const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
 const METERS_PER_DEG_LAT = 111320;
 
-// Mirrors server INTER_ROUTE_DEFAULTS (collisionDetector.js)
+// Fallback defaults mirroring server `INTER_ROUTE_DEFAULTS` (server/models/collision/collisionDetector.js).
+// At runtime the client feeds the live values from `GET /api/server` (`session.server.missionSim`).
 export const SPATIAL_DANGER_M = 10; // < 10 m: hard separation conflict (red)
 export const SPATIAL_CAUTION_M = 25; // 10..25 m: proximity caution (amber)
 export const SERVER_FALLBACK_SPEED_MPS = 5;
@@ -24,6 +26,29 @@ export const SERVER_INSPECTION_DWELL_S = 3;
 
 const STOP_MODE_TRACES = new Set([1, 2]);
 const SHUTTER_FLASH_WINDOW_S = 0.6;
+
+/**
+ * Resolves 4D simulation thresholds & timing defaults from server config (`session.server.missionSim`),
+ * falling back to the built-in defaults when running offline or in isolated tests.
+ */
+export const resolveMissionSimParams = (simParams = null) => {
+  const pos = (v, fallback) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? n : fallback;
+  };
+  const nonNeg = (v, fallback) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? n : fallback;
+  };
+  const dangerM = pos(simParams?.spatialDangerM ?? simParams?.dangerM, SPATIAL_DANGER_M);
+  const rawCaution = pos(simParams?.spatialCautionM ?? simParams?.cautionM, SPATIAL_CAUTION_M);
+  return {
+    dangerM,
+    cautionM: Math.max(dangerM, rawCaution),
+    fallbackSpeedMps: pos(simParams?.fallbackSpeedMps, SERVER_FALLBACK_SPEED_MPS),
+    inspectionDwellS: nonNeg(simParams?.inspectionDwellS, SERVER_INSPECTION_DWELL_S),
+  };
+};
 
 const firstPositiveSpeed = (...values) => {
   for (const v of values) {
@@ -35,13 +60,17 @@ const firstPositiveSpeed = (...values) => {
 
 /**
  * Exact server dwell formula (`collisionDetector.js` › `waypointDwell`):
- * explicit `action.stay` + 3s (`INSPECTION_DWELL`) at every waypoint when `mode_trace` is 1 or 2.
+ * explicit `action.stay` + `inspectionDwellS` (`INSPECTION_DWELL`) at every waypoint when `mode_trace` is 1 or 2.
  */
-export const computeServerWaypointDwell = (wp, attributes) => {
+export const computeServerWaypointDwell = (
+  wp,
+  attributes,
+  inspectionDwellS = SERVER_INSPECTION_DWELL_S,
+) => {
   const stay = Number(wp?.action?.stay);
   let dwell = Number.isFinite(stay) && stay > 0 ? stay : 0;
   if (STOP_MODE_TRACES.has(Number(attributes?.mode_trace))) {
-    dwell += SERVER_INSPECTION_DWELL_S;
+    dwell += inspectionDwellS;
   }
   return dwell;
 };
@@ -95,8 +124,11 @@ const safeTopologicalStartTimes = (routes, durations) => {
 /**
  * Projects geodetic waypoints `[lat, lon, alt]` into a common local metric frame `(x=East, y=Up, z=-North)`
  * relative to `refOrigin` (`{ lat, lng }`) when 3D scene points are not supplied (e.g. 2D view or unit tests).
+ * When `elevProfile` (`state.mission.elevation.profile`) is available for every non-empty route, vertical
+ * coordinates `y` and `groundY` are resolved in a shared AMSL-aligned frame (relative to the first route's
+ * takeoff ground) so 2D/dock proximity distances match terrain-sloped routes just like the 3D DEM view.
  */
-const buildFallbackMetricPoints = (routes, refOrigin = null) => {
+const buildFallbackMetricPoints = (routes, refOrigin = null, elevProfile = null) => {
   let originLat = refOrigin?.lat;
   let originLng = refOrigin?.lng;
   if (!Number.isFinite(originLat) || !Number.isFinite(originLng)) {
@@ -106,25 +138,98 @@ const buildFallbackMetricPoints = (routes, refOrigin = null) => {
   }
   const cosLat = Math.cos(originLat * DEG_TO_RAD);
 
-  return routes.map((rt) =>
-    (rt?.wp ?? []).map((wp) => {
+  // Only apply AMSL terrain alignment when every non-empty route has a resolved vertical baseline;
+  // never mix AMSL heights on one route with flat relative heights on another.
+  const canUseElevProfile =
+    Array.isArray(elevProfile) &&
+    elevProfile.length === routes.length &&
+    routes.every((rt, idx) => {
+      if ((rt?.wp?.length ?? 0) === 0) return true;
+      const item = elevProfile[idx];
+      if (!item) return false;
+      if (item.isSurface) return true;
+      if (rt?.altitude_ref === 'amsl' || item.altitudeRef === 'amsl') return true;
+      return (
+        item.homeElevation !== null &&
+        item.homeElevation !== undefined &&
+        Number.isFinite(Number(item.homeElevation))
+      );
+    });
+
+  let refElevAmsl = 0;
+  if (canUseElevProfile) {
+    const firstHome = elevProfile.find(
+      (item) =>
+        item &&
+        item.homeElevation !== null &&
+        item.homeElevation !== undefined &&
+        Number.isFinite(Number(item.homeElevation)),
+    );
+    if (firstHome) refElevAmsl = Number(firstHome.homeElevation);
+  }
+
+  return routes.map((rt, rIdx) => {
+    const item = canUseElevProfile ? elevProfile[rIdx] : null;
+    const wpSamples = item
+      ? new Map((item.data ?? []).filter((p) => p.wp !== undefined).map((p) => [p.wp, p]))
+      : null;
+
+    return (rt?.wp ?? []).map((wp, wIdx) => {
       const lat = Number(wp?.pos?.[0] ?? originLat);
       const lon = Number(wp?.pos?.[1] ?? originLng);
-      const alt = Number(wp?.pos?.[2] ?? 0);
+      const rawAlt = Number(wp?.pos?.[2] ?? 0);
       const x = (lon - originLng) * METERS_PER_DEG_LAT * cosLat;
       const z = -(lat - originLat) * METERS_PER_DEG_LAT;
-      return { x, y: alt, z, groundY: 0, rawAlt: alt, lat, lon };
-    }),
-  );
+
+      if (!item) {
+        return { x, y: rawAlt, z, groundY: 0, rawAlt, lat, lon };
+      }
+
+      const pt = wpSamples?.get(wIdx);
+      const terrainVal =
+        pt?.terrain_elevation !== null && pt?.terrain_elevation !== undefined
+          ? Number(pt.terrain_elevation)
+          : null;
+      const hasTerrain = terrainVal !== null && Number.isFinite(terrainVal);
+
+      if (item.isSurface) {
+        const elev = hasTerrain ? terrainVal : 0;
+        const y = elev - refElevAmsl;
+        return { x, y, z, groundY: y, rawAlt, lat, lon };
+      }
+
+      const isAmsl = rt?.altitude_ref === 'amsl' || item.altitudeRef === 'amsl';
+      const homeElev = Number(item.homeElevation);
+      const flightAmsl = isAmsl ? rawAlt : homeElev + rawAlt;
+      const groundAmsl = hasTerrain ? terrainVal : isAmsl ? refElevAmsl : homeElev;
+      return {
+        x,
+        y: flightAmsl - refElevAmsl,
+        z,
+        groundY: groundAmsl - refElevAmsl,
+        rawAlt,
+        lat,
+        lon,
+      };
+    });
+  });
 };
 
 /**
  * Builds the scheduled timing & spatial data for a single route starting at `startTime`.
  */
-const buildScheduledTask = (route, routeIndex, metricPts, startTime) => {
+const buildScheduledTask = (
+  route,
+  routeIndex,
+  metricPts,
+  startTime,
+  thresholds,
+  cameraSpec = null,
+) => {
   const wps = route?.wp ?? [];
   const attrs = route?.attributes ?? {};
-  const poses = resolveRouteWaypointPoses(route);
+  const cam = resolveCameraSpec(cameraSpec);
+  const poses = resolveRouteWaypointPoses(route, cam);
   const useWpSpd = usesWpSpeed(route);
   const modeYaw =
     attrs.mode_yaw !== undefined && attrs.mode_yaw !== null && attrs.mode_yaw !== ''
@@ -151,11 +256,11 @@ const buildScheduledTask = (route, routeIndex, metricPts, startTime) => {
         ownSpeed,
         attrs.idle_vel,
         attrs.max_vel,
-        SERVER_FALLBACK_SPEED_MPS,
+        thresholds.fallbackSpeedMps,
       );
       arrive.push(depart[i - 1] + dist3d / speed);
     }
-    depart.push(arrive[i] + computeServerWaypointDwell(wps[i], attrs));
+    depart.push(arrive[i] + computeServerWaypointDwell(wps[i], attrs, thresholds.inspectionDwellS));
 
     if (i < wps.length - 1) {
       const a = metricPts[i];
@@ -193,6 +298,7 @@ const buildScheduledTask = (route, routeIndex, metricPts, startTime) => {
     wpCount: wps.length,
     modeYaw,
     modeGimbal,
+    cameraSpec: cam,
     poses,
     points: metricPts,
     arrive,
@@ -357,7 +463,9 @@ export const sampleScheduledTaskAt = (task, globalTimeS, clampToBounds = false) 
       yawSource,
       gimbalPitch,
       gimbalSource,
-      vfovDeg: computeCameraVfovDeg(pose0.zoomMm),
+      vfovDeg: computeCameraVfovDeg(pose0.zoomMm, task.cameraSpec),
+      cameraAspect: task.cameraSpec?.aspect ?? pose0.cameraAspect,
+      cameraHfovDeg: task.cameraSpec?.hfovDeg ?? pose0.cameraHfovDeg,
       speed: pose1.speed,
       hasPhoto: false,
       videoAction: null,
@@ -387,6 +495,7 @@ export const sampleMission4DAtTime = (schedule, globalTimeS) => {
     }
   }
 
+  const thresholds = schedule.thresholds ?? resolveMissionSimParams();
   const activeDrones = [...byLane.values()];
   const proximityLinks = [];
   let minDistance = null;
@@ -410,8 +519,8 @@ export const sampleMission4DAtTime = (schedule, globalTimeS) => {
         minPair = { a, b, horizDist, vertDist };
       }
 
-      if (distance <= SPATIAL_CAUTION_M) {
-        const level = distance < SPATIAL_DANGER_M ? 'danger' : 'caution';
+      if (distance <= thresholds.cautionM) {
+        const level = distance < thresholds.dangerM ? 'danger' : 'caution';
         proximityLinks.push({
           key: `${a.taskId}-${b.taskId}`,
           level,
@@ -451,10 +560,19 @@ export const sampleMission4DAtTime = (schedule, globalTimeS) => {
  * @param {object[]} routes - `state.mission.route`
  * @param {Array<Array<{x:number,y:number,z:number,groundY?:number,rawAlt?:number}>>|null} scenePointsByRoute
  * @param {{lat:number,lng:number}|null} refOrigin
+ * @param {{ simParams?: object|null, elevProfile?: object[]|null, cameraByRoute?: Array<object|null>|null }} [options]
  */
-export const buildMission4DSchedule = (routes, scenePointsByRoute = null, refOrigin = null) => {
+export const buildMission4DSchedule = (
+  routes,
+  scenePointsByRoute = null,
+  refOrigin = null,
+  options = {},
+) => {
+  const thresholds = resolveMissionSimParams(options?.simParams);
+  const elevProfile = options?.elevProfile ?? null;
+  const cameraByRoute = options?.cameraByRoute ?? null;
   const validEntries = [];
-  const fallbackPts = buildFallbackMetricPoints(routes ?? [], refOrigin);
+  const fallbackPts = buildFallbackMetricPoints(routes ?? [], refOrigin, elevProfile);
 
   (routes ?? []).forEach((rt, idx) => {
     const wps = rt?.wp ?? [];
@@ -468,7 +586,12 @@ export const buildMission4DSchedule = (routes, scenePointsByRoute = null, refOri
             lon: Number(wps[wIdx]?.pos?.[1] ?? 0),
           }))
         : fallbackPts[idx];
-    validEntries.push({ route: rt, routeIndex: idx, pts });
+    validEntries.push({
+      route: rt,
+      routeIndex: idx,
+      pts,
+      cameraSpec: cameraByRoute?.[idx] ?? null,
+    });
   });
 
   if (validEntries.length === 0) {
@@ -482,12 +605,13 @@ export const buildMission4DSchedule = (routes, scenePointsByRoute = null, refOri
       overallMinDist: null,
       dangerCount: 0,
       cautionCount: 0,
+      thresholds,
     };
   }
 
   // First pass: individual task durations (from 0)
-  const draftTasks = validEntries.map(({ route, routeIndex, pts }) =>
-    buildScheduledTask(route, routeIndex, pts, 0),
+  const draftTasks = validEntries.map(({ route, routeIndex, pts, cameraSpec }) =>
+    buildScheduledTask(route, routeIndex, pts, 0, thresholds, cameraSpec),
   );
   const startTimes = safeTopologicalStartTimes(
     validEntries.map((e) => e.route),
@@ -531,6 +655,7 @@ export const buildMission4DSchedule = (routes, scenePointsByRoute = null, refOri
     overallMinDist: null,
     dangerCount: 0,
     cautionCount: 0,
+    thresholds,
   };
 
   if (lanes.length < 2) return schedule;

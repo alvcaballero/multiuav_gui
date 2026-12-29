@@ -12,6 +12,7 @@ import {
 import * as ServerSetting from '../config/config.js';
 import { checkFile, readDataFile } from '../common/utils.js';
 import { MessageOrchestrator } from './chat/legacy/chat.js';
+import { INTER_ROUTE_DEFAULTS } from './collision/collisionDetector.js';
 import { logger } from '../common/logger.js';
 
 const buildingImages = readDataFile('../data/elements.json');
@@ -67,6 +68,13 @@ export class serverModel {
       llmModel: MessageOrchestrator.getLLMModel() ?? (LLMModel || null),
       eveEnabled: EveEnable,
       eveDefaultAgent: EveDefaultAgent,
+      missionSim: {
+        spatialDangerM: INTER_ROUTE_DEFAULTS.SPATIAL_THRESHOLD,
+        spatialCautionM: INTER_ROUTE_DEFAULTS.CAUTION_THRESHOLD,
+        fallbackSpeedMps: INTER_ROUTE_DEFAULTS.FALLBACK_SPEED,
+        inspectionDwellS: INTER_ROUTE_DEFAULTS.INSPECTION_DWELL,
+        timeWindowS: INTER_ROUTE_DEFAULTS.TIME_WINDOW,
+      },
     };
   }
   // The four device protocols, ALWAYS, each with whether this server runs it: every one needs its

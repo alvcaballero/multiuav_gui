@@ -4,26 +4,35 @@ import { map } from '../core/mapInstance';
 import { findFonts } from '../core/mapUtil';
 import { HAZARD } from '../../common/theme/palette';
 import { buildMission4DSchedule, sampleMission4DAtTime } from '../../common/util/mission4dSim';
-import { getMissionSimState, subscribeMissionSimFrame } from '../../common/util/missionSimStore';
+import {
+  getMissionSimState,
+  subscribeMissionSimFrame,
+  useMissionSimScenePoints,
+} from '../../common/util/missionSimStore';
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
 
 /**
  * The 4D simulation on the 2D map: one dot per airborne drone at the shared clock's instant, and a line
- * with its distance between two that are close (amber under 25 m, red under 10 m, the server's separation
- * threshold). Fed straight from the clock on every frame: nothing goes through React state.
+ * with its distance between two that are close (amber under caution, red under danger, from server config).
+ * Shares the 3D DEM geometry when a 3D view is mounted, or falls back to the server elevation profile.
+ * Fed straight from the clock on every frame: nothing goes through React state.
  */
 export const MapMissionSim = () => {
   const id = useId();
   const dronesSource = `${id}-sim-drones`;
   const linksSource = `${id}-sim-links`;
   const routes = useSelector((state) => state.mission.route);
+  const elevProfile = useSelector((state) => state.mission.elevation.profile);
   const origin = useSelector((state) => state.session.scene3d.origin);
+  const simParams = useSelector((state) => state.session.server?.missionSim);
+  const scene3d = useMissionSimScenePoints();
+  const activeScenePoints = scene3d.routes === routes ? scene3d.points : null;
   const schedule = useMemo(
-    () => buildMission4DSchedule(routes, null, origin),
+    () => buildMission4DSchedule(routes, activeScenePoints, origin, { simParams, elevProfile }),
     // the origin only matters as the local frame of the fallback projection
     // eslint-disable-next-line @eslint-react/exhaustive-deps
-    [routes],
+    [routes, activeScenePoints, simParams, elevProfile],
   );
   const scheduleRef = useRef(schedule);
   scheduleRef.current = schedule;

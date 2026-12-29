@@ -476,11 +476,15 @@ export class deviceModelsModel {
     const model = models[deviceModel];
     if (!model) return null;
     const genericKey = genericModelOf(model.vehicleType);
+    const baseCam = models[genericKey]?.camera;
+    const ownCam = model.camera;
+    const camera = baseCam || ownCam ? { ...(baseCam ?? {}), ...(ownCam ?? {}) } : null;
     return {
       vehicleType: model.vehicleType,
       label: model.label ?? deviceModel,
       icon: model.icon ?? models[genericKey]?.icon ?? null,
       model3d: model3dOf(deviceModel) ?? model3dOf(genericKey),
+      ...(camera ? { camera } : {}),
     };
   }
 

@@ -1,10 +1,14 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_CAMERA_ASPECT,
+  DEFAULT_CAMERA_HFOV_DEG,
+  DEFAULT_FOCAL_MM,
   bearingBetweenPos,
   buildRouteTimeline,
   computeAimAnglesFromPoints,
   computeCameraVfovDeg,
+  resolveCameraSpec,
   resolveRouteWaypointPoses,
   sampleRouteTimeline,
 } from '../../../client/src/common/util/waypointPose.js';
@@ -128,5 +132,36 @@ describe('client waypointPose: timeline simulation & 3D aim trigonometry', () =>
     const steepUp = computeAimAnglesFromPoints([0, 10, 0], [0, 10 + 17.32, -10]);
     assert.equal(steepUp.yawDeg, 0);
     assert.equal(steepUp.gimbalPitchDeg, 35);
+  });
+
+  test('resolveCameraSpec and computeCameraVfovDeg honour device model camera optics', () => {
+    assert.deepEqual(resolveCameraSpec(null), {
+      hfovDeg: DEFAULT_CAMERA_HFOV_DEG,
+      aspect: DEFAULT_CAMERA_ASPECT,
+      focalMm: DEFAULT_FOCAL_MM,
+    });
+
+    const narrowCam = { hfov_deg: 54, aspect: 1.5, focal_mm: 35 };
+    assert.deepEqual(resolveCameraSpec(narrowCam), {
+      hfovDeg: 54,
+      aspect: 1.5,
+      focalMm: 35,
+    });
+
+    const baseVfov = computeCameraVfovDeg(null, narrowCam);
+    const sameBaseVfov = computeCameraVfovDeg(35, narrowCam);
+    const zoomedVfov = computeCameraVfovDeg(70, narrowCam);
+    assert.ok(Math.abs(baseVfov - sameBaseVfov) < 1e-6);
+    assert.ok(zoomedVfov < baseVfov);
+    assert.ok(baseVfov < computeCameraVfovDeg(null));
+
+    const route = {
+      attributes: { mode_yaw: 0, mode_gimbal: 0, idle_vel: 5 },
+      wp: [{ pos: [37.4, -6.0, 10] }],
+    };
+    const [pose] = resolveRouteWaypointPoses(route, narrowCam);
+    assert.equal(pose.cameraAspect, 1.5);
+    assert.equal(pose.cameraHfovDeg, 54);
+    assert.ok(Math.abs(pose.vfovDeg - baseVfov) < 1e-6);
   });
 });

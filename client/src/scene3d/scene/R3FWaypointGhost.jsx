@@ -17,20 +17,25 @@ import CloseIcon from '@mui/icons-material/Close';
 
 import { missionActions } from '../../store';
 import { HAZARD } from '../../common/theme/palette';
-import { DEFAULT_CAMERA_ASPECT, computeAimAnglesFromPoints } from '../../common/util/waypointPose';
 import {
-  SPATIAL_DANGER_M,
+  DEFAULT_CAMERA_ASPECT,
+  DEFAULT_CAMERA_HFOV_DEG,
+  computeAimAnglesFromPoints,
+} from '../../common/util/waypointPose';
+import {
   buildMission4DSchedule,
   globalTimeOfWaypoint,
   sampleMission4DAtTime,
 } from '../../common/util/mission4dSim';
 import {
+  clearMissionSimScenePoints,
   getMissionSimState,
   playMissionSim,
   seekMissionSim,
   setMissionSimDuration,
   setMissionSimFocusRoute,
   setMissionSimFollow,
+  setMissionSimScenePoints,
   setMissionSimSpeed,
   stopMissionSim,
   subscribeMissionSimFrame,
@@ -75,7 +80,7 @@ HEADING_CONE_GEO.rotateX(-Math.PI / 2);
 const GIMBAL_MOUNT_GEO = new THREE.SphereGeometry(0.085, 12, 10);
 const HIT_DOT_GEO = new THREE.SphereGeometry(1, 14, 12);
 const HIT_RING_GEO = new THREE.RingGeometry(0.72, 1.0, 28);
-const SAFETY_BUBBLE_GEO = new THREE.SphereGeometry(SPATIAL_DANGER_M * 0.5, 20, 14);
+const SAFETY_BUBBLE_GEO = new THREE.SphereGeometry(1, 20, 14);
 
 const _raycaster = new THREE.Raycaster();
 const _pointerNdc = new THREE.Vector2();
@@ -269,11 +274,17 @@ const FallbackGhostFrame = ({ accentColor }) => (
   </mesh>
 );
 
-const CameraFrustumVolume = ({ depth, vfovDeg, frustumColor, flash = false }) => {
+const CameraFrustumVolume = ({
+  depth,
+  vfovDeg,
+  aspect = DEFAULT_CAMERA_ASPECT,
+  frustumColor,
+  flash = false,
+}) => {
   const { facesGeo, edgesPoints, topBarPoints, upChevronPoints } = useMemo(() => {
     const d = Math.max(MIN_FRUSTUM_M, depth);
     const halfH = d * Math.tan((vfovDeg * 0.5 * Math.PI) / 180);
-    const halfW = halfH * DEFAULT_CAMERA_ASPECT;
+    const halfW = halfH * aspect;
 
     const apex = [0, 0, 0];
     const tl = [-halfW, halfH, -d];
@@ -315,7 +326,7 @@ const CameraFrustumVolume = ({ depth, vfovDeg, frustumColor, flash = false }) =>
       topBarPoints: topBar,
       upChevronPoints: upChevron,
     };
-  }, [depth, vfovDeg]);
+  }, [depth, vfovDeg, aspect]);
 
   useEffect(() => {
     return () => {
@@ -355,6 +366,7 @@ const FleetGhostSlot = ({
   isFocused,
   inDanger,
   inCaution,
+  safetyRadius,
   frustumDepth,
   losLength,
   hasHit,
@@ -448,9 +460,9 @@ const FleetGhostSlot = ({
           />
         </Suspense>
 
-        {/* Translucent 5 m safety radius envelope when within conflict/caution range */}
+        {/* Translucent safety radius envelope (half of server spatial danger threshold) */}
         {(inDanger || inCaution) && (
-          <mesh geometry={SAFETY_BUBBLE_GEO} renderOrder={3}>
+          <mesh geometry={SAFETY_BUBBLE_GEO} scale={safetyRadius} renderOrder={3}>
             <meshBasicMaterial
               color={inDanger ? HAZARD.danger : HAZARD.caution}
               transparent
@@ -500,6 +512,7 @@ const FleetGhostSlot = ({
           <CameraFrustumVolume
             depth={isFocused ? frustumDepth : SECONDARY_FRUSTUM_M}
             vfovDeg={pose?.vfovDeg ?? 56.8}
+            aspect={pose?.cameraAspect ?? DEFAULT_CAMERA_ASPECT}
             frustumColor={frustumColor}
             flash={Boolean(sampleSummary?.shutterFlash)}
           />
@@ -570,6 +583,7 @@ const R3FWaypointGhost = ({ routes, routeWP, selectedRouteId, selectedWpId }) =>
   const { scene, camera, gl, invalidate } = useThree();
   const devices = useSelector((state) => state.devices.items);
   const origin3d = useSelector((state) => state.session.scene3d.origin);
+  const simParams = useSelector((state) => state.session.server?.missionSim);
   const simUi = useMissionSimState();
 
   const slotsRef = useRef({});
@@ -604,10 +618,29 @@ const R3FWaypointGhost = ({ routes, routeWP, selectedRouteId, selectedWpId }) =>
     return grouped;
   }, [routes, routeWP]);
 
+  const cameraByRoute = useMemo(() => {
+    const devList = Object.values(devices || {});
+    return routes.map((rt) => {
+      if (!rt?.uav) return null;
+      return devList.find((d) => d?.name === rt.uav)?.platform?.camera ?? null;
+    });
+  }, [routes, devices]);
+
   const schedule = useMemo(
-    () => buildMission4DSchedule(routes, scenePointsByRoute, origin3d),
-    [routes, scenePointsByRoute, origin3d],
+    () =>
+      buildMission4DSchedule(routes, scenePointsByRoute, origin3d, {
+        simParams,
+        cameraByRoute,
+      }),
+    [routes, scenePointsByRoute, origin3d, simParams, cameraByRoute],
   );
+
+  // Share terrain-resolved 3D points so MissionTimeline4D and MapMissionSim match the 3D view.
+  useEffect(() => {
+    setMissionSimScenePoints(routes, scenePointsByRoute);
+  }, [routes, scenePointsByRoute]);
+
+  useEffect(() => () => clearMissionSimScenePoints(), []);
 
   useEffect(() => {
     setMissionSimDuration(schedule.totalDuration);
@@ -863,7 +896,7 @@ const R3FWaypointGhost = ({ routes, routeWP, selectedRouteId, selectedWpId }) =>
     if (dist != null && Number.isFinite(dist)) {
       const halfH = dist * Math.tan((pose.vfovDeg * 0.5 * Math.PI) / 180);
       frameH = halfH * 2;
-      frameW = frameH * DEFAULT_CAMERA_ASPECT;
+      frameW = frameH * (pose.cameraAspect ?? DEFAULT_CAMERA_ASPECT);
     }
 
     const taskMeta = schedule.tasks.find((t) => t.routeIndex === focusedDrone.routeIndex);
@@ -1112,6 +1145,7 @@ const R3FWaypointGhost = ({ routes, routeWP, selectedRouteId, selectedWpId }) =>
             isFocused={isFocused}
             inDanger={dangerLanes.has(lane.laneKey)}
             inCaution={cautionLanes.has(lane.laneKey)}
+            safetyRadius={schedule.thresholds.dangerM * 0.5}
             frustumDepth={frustumDepth}
             losLength={losLength}
             hasHit={hitInfo != null}
@@ -1298,8 +1332,10 @@ export const Scene3DWaypointReadout = () => {
   }
 
   const { pose, hit, activeDrones = [] } = info;
+  const cameraAspect = pose.cameraAspect ?? DEFAULT_CAMERA_ASPECT;
+  const cameraHfovDeg = pose.cameraHfovDeg ?? DEFAULT_CAMERA_HFOV_DEG;
   const povWidth = povLarge ? 384 : 288;
-  const povHeight = Math.round(povWidth / DEFAULT_CAMERA_ASPECT);
+  const povHeight = Math.round(povWidth / cameraAspect);
 
   const stepWp = (delta) => {
     const nextIdx = (info.wpIndex + delta + info.wpCount) % info.wpCount;
@@ -1429,7 +1465,7 @@ export const Scene3DWaypointReadout = () => {
               }}
             >
               <span>
-                {`CAM · ${info.uav || info.taskId} · ${pose.zoomMm ? `${Math.round(pose.zoomMm)}mm` : '72°'}`}
+                {`CAM · ${info.uav || info.taskId} · ${pose.zoomMm ? `${Math.round(pose.zoomMm)}mm` : `${Math.round(cameraHfovDeg)}°`}`}
               </span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 {(pose.hasPhoto || info.shutterFlash) && (

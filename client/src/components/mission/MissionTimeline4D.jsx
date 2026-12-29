@@ -10,11 +10,7 @@ import { missionActions } from '../../store';
 import { map } from '../../map/core/mapInstance';
 import { LatLon2XYZ } from '../../scene3d/core/conversion';
 import { HAZARD } from '../../common/theme/palette';
-import {
-  SPATIAL_CAUTION_M,
-  SPATIAL_DANGER_M,
-  buildMission4DSchedule,
-} from '../../common/util/mission4dSim';
+import { buildMission4DSchedule } from '../../common/util/mission4dSim';
 import {
   seekMissionSim,
   setMissionSimDuration,
@@ -23,6 +19,7 @@ import {
   setMissionSimSpeed,
   stopMissionSim,
   togglePlayMissionSim,
+  useMissionSimScenePoints,
   useMissionSimState,
 } from '../../common/util/missionSimStore';
 
@@ -37,17 +34,22 @@ export const formatSimTime = (sec) => {
 };
 
 /**
- * Schedule of the plan on screen, for the dock's badges and the 4D tab. It uses the plan's own geometry
- * (no terrain), so its figures can differ slightly from what the 3D view measures over a DEM.
+ * Schedule of the plan on screen, for the dock's badges and the 4D tab.
+ * When a 3D view is mounted it shares the exact 3D DEM points published by R3FWaypointGhost;
+ * in 2D-only mode it aligns vertical heights against `state.mission.elevation.profile` (server DEM).
  */
 export const useMission4DSchedule = () => {
   const routes = useSelector((state) => state.mission.route);
+  const elevProfile = useSelector((state) => state.mission.elevation.profile);
   const origin = useSelector((state) => state.session.scene3d.origin);
+  const simParams = useSelector((state) => state.session.server?.missionSim);
+  const scene3d = useMissionSimScenePoints();
+  const activeScenePoints = scene3d.routes === routes ? scene3d.points : null;
   return useMemo(
-    () => buildMission4DSchedule(routes, null, origin),
+    () => buildMission4DSchedule(routes, activeScenePoints, origin, { simParams, elevProfile }),
     // the origin only matters as the local frame of the fallback projection
     // eslint-disable-next-line @eslint-react/exhaustive-deps
-    [routes],
+    [routes, activeScenePoints, simParams, elevProfile],
   );
 };
 
@@ -88,11 +90,15 @@ const MissionTimeline4D = memo(() => {
   const store = useStore();
   const schedule = useMission4DSchedule();
   const sim = useMissionSimState();
+  const scene3d = useMissionSimScenePoints();
+  const routes = useSelector((state) => state.mission.route);
   const trackRef = useRef(null);
   const selectedPoint = useSelector((state) => state.mission.selectpoint);
   const draggingRef = useRef(false);
 
   const total = Math.max(schedule.totalDuration, 1);
+  const dangerM = schedule.thresholds.dangerM;
+  const cautionM = schedule.thresholds.cautionM;
 
   useEffect(() => {
     setMissionSimDuration(schedule.tasks.length > 0 ? schedule.totalDuration : 0);
@@ -134,19 +140,27 @@ const MissionTimeline4D = memo(() => {
       if (map?.getContainer()?.isConnected) {
         map.easeTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 16) });
       }
-      const origin = store.getState().session.scene3d.origin;
-      const alt = enc.midScene?.[1] ?? 0;
-      const [x, north] = LatLon2XYZ(origin, { lat, lng, alt });
-      window.dispatchEvent(
-        new CustomEvent('camera-focus-point', {
-          detail: { x, y: alt, z: -north, yawDeg: null },
-        }),
-      );
+      if (scene3d.routes === routes && Array.isArray(enc.midScene)) {
+        window.dispatchEvent(
+          new CustomEvent('camera-focus-point', {
+            detail: { x: enc.midScene[0], y: enc.midScene[1], z: enc.midScene[2], yawDeg: null },
+          }),
+        );
+      } else {
+        const origin = store.getState().session.scene3d.origin;
+        const alt = enc.midScene?.[1] ?? 0;
+        const [x, north] = LatLon2XYZ(origin, { lat, lng, alt });
+        window.dispatchEvent(
+          new CustomEvent('camera-focus-point', {
+            detail: { x, y: alt, z: -north, yawDeg: null },
+          }),
+        );
+      }
     }
   };
 
-  // Separation curve: minimum 3D distance between any two active drones, clipped to 0..CURVE_MAX m.
-  const CURVE_MAX = 60;
+  // Separation curve: minimum 3D distance between any two active drones, clipped to 0..curveMax m.
+  const curveMax = Math.max(60, Math.ceil((cautionM * 2.4) / 10) * 10);
   const curve = useMemo(() => {
     const pts = [];
     let segment = [];
@@ -157,12 +171,12 @@ const MissionTimeline4D = memo(() => {
         continue;
       }
       const x = (s.t / total) * 1000;
-      const y = 100 - (Math.min(s.minDist, CURVE_MAX) / CURVE_MAX) * 100;
+      const y = 100 - (Math.min(s.minDist, curveMax) / curveMax) * 100;
       segment.push(`${x.toFixed(1)},${y.toFixed(1)}`);
     }
     if (segment.length > 0) pts.push(segment);
     return pts;
-  }, [schedule.separationSeries, total]);
+  }, [schedule.separationSeries, total, curveMax]);
 
   if (schedule.tasks.length === 0) {
     return (
@@ -173,7 +187,7 @@ const MissionTimeline4D = memo(() => {
   }
 
   const playheadPct = `${Math.min(100, (sim.time / total) * 100)}%`;
-  const yFor = (m) => `${100 - (m / CURVE_MAX) * 100}%`;
+  const yFor = (m) => `${100 - (m / curveMax) * 100}%`;
   const driverOptions = schedule.tasks.map((t) => ({
     routeIndex: t.routeIndex,
     label: `${t.uav || t.taskId} (${t.taskId})`,
@@ -432,7 +446,7 @@ const MissionTimeline4D = memo(() => {
                 position: 'absolute',
                 left: 0,
                 right: 0,
-                top: yFor(SPATIAL_DANGER_M),
+                top: yFor(dangerM),
                 borderTop: `1px dashed ${HAZARD.danger}`,
               }}
             />
@@ -441,7 +455,7 @@ const MissionTimeline4D = memo(() => {
                 position: 'absolute',
                 left: 0,
                 right: 0,
-                top: yFor(SPATIAL_CAUTION_M),
+                top: yFor(cautionM),
                 borderTop: `1px dashed ${HAZARD.caution}`,
               }}
             />
@@ -465,21 +479,21 @@ const MissionTimeline4D = memo(() => {
               sx={{
                 position: 'absolute',
                 right: 2,
-                top: yFor(SPATIAL_DANGER_M),
+                top: yFor(dangerM),
                 fontSize: '0.62rem',
                 color: HAZARD.danger,
               }}
-            >{`${SPATIAL_DANGER_M} m`}</Typography>
+            >{`${dangerM} m`}</Typography>
             <Typography
               variant="caption"
               sx={{
                 position: 'absolute',
                 right: 2,
-                top: yFor(SPATIAL_CAUTION_M),
+                top: yFor(cautionM),
                 fontSize: '0.62rem',
                 color: HAZARD.caution,
               }}
-            >{`${SPATIAL_CAUTION_M} m`}</Typography>
+            >{`${cautionM} m`}</Typography>
           </Box>
 
           {/* playhead */}

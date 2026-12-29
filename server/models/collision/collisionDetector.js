@@ -89,8 +89,9 @@ const SAFETY_MARGINS = {
 };
 
 // Defaults for UAV-to-UAV route crossing checks (independent from obstacle margins above)
-const INTER_ROUTE_DEFAULTS = {
+export const INTER_ROUTE_DEFAULTS = {
   SPATIAL_THRESHOLD: 10, // meters - routes closer than this at closest approach are "the same point"
+  CAUTION_THRESHOLD: 25, // meters - proximity caution band shown by the 4D simulator (amber)
   TIME_WINDOW: 10, // seconds - both UAVs reaching that point within this window is a collision risk
   FALLBACK_SPEED: 5, // m/s - used when a route has neither idle_vel nor max_vel set
   // seconds - time a UAV is assumed to hold at EVERY waypoint of a task flown with mode_trace 1 or 2
