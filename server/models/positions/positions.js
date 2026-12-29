@@ -1,11 +1,74 @@
 import { eventsController } from '../../controllers/events.js';
 import { logger } from '../../common/logger.js';
 import { eventBus, EVENTS } from '../../common/eventBus.js';
+import { deviceModelsModel } from '../deviceModels/deviceModels.js';
 import { applyPatch, createDefaultPosition } from './positionReducers.js';
+
 const positions = {};
 const camera = {};
 
+const DEVICE_INFO_TTL_MS = 15_000;
+const deviceInfoCache = new Map(); // deviceId -> { device, expiresAt }
+const warnedDuplicateSysId = new Set(); // `${deviceId}:${systemId}`
+
+let _getDeviceInfo = null;
+let _getMavlinkServer = null;
+let _getMavlinkDevicesBySysId = null;
+
+async function cachedDeviceInfo(deviceId) {
+  if (!_getDeviceInfo || deviceId == null) return null;
+  const now = Date.now();
+  const cached = deviceInfoCache.get(deviceId);
+  if (cached && cached.expiresAt > now) return cached.device;
+  try {
+    const device = await _getDeviceInfo(deviceId);
+    deviceInfoCache.set(deviceId, { device: device ?? null, expiresAt: now + DEVICE_INFO_TTL_MS });
+    return device ?? null;
+  } catch (err) {
+    logger.debug(`positionsModel: device lookup failed for id=${deviceId}: ${err.message}`);
+    return null;
+  }
+}
+
+async function checkDualProtocolCollision(device, systemId) {
+  if (!device || (device.protocol ?? 'ros') === 'mavlink') return;
+  const mavlinkServer = _getMavlinkServer?.();
+  if (!mavlinkServer?.presenceOf(systemId)?.online) return;
+  const key = `${device.id}:${systemId}`;
+  if (warnedDuplicateSysId.has(key)) return;
+  warnedDuplicateSysId.add(key);
+
+  let mavlinkNames = '';
+  if (_getMavlinkDevicesBySysId) {
+    try {
+      const mavDevices = (await _getMavlinkDevicesBySysId(systemId)) ?? [];
+      if (mavDevices.length > 0) mavlinkNames = ` (${mavDevices.map((d) => d.name).join(', ')})`;
+    } catch {
+      // keep the warning without device names if the lookup fails
+    }
+  }
+  const message = `${device.name} (${device.protocol ?? 'ros'}) reports MAVLink system_id ${systemId}, which is already online via MAVLink${mavlinkNames}: the same vehicle must not be registered under two protocols`;
+  logger.warn(`positionsModel: ${message}`);
+  eventsController.addEvent({
+    type: 'warning',
+    deviceId: device.id,
+    attributes: { action: 'DuplicateProtocol', message },
+  });
+}
+
 export class positionsModel {
+  /**
+   * Injects runtime providers (device metadata and MAVLink presence) so `positionsModel` stays
+   * free of circular imports and database dependencies in unit tests.
+   */
+  static configure({ getDeviceInfo = null, getMavlinkServer = null, getMavlinkDevicesBySysId = null } = {}) {
+    _getDeviceInfo = getDeviceInfo;
+    _getMavlinkServer = getMavlinkServer;
+    _getMavlinkDevicesBySysId = getMavlinkDevicesBySysId;
+    deviceInfoCache.clear();
+    warnedDuplicateSysId.clear();
+  }
+
   static async getAll(query) {
     return positions;
   }
@@ -59,20 +122,37 @@ export class positionsModel {
   }
   static removePosition({ id }) {
     delete positions[id];
+    deviceInfoCache.delete(id);
+    for (const key of warnedDuplicateSysId) {
+      if (key.startsWith(`${id}:`)) warnedDuplicateSysId.delete(key);
+    }
     logger.debug(`Position removed for device id=${id}`);
   }
-  static async updatePosition(payload) {
+  static async updatePosition(payload, options = {}) {
     if (payload === null) {
       return null;
     }
 
     positions[payload.deviceId] ??= createDefaultPosition(payload.deviceId);
     const position = positions[payload.deviceId];
-    for (const effect of applyPatch(position, payload)) {
+
+    const needsDeviceInfo =
+      (Object.hasOwn(payload, 'batteryLevel') && options.lowBatteryPercent == null) || payload.systemId != null;
+    const device = needsDeviceInfo ? await cachedDeviceInfo(payload.deviceId) : null;
+
+    const lowBatteryPercent =
+      options.lowBatteryPercent ?? (device?.deviceModel ? deviceModelsModel.lowBatteryOf(device.deviceModel) : null);
+
+    for (const effect of applyPatch(position, payload, Date.now(), { lowBatteryPercent })) {
       // Who closes the task is the mission's business (missionSMModel), not the position cache's.
       if (effect.missionStopped) eventBus.emitSafe(EVENTS.DEVICE_MISSION_STOPPED, effect.missionStopped);
       else eventsController.addEvent(effect);
     }
+
+    if (payload.systemId != null) {
+      await checkDualProtocolCollision(device, payload.systemId);
+    }
+
     return position;
   }
 }

@@ -253,13 +253,14 @@ export const REDUCERS = [
   { when: (p) => has(p, 'speed'), apply: (pos, p) => (pos.speed = p.speed) },
   {
     when: (p) => has(p, 'batteryLevel'),
-    apply: (pos, p, effects) => {
+    apply: (pos, p, effects, _now, options) => {
       const level = Math.round(Number.parseFloat(p.batteryLevel));
       pos.attributes.batteryLevel = level;
       if (!Number.isFinite(level)) return;
+      const limit = Number.isFinite(options?.lowBatteryPercent) ? options.lowBatteryPercent : BATTERY_LOW_PERCENT;
       // Latched per position (not in `attributes`: it is not telemetry): fires on the way down, re-arms with margin.
-      if (level >= BATTERY_LOW_PERCENT + BATTERY_LOW_RESET_MARGIN) batteryLowLatched.delete(pos);
-      else if (level < BATTERY_LOW_PERCENT && !batteryLowLatched.has(pos)) {
+      if (level >= limit + BATTERY_LOW_RESET_MARGIN) batteryLowLatched.delete(pos);
+      else if (level < limit && !batteryLowLatched.has(pos)) {
         batteryLowLatched.add(pos);
         effects.push({
           type: 'battery_low',
@@ -421,14 +422,15 @@ export const REDUCERS = [
  * @param {object} position
  * @param {TelemetryPatch} patch
  * @param {number} [now] - ms; injected so a test can move the clock
+ * @param {{ lowBatteryPercent?: number|null }} [options]
  * @returns {object[]} events for `eventsController.addEvent`, and `{ missionStopped: {deviceId, reason, message} }`
  *   for a vehicle that stopped its mission before the end
  */
-export function applyPatch(position, patch, now = Date.now()) {
+export function applyPatch(position, patch, now = Date.now(), options = {}) {
   const effects = [];
   gatePosition(position, patch, now);
   for (const reducer of REDUCERS) {
-    if (reducer.when(patch)) reducer.apply(position, patch, effects, now);
+    if (reducer.when(patch)) reducer.apply(position, patch, effects, now, options);
   }
   return effects;
 }

@@ -315,6 +315,16 @@ export class deviceModelsModel {
     return models[deviceModel]?.min_takeoff_battery ?? null;
   }
 
+  /**
+   * The battery (%) below which `battery_low` is raised for this model; null when it does not
+   * declare one (the caller falls back to `BATTERY_LOW_PERCENT`).
+   * @param {string|undefined} deviceModel
+   * @returns {number|null}
+   */
+  static lowBatteryOf(deviceModel) {
+    return models[deviceModel]?.low_battery ?? null;
+  }
+
   static platformOf(deviceModel) {
     const model = models[deviceModel];
     if (!model) return null;

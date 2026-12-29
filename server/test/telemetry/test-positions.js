@@ -9,6 +9,7 @@ import {
   MISSION_EVENTS_KEPT,
 } from '../../models/positions/positionReducers.js';
 import { ARM_STATE, FLIGHT_MODE, FLIGHT_PHASE, MISSION_EVENT, MISSION_STOP_REASON } from '../../config/status.js';
+import { deviceModelsModel } from '../../models/deviceModels/deviceModels.js';
 import { eventsController } from '../../controllers/events.js';
 import { eventBus, EVENTS } from '../../common/eventBus.js';
 
@@ -541,5 +542,83 @@ describe('positionReducers: control authority and the mission the vehicle runs',
     applyPatch(pos, { deviceId: 1, ...state });
     assert.equal(pos.attributes.missionExecState, 'PAUSED');
     assert.equal(pos.attributes.missionExecWp, 3);
+  });
+});
+
+describe('positionReducers & positionsModel: per-model low_battery threshold', () => {
+  test('applyPatch honours a custom lowBatteryPercent and re-arms with the reset margin', () => {
+    const pos = createDefaultPosition(1);
+    assert.equal(applyPatch(pos, { deviceId: 1, batteryLevel: 35 }, 1000, { lowBatteryPercent: 30 }).length, 0);
+    const low = applyPatch(pos, { deviceId: 1, batteryLevel: 29 }, 2000, { lowBatteryPercent: 30 });
+    assert.equal(low.length, 1);
+    assert.equal(low[0].type, 'battery_low');
+    // Still latched inside the 5% reset margin (30 + 5 = 35)
+    assert.equal(applyPatch(pos, { deviceId: 1, batteryLevel: 34 }, 3000, { lowBatteryPercent: 30 }).length, 0);
+    assert.equal(applyPatch(pos, { deviceId: 1, batteryLevel: 25 }, 4000, { lowBatteryPercent: 30 }).length, 0);
+    // Climbs past margin → re-arms
+    assert.equal(applyPatch(pos, { deviceId: 1, batteryLevel: 35 }, 5000, { lowBatteryPercent: 30 }).length, 0);
+    assert.equal(applyPatch(pos, { deviceId: 1, batteryLevel: 25 }, 6000, { lowBatteryPercent: 30 }).length, 1);
+  });
+
+  test('updatePosition uses the device model low_battery when declared', async () => {
+    const realLowBatteryOf = deviceModelsModel.lowBatteryOf;
+    deviceModelsModel.lowBatteryOf = (model) => (model === 'x500' ? 35 : null);
+    const id = newId();
+    positionsModel.configure({
+      getDeviceInfo: async (deviceId) => (deviceId === id ? { id, name: 'uav_x500', protocol: 'ros', deviceModel: 'x500' } : null),
+    });
+    try {
+      await update(id, { batteryLevel: 36 });
+      assert.equal(emitted.length, 0);
+      await update(id, { batteryLevel: 34 });
+      assert.equal(emitted.length, 1);
+      assert.equal(emitted[0].type, 'battery_low');
+      assert.equal(emitted[0].attributes.batteryLevel, 34);
+    } finally {
+      deviceModelsModel.lowBatteryOf = realLowBatteryOf;
+      positionsModel.configure();
+    }
+  });
+});
+
+describe('positionsModel: runtime detection of ROS 2 + MAVLink duplicate system_id', () => {
+  test('warns once when a ROS device reports a systemId that is online via MAVLink', async () => {
+    const rosId = newId();
+    const mavId = newId();
+    const fakeMavlink = {
+      presenceOf: (sysid) => (sysid === 7 ? { online: true } : { online: false }),
+    };
+    positionsModel.configure({
+      getDeviceInfo: async (deviceId) => {
+        if (deviceId === rosId) return { id: rosId, name: 'ros_uav', protocol: 'ros', deviceModel: 'x500' };
+        if (deviceId === mavId) return { id: mavId, name: 'mav_uav', protocol: 'mavlink', deviceModel: 'x500' };
+        return null;
+      },
+      getMavlinkServer: () => fakeMavlink,
+      getMavlinkDevicesBySysId: async (sysid) => (sysid === 7 ? [{ id: mavId, name: 'mav_uav' }] : []),
+    });
+    try {
+      await update(rosId, { systemId: 7 });
+      assert.equal(emitted.length, 1);
+      assert.equal(emitted[0].type, 'warning');
+      assert.equal(emitted[0].deviceId, rosId);
+      assert.equal(emitted[0].attributes.action, 'DuplicateProtocol');
+      assert.match(emitted[0].attributes.message, /ros_uav.*system_id 7.*mav_uav/);
+
+      // Subsequent VehicleStatus frames must not spam
+      await update(rosId, { systemId: 7 });
+      assert.equal(emitted.length, 1);
+
+      // The MAVLink device itself reporting systemId 7 is normal, not a collision
+      await update(mavId, { systemId: 7 });
+      assert.equal(emitted.length, 1);
+
+      // An offline MAVLink sysid does not warn
+      const otherRosId = newId();
+      await update(otherRosId, { systemId: 8 });
+      assert.equal(emitted.length, 1);
+    } finally {
+      positionsModel.configure();
+    }
   });
 });

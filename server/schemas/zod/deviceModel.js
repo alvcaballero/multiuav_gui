@@ -117,6 +117,9 @@ export const deviceModelSchema = z
     // %: the lowest battery the GCS lets a task take off with (missionValidator.batteryProblems). Not part of what a
     // planner is told. Absent = BATTERY_MIN_TAKEOFF_PERCENT.
     min_takeoff_battery: z.number().min(0).max(100).optional(),
+    // %: threshold below which `positionReducers` raises `battery_low` (and the dispatcher contains the active task).
+    // Absent = BATTERY_LOW_PERCENT.
+    low_battery: z.number().min(0).max(100).optional(),
     vtol: vtol.optional(),
     obstacle_sensor: obstacleSensor.optional(),
   })

@@ -45,7 +45,7 @@ import { lidarStream, LIDAR_SLOT } from './models/lidar/lidarStream.js';
 import { devicesController } from './controllers/devices.js';
 import { deviceModelsModel } from './models/deviceModels/deviceModels.js';
 import { categoryModel } from './models/category.js';
-import { positionHistorySampler, positionBroadcastBatcher } from './models/positions/index.js';
+import { positionsModel, positionHistorySampler, positionBroadcastBatcher } from './models/positions/index.js';
 import { approvalSweeper } from './models/chat/legacy/approvalSweeper.js';
 import { subAgentSweeper } from './models/chat/legacy/subAgentSweeper.js';
 import { EveOrchestrator, eveRelay } from './models/chat/eve/eveOrchestrator.js';
@@ -59,7 +59,7 @@ import { plannersRegistry } from './models/planners/plannersRegistry.js';
 // comunications with devices
 import { initFlatbufferServer } from './models/flatbuffer/index.js';
 import { initMqttServer } from './models/mqtt/index.js';
-import { initMavlinkServer } from './models/mavlink/index.js';
+import { initMavlinkServer, getMavlinkServer } from './models/mavlink/index.js';
 import { rosModel } from './models/ros/ros.js'; // ros model
 
 // comunication with devices
@@ -169,6 +169,13 @@ positionHistorySampler
 // Agrupa POSITION_UPDATED de varios devices en un solo broadcast por tick (ver
 // positionBroadcastBatcher.js) — arranca siempre, no depende de la DB.
 positionBroadcastBatcher.start();
+
+// Device metadata + MAVLink presence for per-model `battery_low` and dual-protocol sysid collision warnings.
+positionsModel.configure({
+  getDeviceInfo: (id) => devicesController.getDevice(id),
+  getMavlinkServer,
+  getMavlinkDevicesBySysId: (sysid) => DevicesModel.getBySystemId(sysid),
+});
 
 // Avisa cuando a un device le falta un slot de telemetría de su categoría (ver telemetryWatchdog.js).
 telemetryWatchdog.start({ getDevices: () => DevicesModel.getAll(), addEvent: (e) => eventsController.addEvent(e) });
