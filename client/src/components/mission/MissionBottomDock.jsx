@@ -7,6 +7,9 @@ import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import TerrainIcon from '@mui/icons-material/Terrain';
 import BarChartIcon from '@mui/icons-material/BarChart';
 import SpeedIcon from '@mui/icons-material/Speed';
+import TimelineIcon from '@mui/icons-material/Timeline';
+import MissionTimeline4D, { TimelineBarControls, useMission4DSchedule } from './MissionTimeline4D';
+import { HAZARD } from '../../common/theme/palette';
 import MissionElevation from './MissionElevation';
 import MissionSpeedProfile from './MissionSpeedProfile';
 import MissionStats, { computeMissionStats, formatDistance, formatTime } from './MissionStats';
@@ -45,6 +48,7 @@ const MissionBottomDock = memo(
     });
     const surfaceFlags = useMemo(() => JSON.parse(surfaceFlagsJson), [surfaceFlagsJson]);
 
+    const schedule4d = useMission4DSchedule();
     const lowCount = useMemo(() => lowClearancePoints(elevProfile).length, [elevProfile]);
     const highCount = useMemo(() => highAltitudePoints(elevProfile).length, [elevProfile]);
     const stats = useMemo(
@@ -334,6 +338,61 @@ const MissionBottomDock = memo(
               )}
             </Box>
 
+            <Box
+              role="button"
+              tabIndex={0}
+              onClick={() => handleTabClick('timeline')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleTabClick('timeline');
+                }
+              }}
+              sx={{
+                height: '100%',
+                px: 1,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 0.75,
+                cursor: 'pointer',
+                borderBottom: 2,
+                borderColor: open && activeTab === 'timeline' ? 'primary.main' : 'transparent',
+                color: open && activeTab === 'timeline' ? 'primary.main' : 'text.primary',
+                '&:hover': { backgroundColor: 'action.hover' },
+              }}
+            >
+              <TimelineIcon fontSize="small" />
+              <Typography
+                variant="body2"
+                sx={{ fontWeight: open && activeTab === 'timeline' ? 600 : 500 }}
+              >
+                Timeline 4D
+              </Typography>
+              {schedule4d.dangerCount > 0 ? (
+                <Chip
+                  size="small"
+                  label={`⚠ ${schedule4d.dangerCount} conflict${schedule4d.dangerCount === 1 ? '' : 's'}`}
+                  sx={{ height: 22, fontSize: '0.75rem', color: '#fff', bgcolor: HAZARD.danger }}
+                />
+              ) : schedule4d.cautionCount > 0 ? (
+                <Chip
+                  size="small"
+                  label={`min ${schedule4d.overallMinDist?.toFixed(0)} m`}
+                  sx={{ height: 22, fontSize: '0.75rem', bgcolor: HAZARD.caution }}
+                />
+              ) : (
+                schedule4d.hasConcurrentDrones && (
+                  <Chip
+                    size="small"
+                    variant="outlined"
+                    label={`clear · min ${schedule4d.overallMinDist?.toFixed(0)} m`}
+                    sx={{ height: 22, fontSize: '0.75rem', borderColor: HAZARD.clear }}
+                  />
+                )
+              )}
+              <TimelineBarControls schedule={schedule4d} />
+            </Box>
+
             <Tooltip title={open ? 'Collapse panel' : 'Expand panel'}>
               <IconButton
                 size="small"
@@ -378,6 +437,16 @@ const MissionBottomDock = memo(
               }}
             >
               <MissionSpeedProfile active={open && activeTab === 'speed'} />
+            </Box>
+            <Box
+              sx={{
+                flex: 1,
+                overflow: 'hidden',
+                display: activeTab === 'timeline' ? 'flex' : 'none',
+                flexDirection: 'column',
+              }}
+            >
+              <MissionTimeline4D />
             </Box>
             <Box
               sx={{

@@ -26,6 +26,7 @@ import SaveFile from '../common/components/SaveFile';
 import MapScale from '../map/controls/MapScale';
 import MapDefaultCamera from '../map/controls/MapDefaultCamera';
 import MapMissionHome from '../map/mission/MapMissionHome';
+import { MapMissionSim } from '../map/mission/MapMissionSim';
 
 const SIDEBAR_WIDTH = 460;
 const VALID_VIEWS = new Set(['2d', '3d', 'split']);
@@ -90,6 +91,7 @@ const MissionPage = () => {
         <MapDefaultCamera />
         <MapMissionHome />
         <MapMissionsCreate />
+        <MapMissionSim />
         <MapPositions
           positions={filteredPositions}
           onClick={null}

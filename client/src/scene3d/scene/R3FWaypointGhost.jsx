@@ -16,13 +16,27 @@ import CenterFocusStrongIcon from '@mui/icons-material/CenterFocusStrong';
 import CloseIcon from '@mui/icons-material/Close';
 
 import { missionActions } from '../../store';
-import { routeColor } from '../../common/util/styles/routeColors';
+import { HAZARD } from '../../common/theme/palette';
+import { DEFAULT_CAMERA_ASPECT, computeAimAnglesFromPoints } from '../../common/util/waypointPose';
 import {
-  DEFAULT_CAMERA_ASPECT,
-  buildRouteTimeline,
-  computeAimAnglesFromPoints,
-  sampleRouteTimeline,
-} from '../../common/util/waypointPose';
+  SPATIAL_DANGER_M,
+  buildMission4DSchedule,
+  globalTimeOfWaypoint,
+  sampleMission4DAtTime,
+} from '../../common/util/mission4dSim';
+import {
+  getMissionSimState,
+  playMissionSim,
+  seekMissionSim,
+  setMissionSimDuration,
+  setMissionSimFocusRoute,
+  setMissionSimFollow,
+  setMissionSimSpeed,
+  stopMissionSim,
+  subscribeMissionSimFrame,
+  togglePlayMissionSim,
+  useMissionSimState,
+} from '../../common/util/missionSimStore';
 import { getModelPath } from '../models/ModelLoader.jsx';
 import { activeGeoPlayRef } from '../core/geoPlayRef';
 import { activeTerrainGroupRef } from '../core/terrainHeight';
@@ -37,11 +51,12 @@ import {
 
 const GHOST_EVENT = 'scene3d-waypoint-ghost';
 const GHOST_CMD_EVENT = 'scene3d-ghost-cmd';
-const SPEED_OPTIONS = [1, 2, 4, 8];
+const SPEED_OPTIONS = [1, 2, 5, 10];
 
 const MAX_LOS_M = 150;
 const MAX_FRUSTUM_LOCK_M = 55;
 const DEFAULT_OPEN_FRUSTUM_M = 7.5;
+const SECONDARY_FRUSTUM_M = 5.5;
 const MIN_FRUSTUM_M = 0.8;
 const PLAYBACK_RAYCAST_INTERVAL_MS = 65;
 
@@ -53,11 +68,14 @@ const GHOST_POV_PRIORITY = 2;
 const YAW_ARROW_LEN = 2.2;
 const COMPASS_RING_GEO = new THREE.RingGeometry(0.96, 1.04, 36);
 COMPASS_RING_GEO.rotateX(-Math.PI / 2);
+const FOCUS_RING_GEO = new THREE.RingGeometry(1.12, 1.24, 36);
+FOCUS_RING_GEO.rotateX(-Math.PI / 2);
 const HEADING_CONE_GEO = new THREE.ConeGeometry(0.12, 0.34, 12);
 HEADING_CONE_GEO.rotateX(-Math.PI / 2);
 const GIMBAL_MOUNT_GEO = new THREE.SphereGeometry(0.085, 12, 10);
 const HIT_DOT_GEO = new THREE.SphereGeometry(1, 14, 12);
 const HIT_RING_GEO = new THREE.RingGeometry(0.72, 1.0, 28);
+const SAFETY_BUBBLE_GEO = new THREE.SphereGeometry(SPATIAL_DANGER_M * 0.5, 20, 14);
 
 const _raycaster = new THREE.Raycaster();
 const _pointerNdc = new THREE.Vector2();
@@ -88,14 +106,10 @@ const findElementMeta = (obj) => {
   return null;
 };
 
-/**
- * Raycasts 3D elements, ThreeGeoPlay vector buildings/ground, DEM terrain, and local ground plane.
- */
 const raycastSceneTargets = (raycaster, scene, groundY = 0) => {
   let bestHit = null;
   const markersGroup = scene.getObjectByName('scene3d-markers');
 
-  // 1. 3D elements & bases (wind turbines, towers, cranes, solar panels)
   if (markersGroup && markersGroup.children.length > 0) {
     const hits = raycaster.intersectObjects(markersGroup.children, true);
     const meshHit = hits.find((h) => h.object?.isMesh && !h.object.material?.wireframe);
@@ -121,7 +135,6 @@ const raycastSceneTargets = (raycaster, scene, groundY = 0) => {
     }
   }
 
-  // 2. Vector 3D buildings & map features
   const geo = activeGeoPlayRef.current;
   if (geo) {
     const geoHit = geo.pickFeature(raycaster);
@@ -139,7 +152,6 @@ const raycastSceneTargets = (raycaster, scene, groundY = 0) => {
     }
   }
 
-  // 3. DEM terrain mesh
   const terrainGroup = activeTerrainGroupRef.current;
   if (terrainGroup) {
     const tHits = raycaster.intersectObject(terrainGroup, true);
@@ -155,7 +167,6 @@ const raycastSceneTargets = (raycaster, scene, groundY = 0) => {
     }
   }
 
-  // 4. Analytical ground plane fallback (offline / raster base maps)
   const dir = raycaster.ray.direction;
   const orig = raycaster.ray.origin;
   if (dir.y < -1e-3 && orig.y > groundY) {
@@ -178,8 +189,7 @@ const raycastSceneTargets = (raycaster, scene, groundY = 0) => {
   return bestHit;
 };
 
-// Loads the UAV's real GLB model and renders it as a translucent hologram.
-const GhostAirframe = ({ model3d, accentColor, onCamPos }) => {
+const GhostAirframe = ({ model3d, accentColor, onCamPos, onSelect }) => {
   const model = useGLTF(getModelPath(model3d));
 
   const { ghostScene, ghostMat, camPos } = useMemo(() => {
@@ -227,7 +237,7 @@ const GhostAirframe = ({ model3d, accentColor, onCamPos }) => {
   }, [model, accentColor]);
 
   useEffect(() => {
-    onCamPos(camPos);
+    if (onCamPos) onCamPos(camPos);
   }, [camPos, onCamPos]);
 
   useEffect(() => {
@@ -236,7 +246,20 @@ const GhostAirframe = ({ model3d, accentColor, onCamPos }) => {
     };
   }, [ghostMat]);
 
-  return <primitive object={ghostScene} />;
+  return (
+    <primitive
+      object={ghostScene}
+      onClick={
+        onSelect
+          ? (e) => {
+              if (aimModeActiveRef.current) return;
+              e.stopPropagation();
+              onSelect();
+            }
+          : undefined
+      }
+    />
+  );
 };
 
 const FallbackGhostFrame = ({ accentColor }) => (
@@ -325,6 +348,212 @@ const CameraFrustumVolume = ({ depth, vfovDeg, frustumColor, flash = false }) =>
   );
 };
 
+// One persistent 3D Ghost Drone slot per vehicle lane: updated at 60 FPS directly via refs in useFrame.
+const FleetGhostSlot = ({
+  lane,
+  model3d,
+  isFocused,
+  inDanger,
+  inCaution,
+  frustumDepth,
+  losLength,
+  hasHit,
+  sampleSummary,
+  slotsRef,
+  onFocusLane,
+}) => {
+  const [camPos, setCamPos] = useState([0, 0.15, -0.15]);
+  const handleCamPos = useCallback((nextPos) => {
+    setCamPos((prev) =>
+      prev[0] === nextPos[0] && prev[1] === nextPos[1] && prev[2] === nextPos[2] ? prev : nextPos,
+    );
+  }, []);
+
+  const rootRef = useCallback(
+    (el) => {
+      if (!slotsRef.current[lane.laneKey]) slotsRef.current[lane.laneKey] = {};
+      slotsRef.current[lane.laneKey].root = el;
+    },
+    [slotsRef, lane.laneKey],
+  );
+  const gimbalRef = useCallback(
+    (el) => {
+      if (!slotsRef.current[lane.laneKey]) slotsRef.current[lane.laneKey] = {};
+      slotsRef.current[lane.laneKey].gimbal = el;
+    },
+    [slotsRef, lane.laneKey],
+  );
+  const hudRef = useCallback(
+    (el) => {
+      if (!slotsRef.current[lane.laneKey]) slotsRef.current[lane.laneKey] = {};
+      slotsRef.current[lane.laneKey].hud = el;
+    },
+    [slotsRef, lane.laneKey],
+  );
+
+  const pose = sampleSummary?.pose;
+  const color = sampleSummary?.color ?? lane.color;
+  const frustumColor =
+    pose?.hasPhoto || sampleSummary?.shutterFlash
+      ? '#ffd54f'
+      : pose?.isRecording
+        ? '#ff5252'
+        : '#00e676';
+
+  const wpLabel = sampleSummary
+    ? sampleSummary.isDwelling
+      ? `WP ${sampleSummary.nearestWpIndex}`
+      : `WP ${sampleSummary.legFromIndex}->${sampleSummary.legToIndex}`
+    : '';
+
+  const badges = [];
+  if (pose?.hasPhoto || sampleSummary?.shutterFlash) badges.push('PHOTO');
+  if (pose?.videoAction === 'start' || pose?.isRecording) badges.push('REC');
+  if (pose?.staySeconds != null && pose.staySeconds > 0) badges.push(`STAY ${pose.staySeconds}s`);
+
+  const headerLine = sampleSummary
+    ? [
+        sampleSummary.uav || sampleSummary.taskId,
+        sampleSummary.uav ? sampleSummary.taskId : null,
+        wpLabel,
+        ...badges,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : lane.label;
+
+  const subLine = pose
+    ? `Yaw ${Math.round(pose.yaw)}° · Gimbal ${Math.round(pose.gimbalPitch)}°`
+    : '';
+
+  const handleClickGhost = useCallback(() => {
+    if (sampleSummary) {
+      onFocusLane(sampleSummary.routeIndex);
+    }
+  }, [sampleSummary, onFocusLane]);
+
+  return (
+    <group>
+      <group
+        ref={rootRef}
+        name={isFocused ? GHOST_OBJECT_NAME : undefined}
+        visible={Boolean(sampleSummary)}
+      >
+        <Suspense fallback={<FallbackGhostFrame accentColor={color} />}>
+          <GhostAirframe
+            model3d={model3d}
+            accentColor={color}
+            onCamPos={handleCamPos}
+            onSelect={handleClickGhost}
+          />
+        </Suspense>
+
+        {/* Translucent 5 m safety radius envelope when within conflict/caution range */}
+        {(inDanger || inCaution) && (
+          <mesh geometry={SAFETY_BUBBLE_GEO} renderOrder={3}>
+            <meshBasicMaterial
+              color={inDanger ? HAZARD.danger : HAZARD.caution}
+              transparent
+              opacity={inDanger ? 0.16 : 0.08}
+              wireframe={!inDanger}
+              depthWrite={false}
+            />
+          </mesh>
+        )}
+
+        <mesh geometry={COMPASS_RING_GEO} renderOrder={4}>
+          <meshBasicMaterial
+            color={color}
+            transparent
+            opacity={isFocused ? 0.75 : 0.45}
+            side={THREE.DoubleSide}
+            depthWrite={false}
+          />
+        </mesh>
+        {isFocused && (
+          <mesh geometry={FOCUS_RING_GEO} renderOrder={4}>
+            <meshBasicMaterial
+              color="#ffffff"
+              transparent
+              opacity={0.85}
+              side={THREE.DoubleSide}
+              depthWrite={false}
+            />
+          </mesh>
+        )}
+        <Line
+          points={[
+            [0, 0, 0],
+            [0, 0, -YAW_ARROW_LEN],
+          ]}
+          color={color}
+          lineWidth={isFocused ? 3 : 2.2}
+        />
+        <mesh geometry={HEADING_CONE_GEO} position={[0, 0, -YAW_ARROW_LEN]}>
+          <meshBasicMaterial color={color} toneMapped={false} />
+        </mesh>
+
+        <group ref={gimbalRef} position={camPos}>
+          <mesh geometry={GIMBAL_MOUNT_GEO}>
+            <meshBasicMaterial color={frustumColor} toneMapped={false} />
+          </mesh>
+          <CameraFrustumVolume
+            depth={isFocused ? frustumDepth : SECONDARY_FRUSTUM_M}
+            vfovDeg={pose?.vfovDeg ?? 56.8}
+            frustumColor={frustumColor}
+            flash={Boolean(sampleSummary?.shutterFlash)}
+          />
+          {isFocused && (
+            <Line
+              points={[
+                [0, 0, 0],
+                [0, 0, -losLength],
+              ]}
+              color={frustumColor}
+              lineWidth={2}
+              dashed={!hasHit || frustumDepth >= MAX_FRUSTUM_LOCK_M}
+              dashSize={0.8}
+              gapSize={0.5}
+            />
+          )}
+        </group>
+      </group>
+
+      <Billboard ref={hudRef} visible={Boolean(sampleSummary)}>
+        <Text
+          position={[0, 0.26, 0]}
+          font="/Inter-Bold.woff"
+          fontSize={isFocused ? 0.42 : 0.36}
+          color="#ffffff"
+          outlineWidth={0.05}
+          outlineColor="#111827"
+          anchorX="center"
+          anchorY="middle"
+          onClick={handleClickGhost}
+          material-toneMapped={false}
+        >
+          {headerLine}
+        </Text>
+        {isFocused && subLine && (
+          <Text
+            position={[0, -0.22, 0]}
+            font="/Inter-Bold.woff"
+            fontSize={0.34}
+            color={frustumColor}
+            outlineWidth={0.045}
+            outlineColor="#111827"
+            anchorX="center"
+            anchorY="middle"
+            material-toneMapped={false}
+          >
+            {subLine}
+          </Text>
+        )}
+      </Billboard>
+    </group>
+  );
+};
+
 export const focusCameraOnScenePoint = (x, y, z, yawDeg = null) => {
   window.dispatchEvent(
     new CustomEvent('camera-focus-point', {
@@ -334,34 +563,23 @@ export const focusCameraOnScenePoint = (x, y, z, yawDeg = null) => {
 };
 
 /**
- * Inside-Canvas 3D Ghost Drone + Continuous Mission Playback + Gimbal POV Camera + 3D Aim-at-Point.
+ * Inside-Canvas 4D Fleet Ghost Renderer + Inter-UAV Proximity Links + Gimbal POV + 3D Aim-at-Point.
  */
 const R3FWaypointGhost = ({ routes, routeWP, selectedRouteId, selectedWpId }) => {
   const dispatch = useDispatch();
   const { scene, camera, gl, invalidate } = useThree();
   const devices = useSelector((state) => state.devices.items);
+  const origin3d = useSelector((state) => state.session.scene3d.origin);
+  const simUi = useMissionSimState();
 
-  const ghostRootRef = useRef();
-  const gimbalGroupRef = useRef();
+  const slotsRef = useRef({});
   const hitReticleRef = useRef();
-  const hudRef = useRef();
   const lastMarkerCountRef = useRef(-1);
   const raycastDirtyRef = useRef(true);
   const lastRaycastMsRef = useRef(0);
 
-  // Playback state: playTime lives in a ref during 60 FPS playback and syncs to React sample state.
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [speedMult, setSpeedMult] = useState(1);
-  const [simTime, setSimTime] = useState(0);
-  const playTimeRef = useRef(0);
-  const isPlayingRef = useRef(false);
-  isPlayingRef.current = isPlaying;
-
-  // 3D Aim-at-Point state
   const [aimMode, setAimMode] = useState(false);
   const [aimHover, setAimHover] = useState(null);
-
-  const [camPos, setCamPos] = useState([0, 0.15, -0.15]);
   const [hitInfo, setHitInfo] = useState(null);
 
   const povCam = useMemo(
@@ -369,126 +587,126 @@ const R3FWaypointGhost = ({ routes, routeWP, selectedRouteId, selectedWpId }) =>
     [],
   );
 
-  const handleCamPos = useCallback((nextPos) => {
-    setCamPos((prev) =>
-      prev[0] === nextPos[0] && prev[1] === nextPos[1] && prev[2] === nextPos[2] ? prev : nextPos,
-    );
-  }, []);
+  // Group 3D terrain-resolved scene points by routeIndex so 4D distances match the rendered 3D world.
+  const scenePointsByRoute = useMemo(() => {
+    const grouped = routes.map(() => []);
+    for (const wp of routeWP) {
+      if (grouped[wp.routeIndex]) {
+        grouped[wp.routeIndex][wp.wpIndex] = {
+          x: wp.x,
+          y: wp.y,
+          z: wp.z,
+          groundY: wp.groundY,
+          rawAlt: wp.rawAlt,
+        };
+      }
+    }
+    return grouped;
+  }, [routes, routeWP]);
 
-  const activeRoute = selectedRouteId >= 0 ? (routes[selectedRouteId] ?? null) : null;
-  const routeWaypoints3D = useMemo(
-    () => (selectedRouteId >= 0 ? routeWP.filter((w) => w.routeIndex === selectedRouteId) : []),
-    [routeWP, selectedRouteId],
+  const schedule = useMemo(
+    () => buildMission4DSchedule(routes, scenePointsByRoute, origin3d),
+    [routes, scenePointsByRoute, origin3d],
   );
 
-  const timeline = useMemo(() => {
-    if (!activeRoute || routeWaypoints3D.length === 0) return null;
-    return buildRouteTimeline(activeRoute, routeWaypoints3D);
-  }, [activeRoute, routeWaypoints3D]);
-
-  // Snap simulation clock whenever the operator selects a discrete waypoint.
   useEffect(() => {
-    if (!timeline || selectedWpId < 0 || selectedWpId >= timeline.wpCount) {
-      setIsPlaying(false);
+    setMissionSimDuration(schedule.totalDuration);
+  }, [schedule.totalDuration]);
+
+  // Re-render R3F (`frameloop="demand"`) on every 60 FPS tick of the shared 4D simulation clock.
+  useEffect(() => {
+    return subscribeMissionSimFrame(() => {
+      raycastDirtyRef.current = true;
+      invalidate();
+    });
+  }, [invalidate]);
+
+  // Selecting a discrete waypoint jumps the 4D clock to that waypoint's arrival timestamp,
+  // pausing playback so all concurrent drones appear at their simultaneous 4D positions.
+  const selectTs = useSelector((state) => state.mission.selectpoint?.ts ?? 0);
+  useEffect(() => {
+    if (selectedRouteId < 0 || selectedWpId < 0 || schedule.tasks.length === 0) {
       setAimMode(false);
       return;
     }
-    if (!isPlayingRef.current) {
-      const t = timeline.wpTimes[selectedWpId]?.arriveTime ?? 0;
-      playTimeRef.current = t;
-      setSimTime(t);
-      raycastDirtyRef.current = true;
-      invalidate();
-    }
-  }, [timeline, selectedRouteId, selectedWpId, invalidate]);
+    const targetT = globalTimeOfWaypoint(schedule, selectedRouteId, selectedWpId);
+    seekMissionSim(targetT, {
+      activate: true,
+      pause: true,
+      focusedRouteIndex: selectedRouteId,
+    });
+    raycastDirtyRef.current = true;
+    invalidate();
+  }, [selectedRouteId, selectedWpId, selectTs, schedule, invalidate]);
 
-  const currentSample = useMemo(
-    () => (timeline && selectedWpId >= 0 ? sampleRouteTimeline(timeline, simTime) : null),
-    [timeline, selectedWpId, simTime],
+  const isVisible = simUi.active || (selectedRouteId >= 0 && selectedWpId >= 0);
+  const effectiveTime = isVisible ? simUi.time : 0;
+
+  const uiSnap = useMemo(
+    () => (isVisible ? sampleMission4DAtTime(schedule, effectiveTime) : null),
+    [isVisible, schedule, effectiveTime],
   );
 
-  const matchedDevice = useMemo(() => {
-    const uavName = activeRoute?.uav;
-    if (!uavName) return null;
-    return Object.values(devices || {}).find((d) => d?.name === uavName) ?? null;
-  }, [devices, activeRoute?.uav]);
+  // Pick which active drone holds the Gimbal Camera POV & Follow lock.
+  const focusedDrone = useMemo(() => {
+    if (!uiSnap || uiSnap.activeDrones.length === 0) return null;
+    return (
+      uiSnap.activeDrones.find((d) => d.routeIndex === simUi.focusedRouteIndex) ??
+      (selectedRouteId >= 0
+        ? uiSnap.activeDrones.find((d) => d.routeIndex === selectedRouteId)
+        : null) ??
+      uiSnap.activeDrones[0]
+    );
+  }, [uiSnap, simUi.focusedRouteIndex, selectedRouteId]);
 
-  const model3d = matchedDevice?.platform?.model3d;
-  const hasGimbalCap = !matchedDevice || Boolean(matchedDevice.capabilities?.includes('gimbal'));
+  const focusedDevice = useMemo(() => {
+    if (!focusedDrone?.uav) return null;
+    return Object.values(devices || {}).find((d) => d?.name === focusedDrone.uav) ?? null;
+  }, [devices, focusedDrone?.uav]);
 
-  // Handle commands dispatched from the bottom-left HTML Simulator & POV dock.
+  const hasGimbalCap = !focusedDevice || Boolean(focusedDevice.capabilities?.includes('gimbal'));
+
+  const handleFocusLane = useCallback(
+    (routeIndex) => {
+      setMissionSimFocusRoute(routeIndex);
+      raycastDirtyRef.current = true;
+      invalidate();
+    },
+    [invalidate],
+  );
+
+  // Handle commands from the 3D POV / Aim card.
   useEffect(() => {
     const handleCmd = (event) => {
       const cmd = event.detail;
       if (!cmd) return;
       if (cmd.type === 'invalidate') {
         invalidate();
-        return;
-      }
-      if (cmd.type === 'toggle-aim') {
-        setIsPlaying(false);
+      } else if (cmd.type === 'toggle-aim') {
+        if (getMissionSimState().isPlaying) togglePlayMissionSim();
         setAimMode((prev) => !prev);
         setAimHover(null);
         invalidate();
-        return;
-      }
-      if (cmd.type === 'speed') {
-        setSpeedMult(cmd.speed);
-        return;
-      }
-      if (!timeline) return;
-
-      if (cmd.type === 'play') {
-        setAimMode(false);
-        setAimHover(null);
-        if (playTimeRef.current >= timeline.totalDuration - 0.05) {
-          playTimeRef.current = 0;
-          setSimTime(0);
-        }
-        setIsPlaying(true);
-        invalidate();
-      } else if (cmd.type === 'pause') {
-        setIsPlaying(false);
-        const snap = sampleRouteTimeline(timeline, playTimeRef.current);
-        if (snap && selectedRouteId >= 0) {
-          dispatch(
-            missionActions.selectpoint({
-              id: snap.nearestWpIndex,
-              route_id: selectedRouteId,
-            }),
-          );
-        }
-        raycastDirtyRef.current = true;
-        invalidate();
-      } else if (cmd.type === 'scrub') {
-        const nextT = Math.max(0, Math.min(Number(cmd.time) || 0, timeline.totalDuration));
-        playTimeRef.current = nextT;
-        setSimTime(nextT);
-        if (cmd.commit && !isPlayingRef.current && selectedRouteId >= 0) {
-          const snap = sampleRouteTimeline(timeline, nextT);
-          if (snap && snap.nearestWpIndex !== selectedWpId) {
-            dispatch(
-              missionActions.selectpoint({
-                id: snap.nearestWpIndex,
-                route_id: selectedRouteId,
-              }),
-            );
-          }
-        }
-        raycastDirtyRef.current = true;
-        invalidate();
       }
     };
-
     window.addEventListener(GHOST_CMD_EVENT, handleCmd);
     return () => window.removeEventListener(GHOST_CMD_EVENT, handleCmd);
-  }, [timeline, selectedRouteId, selectedWpId, dispatch, invalidate]);
+  }, [invalidate]);
+
+  // Editable target waypoint for Aim-at-Point: either the explicitly selected WP or the focused drone's nearest WP.
+  const aimTargetWp = useMemo(() => {
+    if (!focusedDrone) return null;
+    if (selectedRouteId === focusedDrone.routeIndex && selectedWpId >= 0) {
+      return { routeIndex: selectedRouteId, wpIndex: selectedWpId };
+    }
+    return { routeIndex: focusedDrone.routeIndex, wpIndex: focusedDrone.nearestWpIndex };
+  }, [focusedDrone, selectedRouteId, selectedWpId]);
 
   // 3D Aim-at-Point pointer & Escape interaction on the WebGL canvas.
   useEffect(() => {
     aimModeActiveRef.current = aimMode;
     const canvas = gl.domElement;
-    if (!aimMode) {
+    if (!aimMode || !focusedDrone || !aimTargetWp) {
       canvas.style.cursor = '';
       setAimHover(null);
       return undefined;
@@ -506,16 +724,17 @@ const R3FWaypointGhost = ({ routes, routeWP, selectedRouteId, selectedWpId }) =>
       _raycaster.setFromCamera(_pointerNdc, camera);
       _raycaster.near = 0.2;
       _raycaster.far = 1600;
-      return raycastSceneTargets(_raycaster, scene, currentSample?.groundY ?? 0);
+      return raycastSceneTargets(_raycaster, scene, focusedDrone.groundY ?? 0);
     };
 
     const getGimbalOrigin = () => {
-      if (gimbalGroupRef.current) {
-        gimbalGroupRef.current.updateWorldMatrix(true, false);
-        gimbalGroupRef.current.getWorldPosition(_camWorldPos);
+      const slot = slotsRef.current[focusedDrone.laneKey];
+      if (slot?.gimbal) {
+        slot.gimbal.updateWorldMatrix(true, false);
+        slot.gimbal.getWorldPosition(_camWorldPos);
         return [_camWorldPos.x, _camWorldPos.y, _camWorldPos.z];
       }
-      return currentSample ? [currentSample.x, currentSample.y, currentSample.z] : [0, 0, 0];
+      return [focusedDrone.x, focusedDrone.y, focusedDrone.z];
     };
 
     const onPointerMove = (e) => {
@@ -529,17 +748,9 @@ const R3FWaypointGhost = ({ routes, routeWP, selectedRouteId, selectedWpId }) =>
       const angles = computeAimAnglesFromPoints(
         getGimbalOrigin(),
         hit.point,
-        currentSample?.pose?.yaw ?? 0,
+        focusedDrone.pose?.yaw ?? 0,
       );
-      setAimHover(
-        angles
-          ? {
-              point: hit.point,
-              label: hit.label,
-              ...angles,
-            }
-          : null,
-      );
+      setAimHover(angles ? { point: hit.point, label: hit.label, ...angles } : null);
       invalidate();
     };
 
@@ -554,19 +765,27 @@ const R3FWaypointGhost = ({ routes, routeWP, selectedRouteId, selectedWpId }) =>
       if (moved > 4) return;
 
       const hit = pickAtClientXY(e.clientX, e.clientY);
-      if (!hit || selectedRouteId < 0 || selectedWpId < 0) return;
+      if (!hit) return;
 
       const angles = computeAimAnglesFromPoints(
         getGimbalOrigin(),
         hit.point,
-        currentSample?.pose?.yaw ?? 0,
+        focusedDrone.pose?.yaw ?? 0,
       );
       if (!angles) return;
 
+      // Ensure the aimed waypoint is selected and paused at its exact arrival instant
+      dispatch(
+        missionActions.selectpoint({
+          id: aimTargetWp.wpIndex,
+          route_id: aimTargetWp.routeIndex,
+          ts: Date.now(),
+        }),
+      );
       dispatch(
         missionActions.aimWaypointAt({
-          routeIndex: selectedRouteId,
-          wpIndex: selectedWpId,
+          routeIndex: aimTargetWp.routeIndex,
+          wpIndex: aimTargetWp.wpIndex,
           yawDeg: angles.yawDeg,
           gimbalPitchDeg: angles.gimbalPitchDeg,
           hasGimbal: hasGimbalCap,
@@ -600,65 +819,32 @@ const R3FWaypointGhost = ({ routes, routeWP, selectedRouteId, selectedWpId }) =>
       canvas.removeEventListener('pointerup', onPointerUp, true);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [
-    aimMode,
-    gl,
-    camera,
-    scene,
-    currentSample,
-    selectedRouteId,
-    selectedWpId,
-    hasGimbalCap,
-    dispatch,
-    invalidate,
-  ]);
+  }, [aimMode, focusedDrone, aimTargetWp, hasGimbalCap, gl, camera, scene, dispatch, invalidate]);
 
-  // Mark raycast dirty whenever sample pose or camera mount changes.
   useEffect(() => {
-    raycastDirtyRef.current = true;
-    invalidate();
-  }, [
-    currentSample?.x,
-    currentSample?.y,
-    currentSample?.z,
-    currentSample?.pose?.yaw,
-    currentSample?.pose?.gimbalPitch,
-    currentSample?.pose?.vfovDeg,
-    camPos,
-    invalidate,
-  ]);
-
-  // Reset follow-ghost camera lock when Ghost unmounts or selection clears.
-  useEffect(() => {
-    if (!currentSample) {
-      setHitInfo(null);
-      window.dispatchEvent(new CustomEvent('camera-follow-ghost', { detail: { enabled: false } }));
-    }
-  }, [currentSample]);
+    if (!isVisible) setHitInfo(null);
+  }, [isVisible]);
 
   useEffect(() => {
     return () => {
       aimModeActiveRef.current = false;
-      window.dispatchEvent(new CustomEvent('camera-follow-ghost', { detail: { enabled: false } }));
       window.dispatchEvent(new CustomEvent(GHOST_EVENT, { detail: null }));
     };
   }, []);
 
-  // Broadcast state to the bottom-left HTML Simulator & Gimbal POV dock.
+  // Broadcast focused drone & fleet status to the bottom-left 3D Camera Inspector card.
   const routeOptionsSummary = useMemo(
     () =>
-      routes
-        .map((rt, idx) => ({
-          routeIndex: idx,
-          wpCount: rt?.wp?.length ?? 0,
-          label: `${rt?.task_id || `Task ${idx}`}${rt?.uav ? ` · ${rt.uav}` : ''} (${rt?.wp?.length ?? 0} WPs)`,
-        }))
-        .filter((o) => o.wpCount > 0),
-    [routes],
+      schedule.tasks.map((t) => ({
+        routeIndex: t.routeIndex,
+        wpCount: t.wpCount,
+        label: `${t.taskId}${t.uav ? ` · ${t.uav}` : ''} (${t.wpCount} WPs)`,
+      })),
+    [schedule.tasks],
   );
 
   useEffect(() => {
-    if (!currentSample || !activeRoute || !timeline) {
+    if (!isVisible || !uiSnap || !focusedDrone) {
       window.dispatchEvent(
         new CustomEvent(GHOST_EVENT, {
           detail:
@@ -670,7 +856,7 @@ const R3FWaypointGhost = ({ routes, routeWP, selectedRouteId, selectedWpId }) =>
       return;
     }
 
-    const pose = currentSample.pose;
+    const pose = focusedDrone.pose;
     const dist = hitInfo?.distance ?? null;
     let frameW = null;
     let frameH = null;
@@ -680,33 +866,32 @@ const R3FWaypointGhost = ({ routes, routeWP, selectedRouteId, selectedWpId }) =>
       frameW = frameH * DEFAULT_CAMERA_ASPECT;
     }
 
-    const routeColorHex =
-      routeWaypoints3D[0]?.color ?? routeColor(activeRoute.id ?? selectedRouteId);
+    const taskMeta = schedule.tasks.find((t) => t.routeIndex === focusedDrone.routeIndex);
 
     window.dispatchEvent(
       new CustomEvent(GHOST_EVENT, {
         detail: {
           idle: false,
           routeOptions: routeOptionsSummary,
-          routeIndex: selectedRouteId,
-          wpIndex: currentSample.nearestWpIndex,
-          legFromIndex: currentSample.legFromIndex,
-          legToIndex: currentSample.legToIndex,
-          isDwelling: currentSample.isDwelling,
-          shutterFlash: currentSample.shutterFlash,
-          wpCount: timeline.wpCount,
-          taskId: activeRoute.task_id,
-          routeName: activeRoute.name,
-          uav: activeRoute.uav,
-          hasGimbalCap,
-          color: routeColorHex,
-          altitude: currentSample.rawAlt,
-          clearance: currentSample.y - currentSample.groundY,
-          scenePos: [currentSample.x, currentSample.y, currentSample.z],
-          isPlaying,
-          speedMult,
-          simTime: currentSample.time,
-          totalDuration: timeline.totalDuration,
+          activeDrones: uiSnap.activeDrones.map((d) => ({
+            routeIndex: d.routeIndex,
+            label: `${d.uav || d.taskId}${d.uav ? ` (${d.taskId})` : ''}`,
+          })),
+          proximityCount: uiSnap.proximityLinks.length,
+          minFleetDistance: uiSnap.minDistance,
+          routeIndex: focusedDrone.routeIndex,
+          wpIndex: focusedDrone.nearestWpIndex,
+          legFromIndex: focusedDrone.legFromIndex,
+          legToIndex: focusedDrone.legToIndex,
+          isDwelling: focusedDrone.isDwelling,
+          shutterFlash: focusedDrone.shutterFlash,
+          wpCount: taskMeta?.wpCount ?? 1,
+          taskId: focusedDrone.taskId,
+          uav: focusedDrone.uav,
+          color: focusedDrone.color,
+          altitude: focusedDrone.rawAlt,
+          clearance: focusedDrone.y - focusedDrone.groundY,
+          scenePos: [focusedDrone.x, focusedDrone.y, focusedDrone.z],
           aimMode,
           aimHover,
           pose,
@@ -723,54 +908,63 @@ const R3FWaypointGhost = ({ routes, routeWP, selectedRouteId, selectedWpId }) =>
       }),
     );
   }, [
-    currentSample,
-    activeRoute,
-    timeline,
+    isVisible,
+    uiSnap,
+    focusedDrone,
     routeOptionsSummary,
-    routeWaypoints3D,
-    selectedRouteId,
-    hasGimbalCap,
-    isPlaying,
-    speedMult,
+    schedule.tasks,
     aimMode,
     aimHover,
     hitInfo,
   ]);
 
-  // 1. Playback tick, adaptive HUD scaling, and optical LOS raycast (runs before CameraControls).
-  useFrame(({ camera: mainCam }, delta) => {
-    if (isPlaying && timeline) {
-      const nextT = playTimeRef.current + Math.min(delta, 0.1) * speedMult;
-      if (nextT >= timeline.totalDuration) {
-        playTimeRef.current = timeline.totalDuration;
-        setSimTime(timeline.totalDuration);
-        setIsPlaying(false);
-        dispatch(
-          missionActions.selectpoint({
-            id: timeline.wpCount - 1,
-            route_id: selectedRouteId,
-          }),
-        );
-      } else {
-        playTimeRef.current = nextT;
-        setSimTime(nextT);
+  // 1. 60 FPS fleet pose update + adaptive HUD scaling + focused drone optical raycast.
+  useFrame(({ camera: mainCam }) => {
+    const liveSim = getMissionSimState();
+    const visibleNow = liveSim.active || (selectedRouteId >= 0 && selectedWpId >= 0);
+    if (!visibleNow || schedule.tasks.length === 0) return;
+
+    const liveSnap = sampleMission4DAtTime(schedule, liveSim.time);
+    const byLane = new Map(liveSnap.activeDrones.map((d) => [d.laneKey, d]));
+
+    for (const lane of schedule.lanes) {
+      const slot = slotsRef.current[lane.laneKey];
+      if (!slot?.root) continue;
+      const sample = byLane.get(lane.laneKey);
+      if (!sample) {
+        slot.root.visible = false;
+        if (slot.hud) slot.hud.visible = false;
+        continue;
       }
-      raycastDirtyRef.current = true;
-      invalidate();
+      slot.root.visible = true;
+      slot.root.position.set(sample.x, sample.y, sample.z);
+      slot.root.rotation.set(0, (-sample.pose.yaw * Math.PI) / 180, 0);
+      if (slot.gimbal) {
+        slot.gimbal.rotation.set((sample.pose.gimbalPitch * Math.PI) / 180, 0, 0);
+      }
+      if (slot.hud) {
+        slot.hud.visible = true;
+        slot.hud.position.set(sample.x, sample.y + 2.25, sample.z);
+        slot.hud.getWorldPosition(_hudWorldPos);
+        const camDist = mainCam.position.distanceTo(_hudWorldPos);
+        slot.hud.scale.setScalar(THREE.MathUtils.clamp(camDist * 0.011, 0.14, 1.8));
+      }
     }
 
-    if (!currentSample) return;
-
-    if (hudRef.current) {
-      hudRef.current.getWorldPosition(_hudWorldPos);
-      const camDist = mainCam.position.distanceTo(_hudWorldPos);
-      hudRef.current.scale.setScalar(THREE.MathUtils.clamp(camDist * 0.011, 0.14, 1.8));
-    }
     if (hitReticleRef.current && hitInfo) {
       const hitDistToCam = mainCam.position.distanceTo(hitReticleRef.current.position);
       hitReticleRef.current.scale.setScalar(THREE.MathUtils.clamp(hitDistToCam * 0.012, 0.15, 1.6));
     }
 
+    const liveFocused =
+      liveSnap.activeDrones.find((d) => d.routeIndex === liveSim.focusedRouteIndex) ??
+      (selectedRouteId >= 0
+        ? liveSnap.activeDrones.find((d) => d.routeIndex === selectedRouteId)
+        : null) ??
+      liveSnap.activeDrones[0];
+    if (!liveFocused) return;
+
+    const focusedSlot = slotsRef.current[liveFocused.laneKey];
     const markersGroup = scene.getObjectByName('scene3d-markers');
     const markerCount = markersGroup ? markersGroup.children.length : 0;
     if (markerCount !== lastMarkerCountRef.current) {
@@ -781,30 +975,41 @@ const R3FWaypointGhost = ({ routes, routeWP, selectedRouteId, selectedWpId }) =>
     const nowMs = performance.now();
     if (
       !raycastDirtyRef.current ||
-      !gimbalGroupRef.current ||
-      (isPlaying && nowMs - lastRaycastMsRef.current < PLAYBACK_RAYCAST_INTERVAL_MS)
+      !focusedSlot?.gimbal ||
+      (liveSim.isPlaying && nowMs - lastRaycastMsRef.current < PLAYBACK_RAYCAST_INTERVAL_MS)
     ) {
       return;
     }
     raycastDirtyRef.current = false;
     lastRaycastMsRef.current = nowMs;
 
-    gimbalGroupRef.current.updateWorldMatrix(true, false);
-    gimbalGroupRef.current.getWorldPosition(_camWorldPos);
-    gimbalGroupRef.current.getWorldQuaternion(_camWorldQuat);
+    focusedSlot.gimbal.updateWorldMatrix(true, false);
+    focusedSlot.gimbal.getWorldPosition(_camWorldPos);
+    focusedSlot.gimbal.getWorldQuaternion(_camWorldQuat);
     _camWorldDir.set(0, 0, -1).applyQuaternion(_camWorldQuat).normalize();
 
     _raycaster.set(_camWorldPos, _camWorldDir);
     _raycaster.near = 0.25;
     _raycaster.far = MAX_LOS_M;
 
-    setHitInfo(raycastSceneTargets(_raycaster, scene, currentSample.groundY ?? 0));
+    setHitInfo(raycastSceneTargets(_raycaster, scene, liveFocused.groundY ?? 0));
   }, GHOST_MOTION_PRIORITY);
 
-  // 2. Gimbal Camera POV Picture-in-Picture scissor pass (runs after OrientationGizmo).
+  // 2. 60 FPS Gimbal Camera POV Picture-in-Picture scissor pass for the single focused drone.
   useFrame(({ gl: frameGl, size: frameSize }) => {
     const slotEl = povViewportElRef.current;
-    if (!slotEl || !currentSample || !gimbalGroupRef.current) return;
+    if (!slotEl || !isVisible || schedule.tasks.length === 0) return;
+
+    const liveSim = getMissionSimState();
+    const liveSnap = sampleMission4DAtTime(schedule, liveSim.time);
+    const liveFocused =
+      liveSnap.activeDrones.find((d) => d.routeIndex === liveSim.focusedRouteIndex) ??
+      (selectedRouteId >= 0
+        ? liveSnap.activeDrones.find((d) => d.routeIndex === selectedRouteId)
+        : null) ??
+      liveSnap.activeDrones[0];
+    const focusedSlot = liveFocused ? slotsRef.current[liveFocused.laneKey] : null;
+    if (!liveFocused || !focusedSlot?.gimbal) return;
 
     const canvasRect = frameGl.domElement.getBoundingClientRect();
     const boxRect = slotEl.getBoundingClientRect();
@@ -816,19 +1021,19 @@ const R3FWaypointGhost = ({ routes, routeWP, selectedRouteId, selectedWpId }) =>
     const vy = Math.round(canvasRect.bottom - boxRect.bottom);
     if (vx + vw <= 0 || vy + vh <= 0 || vx >= canvasRect.width || vy >= canvasRect.height) return;
 
-    // Sync POV camera pose & FOV to the Ghost Drone's gimbal mount
-    gimbalGroupRef.current.updateWorldMatrix(true, false);
-    gimbalGroupRef.current.getWorldPosition(povCam.position);
-    gimbalGroupRef.current.getWorldQuaternion(povCam.quaternion);
+    focusedSlot.gimbal.updateWorldMatrix(true, false);
+    focusedSlot.gimbal.getWorldPosition(povCam.position);
+    focusedSlot.gimbal.getWorldQuaternion(povCam.quaternion);
     const targetAspect = vw / vh;
-    const targetFov = currentSample.pose.vfovDeg;
+    const targetFov = liveFocused.pose.vfovDeg;
     if (Math.abs(povCam.aspect - targetAspect) > 1e-3 || Math.abs(povCam.fov - targetFov) > 1e-2) {
       povCam.aspect = targetAspect;
       povCam.fov = targetFov;
       povCam.updateProjectionMatrix();
     }
 
-    // Hide mission overlays (route lines, waypoint badges, ghost airframe) for an authentic camera feed
+    // Hide virtual mission lines & badges, EXCEPT keep OTHER real-size Ghost Drones visible?
+    // Actually hiding virtual mission overlay keeps the camera feed clean of route lines & floating numbers.
     const missionOverlay = scene.getObjectByName(MISSION_OVERLAY_NAME);
     const prevOverlayVis = missionOverlay ? missionOverlay.visible : true;
     if (missionOverlay) missionOverlay.visible = false;
@@ -844,7 +1049,6 @@ const R3FWaypointGhost = ({ routes, routeWP, selectedRouteId, selectedWpId }) =>
     frameGl.clear(true, true, true);
     frameGl.render(scene, povCam);
 
-    // Restore renderer & overlay state
     if (missionOverlay) missionOverlay.visible = prevOverlayVis;
     frameGl.setClearColor(_prevClearColor, prevClearAlpha);
     frameGl.setScissorTest(false);
@@ -852,16 +1056,22 @@ const R3FWaypointGhost = ({ routes, routeWP, selectedRouteId, selectedWpId }) =>
     frameGl.autoClear = true;
   }, GHOST_POV_PRIORITY);
 
-  if (!currentSample || !activeRoute) return null;
+  if (!isVisible || !uiSnap) return null;
 
-  const pose = currentSample.pose;
-  const color = routeWaypoints3D[0]?.color ?? routeColor(activeRoute.id ?? selectedRouteId);
-  const frustumColor =
-    pose.hasPhoto || currentSample.shutterFlash
-      ? '#ffd54f'
-      : pose.isRecording
-        ? '#ff5252'
-        : '#00e676';
+  const sampleByLane = new Map(uiSnap.activeDrones.map((d) => [d.laneKey, d]));
+  const dangerLanes = new Set();
+  const cautionLanes = new Set();
+  for (const link of uiSnap.proximityLinks) {
+    const dA = uiSnap.activeDrones.find((d) => d.routeIndex === link.routeIndexA);
+    const dB = uiSnap.activeDrones.find((d) => d.routeIndex === link.routeIndexB);
+    if (link.level === 'danger') {
+      if (dA) dangerLanes.add(dA.laneKey);
+      if (dB) dangerLanes.add(dB.laneKey);
+    } else {
+      if (dA) cautionLanes.add(dA.laneKey);
+      if (dB) cautionLanes.add(dB.laneKey);
+    }
+  }
 
   const hitDist = hitInfo?.distance ?? null;
   const frustumDepth =
@@ -870,30 +1080,12 @@ const R3FWaypointGhost = ({ routes, routeWP, selectedRouteId, selectedWpId }) =>
       : DEFAULT_OPEN_FRUSTUM_M;
   const losLength = hitDist != null ? hitDist : 35;
 
-  const wpLabel = currentSample.isDwelling
-    ? `WP ${currentSample.nearestWpIndex}`
-    : `WP ${currentSample.legFromIndex}->${currentSample.legToIndex}`;
-
-  const actionBadges = [];
-  if (pose.hasPhoto || currentSample.shutterFlash) actionBadges.push('PHOTO');
-  if (pose.videoAction === 'start' || pose.isRecording) actionBadges.push('REC');
-  if (pose.staySeconds != null && pose.staySeconds > 0) {
-    actionBadges.push(`STAY ${pose.staySeconds}s`);
-  }
-
-  const headerLine = [
-    `${activeRoute.task_id || `R${selectedRouteId}`} · ${wpLabel}`,
-    pose.type ? pose.type.toUpperCase() : null,
-    ...actionBadges,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-
-  const poseLine = [
-    `Yaw ${Math.round(pose.yaw)}°`,
-    `Gimbal ${Math.round(pose.gimbalPitch)}°`,
-    hitInfo ? `${hitInfo.label} ${hitInfo.distance.toFixed(1)}m` : 'No hit',
-  ].join(' · ');
+  const focusedFrustumColor =
+    focusedDrone?.pose?.hasPhoto || focusedDrone?.shutterFlash
+      ? '#ffd54f'
+      : focusedDrone?.pose?.isRecording
+        ? '#ff5252'
+        : '#00e676';
 
   let hitRotation = [0, 0, 0];
   if (hitInfo?.normal) {
@@ -905,106 +1097,72 @@ const R3FWaypointGhost = ({ routes, routeWP, selectedRouteId, selectedWpId }) =>
 
   return (
     <group>
-      {/* Ghost vehicle placed at interpolated/selected 3D point and rotated by aircraft Yaw */}
-      <group
-        ref={ghostRootRef}
-        name={GHOST_OBJECT_NAME}
-        position={[currentSample.x, currentSample.y, currentSample.z]}
-        rotation={[0, (-pose.yaw * Math.PI) / 180, 0]}
-      >
-        <Suspense fallback={<FallbackGhostFrame accentColor={color} />}>
-          <GhostAirframe model3d={model3d} accentColor={color} onCamPos={handleCamPos} />
-        </Suspense>
-
-        <mesh geometry={COMPASS_RING_GEO} renderOrder={4}>
-          <meshBasicMaterial
-            color={color}
-            transparent
-            opacity={0.55}
-            side={THREE.DoubleSide}
-            depthWrite={false}
+      {/* Persistent Ghost Drone slots for every vehicle lane in the mission */}
+      {schedule.lanes.map((lane) => {
+        const sample = sampleByLane.get(lane.laneKey) ?? null;
+        const dev = lane.uav
+          ? Object.values(devices || {}).find((d) => d?.name === lane.uav)
+          : null;
+        const isFocused = Boolean(focusedDrone && lane.laneKey === focusedDrone.laneKey);
+        return (
+          <FleetGhostSlot
+            key={lane.laneKey}
+            lane={lane}
+            model3d={dev?.platform?.model3d}
+            isFocused={isFocused}
+            inDanger={dangerLanes.has(lane.laneKey)}
+            inCaution={cautionLanes.has(lane.laneKey)}
+            frustumDepth={frustumDepth}
+            losLength={losLength}
+            hasHit={hitInfo != null}
+            sampleSummary={sample}
+            slotsRef={slotsRef}
+            onFocusLane={handleFocusLane}
           />
-        </mesh>
-        <Line
-          points={[
-            [0, 0, 0],
-            [0, 0, -YAW_ARROW_LEN],
-          ]}
-          color={color}
-          lineWidth={2.8}
-        />
-        <mesh geometry={HEADING_CONE_GEO} position={[0, 0, -YAW_ARROW_LEN]}>
-          <meshBasicMaterial color={color} toneMapped={false} />
-        </mesh>
+        );
+      })}
 
-        {/* Gimbal mount + camera FOV pyramid + optical Line-of-Sight ray */}
-        <group
-          ref={gimbalGroupRef}
-          position={camPos}
-          rotation={[(pose.gimbalPitch * Math.PI) / 180, 0, 0]}
-        >
-          <mesh geometry={GIMBAL_MOUNT_GEO}>
-            <meshBasicMaterial color={frustumColor} toneMapped={false} />
-          </mesh>
-          <CameraFrustumVolume
-            depth={frustumDepth}
-            vfovDeg={pose.vfovDeg}
-            frustumColor={frustumColor}
-            flash={currentSample.shutterFlash}
-          />
-          <Line
-            points={[
-              [0, 0, 0],
-              [0, 0, -losLength],
-            ]}
-            color={frustumColor}
-            lineWidth={2}
-            dashed={hitInfo == null || hitDist > MAX_FRUSTUM_LOCK_M}
-            dashSize={0.8}
-            gapSize={0.5}
-          />
-        </group>
-      </group>
+      {/* 3D Inter-UAV Proximity / Conflict Tension Lines & Distance Alerts */}
+      {uiSnap.proximityLinks.map((link) => {
+        const linkColor = link.level === 'danger' ? HAZARD.danger : HAZARD.caution;
+        const prefix = link.level === 'danger' ? 'CONFLICT' : 'CLOSE';
+        return (
+          <group key={link.key} renderOrder={7}>
+            <Line
+              points={[link.fromScene, link.toScene]}
+              color={linkColor}
+              lineWidth={link.level === 'danger' ? 3.2 : 2.2}
+              dashed
+              dashSize={0.9}
+              gapSize={0.5}
+            />
+            <Billboard position={[link.midScene[0], link.midScene[1] + 1.1, link.midScene[2]]}>
+              <Text
+                font="/Inter-Bold.woff"
+                fontSize={0.55}
+                color="#ffffff"
+                outlineWidth={0.08}
+                outlineColor={linkColor}
+                anchorX="center"
+                anchorY="middle"
+                material-toneMapped={false}
+              >
+                {`${prefix} ${link.distance.toFixed(1)}m (dZ ${link.vertDist.toFixed(1)}m)`}
+              </Text>
+            </Billboard>
+          </group>
+        );
+      })}
 
-      {/* Floating 3D compact pose summary above the Ghost Drone */}
-      <Billboard ref={hudRef} position={[currentSample.x, currentSample.y + 2.25, currentSample.z]}>
-        <Text
-          position={[0, 0.28, 0]}
-          font="/Inter-Bold.woff"
-          fontSize={0.42}
-          color="#ffffff"
-          outlineWidth={0.05}
-          outlineColor="#111827"
-          anchorX="center"
-          anchorY="middle"
-          material-toneMapped={false}
-        >
-          {headerLine}
-        </Text>
-        <Text
-          position={[0, -0.22, 0]}
-          font="/Inter-Bold.woff"
-          fontSize={0.36}
-          color={frustumColor}
-          outlineWidth={0.045}
-          outlineColor="#111827"
-          anchorX="center"
-          anchorY="middle"
-          material-toneMapped={false}
-        >
-          {poseLine}
-        </Text>
-      </Billboard>
-
-      {/* Impact reticle flush on the target 3D structure or ground */}
-      {hitInfo && (
+      {/* Target surface impact reticle for the focused drone's gimbal camera */}
+      {focusedDrone && hitInfo && (
         <group ref={hitReticleRef} position={hitInfo.point} rotation={hitRotation} renderOrder={6}>
           <mesh geometry={HIT_DOT_GEO} scale={0.18}>
-            <meshBasicMaterial color={frustumColor} depthTest={false} toneMapped={false} />
+            <meshBasicMaterial color={focusedFrustumColor} depthTest={false} toneMapped={false} />
           </mesh>
           <mesh geometry={HIT_RING_GEO} position={[0, 0, 0.01]}>
             <meshBasicMaterial
-              color={frustumColor}
+              color={focusedFrustumColor}
               transparent
               opacity={0.85}
               side={THREE.DoubleSide}
@@ -1015,11 +1173,11 @@ const R3FWaypointGhost = ({ routes, routeWP, selectedRouteId, selectedWpId }) =>
         </group>
       )}
 
-      {/* Live 3D Aim-at-Point preview ray from Ghost Drone to cursor hit point */}
-      {aimMode && aimHover && (
+      {/* Live 3D Aim-at-Point preview ray from focused Ghost Drone to hovered surface */}
+      {aimMode && aimHover && focusedDrone && (
         <group renderOrder={7}>
           <Line
-            points={[[currentSample.x, currentSample.y, currentSample.z], aimHover.point]}
+            points={[[focusedDrone.x, focusedDrone.y, focusedDrone.z], aimHover.point]}
             color="#38bdf8"
             lineWidth={2.2}
             dashed
@@ -1040,23 +1198,29 @@ const sendGhostCmd = (detail) => {
 };
 
 /**
- * Bottom-left HTML Mission Simulator, Gimbal Camera POV Picture-in-Picture, and 3D Aim Dock.
+ * Streamlined Bottom-Left 3D Camera Inspector (`GIMBAL POV` + `Aim` + Focused Drone Pose).
+ * On `/mission`, timeline scrubbing lives in `MissionBottomDock`; on standalone 3D views (e.g. `/3Dview`),
+ * this card also exposes compact transport controls.
  */
 export const Scene3DWaypointReadout = () => {
   const dispatch = useDispatch();
+  const simUi = useMissionSimState();
   const [info, setInfo] = useState(null);
   const [povOpen, setPovOpen] = useState(true);
   const [povLarge, setPovLarge] = useState(false);
-  const [followGhost, setFollowGhost] = useState(false);
-  const [idleRouteIdx, setIdleRouteIdx] = useState(0);
+
+  const hasBottomDock =
+    typeof window !== 'undefined' && window.location.pathname.startsWith('/mission');
 
   useEffect(() => {
     const handler = (event) => setInfo(event.detail ?? null);
     window.addEventListener(GHOST_EVENT, handler);
-    return () => window.removeEventListener(GHOST_EVENT, handler);
+    return () => {
+      povViewportElRef.current = null;
+      window.removeEventListener(GHOST_EVENT, handler);
+    };
   }, []);
 
-  // Re-render WebGL frame once layout settles after toggling POV visibility or size.
   useEffect(() => {
     const id = requestAnimationFrame(() => {
       r3fInvalidate();
@@ -1067,25 +1231,11 @@ export const Scene3DWaypointReadout = () => {
 
   if (!info) return null;
 
-  // Compact launcher bar when a plan is loaded on screen but no waypoint is selected yet.
+  // On `/mission`, `MissionBottomDock` provides the 4D launcher; only show idle pill on standalone 3D pages.
   if (info.idle) {
+    if (hasBottomDock) return null;
     const opts = info.routeOptions ?? [];
     if (opts.length === 0) return null;
-    const picked = opts.find((o) => o.routeIndex === idleRouteIdx) ?? opts[0];
-
-    const handleStartSim = (autoPlay) => {
-      dispatch(
-        missionActions.selectpoint({
-          id: 0,
-          route_id: picked.routeIndex,
-          ts: Date.now(),
-        }),
-      );
-      if (autoPlay) {
-        setTimeout(() => sendGhostCmd({ type: 'play' }), 40);
-      }
-    };
-
     return (
       <Scene3DControl corner="bottom-left">
         <div
@@ -1100,33 +1250,13 @@ export const Scene3DWaypointReadout = () => {
             color: '#222',
           }}
         >
-          {opts.length > 1 ? (
-            <select
-              aria-label="Select task to simulate"
-              value={picked.routeIndex}
-              onChange={(e) => setIdleRouteIdx(Number(e.target.value))}
-              style={{
-                fontSize: 11,
-                padding: '2px 4px',
-                borderRadius: 3,
-                border: '1px solid #cbd5e1',
-                backgroundColor: '#f8fafc',
-                color: '#1e293b',
-              }}
-            >
-              {opts.map((o) => (
-                <option key={o.routeIndex} value={o.routeIndex}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <span style={{ fontWeight: 600, fontSize: 11, paddingInline: 2 }}>{picked.label}</span>
-          )}
+          <span style={{ fontWeight: 600, fontSize: 11 }}>{`${opts.length} task(s)`}</span>
           <button
             type="button"
             title="Inspect WP 0 ghost & camera"
-            onClick={() => handleStartSim(false)}
+            onClick={() =>
+              dispatch(missionActions.selectpoint({ id: 0, route_id: opts[0].routeIndex }))
+            }
             style={{
               ...controlButtonStyle,
               width: 'auto',
@@ -1144,8 +1274,8 @@ export const Scene3DWaypointReadout = () => {
           </button>
           <button
             type="button"
-            title="Simulate task flight in 3D"
-            onClick={() => handleStartSim(true)}
+            title="Simulate 4D mission in 3D"
+            onClick={() => playMissionSim(opts[0].routeIndex)}
             style={{
               ...controlButtonStyle,
               width: 'auto',
@@ -1160,20 +1290,18 @@ export const Scene3DWaypointReadout = () => {
             }}
           >
             <PlayArrowIcon style={{ fontSize: 15 }} />
-            Simulate
+            Simulate 4D
           </button>
         </div>
       </Scene3DControl>
     );
   }
 
-  const { pose, hit, routeOptions = [] } = info;
-  const canStep = info.wpCount > 1;
+  const { pose, hit, activeDrones = [] } = info;
   const povWidth = povLarge ? 384 : 288;
   const povHeight = Math.round(povWidth / DEFAULT_CAMERA_ASPECT);
 
   const stepWp = (delta) => {
-    sendGhostCmd({ type: 'pause' });
     const nextIdx = (info.wpIndex + delta + info.wpCount) % info.wpCount;
     dispatch(
       missionActions.selectpoint({
@@ -1184,27 +1312,9 @@ export const Scene3DWaypointReadout = () => {
     );
   };
 
-  const handleSwitchRoute = (nextRouteIndex) => {
-    sendGhostCmd({ type: 'pause' });
-    dispatch(
-      missionActions.selectpoint({
-        id: 0,
-        route_id: nextRouteIndex,
-        ts: Date.now(),
-      }),
-    );
-  };
-
-  const handleToggleFollow = () => {
-    const next = !followGhost;
-    setFollowGhost(next);
-    window.dispatchEvent(new CustomEvent('camera-follow-ghost', { detail: { enabled: next } }));
-  };
-
   const handleCycleSpeed = () => {
-    const idx = SPEED_OPTIONS.indexOf(info.speedMult);
-    const next = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.length];
-    sendGhostCmd({ type: 'speed', speed: next });
+    const idx = SPEED_OPTIONS.indexOf(simUi.speedMult);
+    setMissionSimSpeed(SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.length]);
   };
 
   const handleFocus = () => {
@@ -1213,11 +1323,7 @@ export const Scene3DWaypointReadout = () => {
   };
 
   const handleClose = () => {
-    sendGhostCmd({ type: 'pause' });
-    if (followGhost) {
-      setFollowGhost(false);
-      window.dispatchEvent(new CustomEvent('camera-follow-ghost', { detail: { enabled: false } }));
-    }
+    stopMissionSim();
     dispatch(missionActions.selectpoint({ id: -1 }));
   };
 
@@ -1240,7 +1346,7 @@ export const Scene3DWaypointReadout = () => {
           pointerEvents: 'none',
         }}
       >
-        {/* 1. Gimbal Camera POV Picture-in-Picture Viewfinder (rendered directly via WebGL scissor) */}
+        {/* 1. Gimbal Camera POV Picture-in-Picture Viewfinder (focused drone) */}
         {povOpen && (
           <div
             ref={(el) => {
@@ -1260,7 +1366,6 @@ export const Scene3DWaypointReadout = () => {
               userSelect: 'none',
             }}
           >
-            {/* Rule-of-thirds subtle guidelines */}
             <div
               style={{
                 position: 'absolute',
@@ -1279,7 +1384,6 @@ export const Scene3DWaypointReadout = () => {
                 pointerEvents: 'none',
               }}
             />
-            {/* Center optical crosshair */}
             <div
               style={{
                 position: 'absolute',
@@ -1307,7 +1411,6 @@ export const Scene3DWaypointReadout = () => {
               }}
             />
 
-            {/* Top HUD overlay inside viewfinder */}
             <div
               style={{
                 position: 'absolute',
@@ -1318,7 +1421,7 @@ export const Scene3DWaypointReadout = () => {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                background: 'linear-gradient(to bottom, rgba(15,23,42,0.65), transparent)',
+                background: 'linear-gradient(to bottom, rgba(15,23,42,0.68), transparent)',
                 color: '#fff',
                 fontSize: 10,
                 fontWeight: 600,
@@ -1326,7 +1429,7 @@ export const Scene3DWaypointReadout = () => {
               }}
             >
               <span>
-                {`GIMBAL POV · ${pose.zoomMm ? `${Math.round(pose.zoomMm)}mm` : '72° HFOV'}`}
+                {`CAM · ${info.uav || info.taskId} · ${pose.zoomMm ? `${Math.round(pose.zoomMm)}mm` : '72°'}`}
               </span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 {(pose.hasPhoto || info.shutterFlash) && (
@@ -1372,7 +1475,6 @@ export const Scene3DWaypointReadout = () => {
               </div>
             </div>
 
-            {/* Bottom HUD overlay inside viewfinder */}
             <div
               style={{
                 position: 'absolute',
@@ -1383,7 +1485,7 @@ export const Scene3DWaypointReadout = () => {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                background: 'linear-gradient(to top, rgba(15,23,42,0.7), transparent)',
+                background: 'linear-gradient(to top, rgba(15,23,42,0.72), transparent)',
                 color: '#f8fafc',
                 fontSize: 10,
                 fontFamily: 'monospace',
@@ -1395,16 +1497,16 @@ export const Scene3DWaypointReadout = () => {
           </div>
         )}
 
-        {/* 2. Waypoint Ghost Readout + Playback Scrubber + 3D Aim Controls */}
+        {/* 2. Focused Ghost Inspector Card */}
         <div
           style={{
             ...controlSurfaceStyle,
             pointerEvents: 'auto',
-            padding: '8px 10px',
+            padding: '7px 10px',
             display: 'flex',
             flexDirection: 'column',
-            gap: 5,
-            width: povOpen ? povWidth : 300,
+            gap: 4,
+            width: povOpen ? povWidth : 296,
             boxSizing: 'border-box',
             color: '#222',
             fontSize: 12,
@@ -1412,7 +1514,6 @@ export const Scene3DWaypointReadout = () => {
             borderLeft: `4px solid ${info.color || '#1976d2'}`,
           }}
         >
-          {/* Header row: Task/WP title + tool buttons */}
           <div
             style={{
               display: 'flex',
@@ -1421,11 +1522,11 @@ export const Scene3DWaypointReadout = () => {
               gap: 4,
             }}
           >
-            {routeOptions.length > 1 ? (
+            {activeDrones.length > 1 ? (
               <select
-                aria-label="Switch simulated task"
+                aria-label="Select drone for Camera POV"
                 value={info.routeIndex}
-                onChange={(e) => handleSwitchRoute(Number(e.target.value))}
+                onChange={(e) => setMissionSimFocusRoute(Number(e.target.value))}
                 style={{
                   fontSize: 11,
                   fontWeight: 700,
@@ -1434,12 +1535,12 @@ export const Scene3DWaypointReadout = () => {
                   border: '1px solid #cbd5e1',
                   backgroundColor: '#f8fafc',
                   color: '#1e293b',
-                  maxWidth: 145,
+                  maxWidth: 130,
                 }}
               >
-                {routeOptions.map((o) => (
-                  <option key={o.routeIndex} value={o.routeIndex}>
-                    {o.label}
+                {activeDrones.map((d) => (
+                  <option key={d.routeIndex} value={d.routeIndex}>
+                    {d.label}
                   </option>
                 ))}
               </select>
@@ -1452,7 +1553,7 @@ export const Scene3DWaypointReadout = () => {
                   textOverflow: 'ellipsis',
                 }}
               >
-                {`${info.taskId || `Task ${info.routeIndex}`}${info.uav ? ` · ${info.uav}` : ''}`}
+                {`${info.taskId}${info.uav ? ` · ${info.uav}` : ''}`}
               </div>
             )}
 
@@ -1471,24 +1572,42 @@ export const Scene3DWaypointReadout = () => {
             </span>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+              {info.wpCount > 1 && (
+                <>
+                  <button
+                    type="button"
+                    title="Previous waypoint"
+                    onClick={() => stepWp(-1)}
+                    style={{ ...controlButtonStyle, width: 20, height: 22 }}
+                  >
+                    <ChevronLeftIcon style={{ fontSize: 16 }} />
+                  </button>
+                  <button
+                    type="button"
+                    title="Next waypoint"
+                    onClick={() => stepWp(1)}
+                    style={{ ...controlButtonStyle, width: 20, height: 22 }}
+                  >
+                    <ChevronRightIcon style={{ fontSize: 16 }} />
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 title={
-                  info.aimMode
-                    ? 'Exit 3D Aim mode (Esc)'
-                    : 'Aim camera at a 3D point (click any structure or ground)'
+                  info.aimMode ? 'Exit 3D Aim mode (Esc)' : 'Aim waypoint camera at a 3D point'
                 }
                 onClick={() => sendGhostCmd({ type: 'toggle-aim' })}
                 style={{
                   ...controlButtonStyle,
-                  width: 23,
-                  height: 23,
+                  width: 22,
+                  height: 22,
                   borderRadius: 3,
                   backgroundColor: info.aimMode ? '#0284c7' : 'transparent',
                   color: info.aimMode ? '#fff' : '#333',
                 }}
               >
-                <GpsFixedIcon style={{ fontSize: 15 }} />
+                <GpsFixedIcon style={{ fontSize: 14 }} />
               </button>
               <button
                 type="button"
@@ -1496,31 +1615,31 @@ export const Scene3DWaypointReadout = () => {
                 onClick={() => setPovOpen((v) => !v)}
                 style={{
                   ...controlButtonStyle,
-                  width: 23,
-                  height: 23,
+                  width: 22,
+                  height: 22,
                   borderRadius: 3,
                   backgroundColor: povOpen ? '#e0f2fe' : 'transparent',
                   color: povOpen ? '#0369a1' : '#333',
                 }}
               >
-                <VideocamIcon style={{ fontSize: 16 }} />
+                <VideocamIcon style={{ fontSize: 15 }} />
               </button>
               <button
                 type="button"
                 title={
-                  followGhost ? 'Stop following Ghost Drone' : 'Follow Ghost Drone with 3D camera'
+                  simUi.followGhost ? 'Stop following Ghost Drone' : 'Follow focused Ghost Drone'
                 }
-                onClick={handleToggleFollow}
+                onClick={() => setMissionSimFollow(!simUi.followGhost)}
                 style={{
                   ...controlButtonStyle,
                   width: 'auto',
-                  height: 23,
+                  height: 22,
                   paddingInline: 5,
                   borderRadius: 3,
                   fontSize: 10,
                   fontWeight: 700,
-                  backgroundColor: followGhost ? '#dcfce7' : 'transparent',
-                  color: followGhost ? '#15803d' : '#475569',
+                  backgroundColor: simUi.followGhost ? '#dcfce7' : 'transparent',
+                  color: simUi.followGhost ? '#15803d' : '#475569',
                 }}
               >
                 Follow
@@ -1529,22 +1648,21 @@ export const Scene3DWaypointReadout = () => {
                 type="button"
                 title="Focus 3D camera on Ghost Drone"
                 onClick={handleFocus}
-                style={{ ...controlButtonStyle, width: 22, height: 22 }}
+                style={{ ...controlButtonStyle, width: 21, height: 22 }}
               >
-                <CenterFocusStrongIcon style={{ fontSize: 15 }} />
+                <CenterFocusStrongIcon style={{ fontSize: 14 }} />
               </button>
               <button
                 type="button"
                 title="Close Ghost Simulator"
                 onClick={handleClose}
-                style={{ ...controlButtonStyle, width: 22, height: 22, color: '#666' }}
+                style={{ ...controlButtonStyle, width: 21, height: 22, color: '#666' }}
               >
-                <CloseIcon style={{ fontSize: 15 }} />
+                <CloseIcon style={{ fontSize: 14 }} />
               </button>
             </div>
           </div>
 
-          {/* 3D Aim active banner */}
           {info.aimMode && (
             <div
               style={{
@@ -1557,88 +1675,48 @@ export const Scene3DWaypointReadout = () => {
               }}
             >
               {info.aimHover
-                ? `Click to aim at ${info.aimHover.label} · Yaw ${info.aimHover.yawDeg}° · Gimbal ${info.aimHover.gimbalPitchDeg}°`
-                : 'Click any 3D structure or ground to aim camera (Shift+click for multiple · Esc to cancel)'}
+                ? `Click to aim WP ${info.wpIndex} at ${info.aimHover.label} · Yaw ${info.aimHover.yawDeg}° · Gimbal ${info.aimHover.gimbalPitchDeg}°`
+                : `Click any 3D surface to aim WP ${info.wpIndex} (Shift+click multiple · Esc cancel)`}
             </div>
           )}
 
-          {/* Continuous Playback Transport + Scrubber */}
-          {canStep && (
+          {/* Standalone playback scrubber ONLY on pages without MissionBottomDock (e.g. /3Dview) */}
+          {!hasBottomDock && simUi.totalDuration > 0 && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
               <button
                 type="button"
-                title={info.isPlaying ? 'Pause simulation' : 'Play task simulation'}
-                onClick={() => sendGhostCmd({ type: info.isPlaying ? 'pause' : 'play' })}
+                title={simUi.isPlaying ? 'Pause' : 'Play 4D simulation'}
+                onClick={() => togglePlayMissionSim(info.routeIndex)}
                 style={{
                   ...controlButtonStyle,
                   width: 24,
-                  height: 24,
+                  height: 22,
                   borderRadius: 3,
-                  backgroundColor: info.isPlaying ? '#fef3c7' : '#eff6ff',
-                  color: info.isPlaying ? '#b45309' : '#1d4ed8',
+                  backgroundColor: simUi.isPlaying ? '#fef3c7' : '#eff6ff',
+                  color: simUi.isPlaying ? '#b45309' : '#1d4ed8',
                 }}
               >
-                {info.isPlaying ? (
-                  <PauseIcon style={{ fontSize: 16 }} />
+                {simUi.isPlaying ? (
+                  <PauseIcon style={{ fontSize: 15 }} />
                 ) : (
-                  <PlayArrowIcon style={{ fontSize: 17 }} />
+                  <PlayArrowIcon style={{ fontSize: 16 }} />
                 )}
-              </button>
-              <button
-                type="button"
-                title="Previous waypoint"
-                onClick={() => stepWp(-1)}
-                style={{ ...controlButtonStyle, width: 20, height: 22 }}
-              >
-                <ChevronLeftIcon style={{ fontSize: 16 }} />
-              </button>
-              <button
-                type="button"
-                title="Next waypoint"
-                onClick={() => stepWp(1)}
-                style={{ ...controlButtonStyle, width: 20, height: 22 }}
-              >
-                <ChevronRightIcon style={{ fontSize: 16 }} />
               </button>
               <input
                 type="range"
-                aria-label="Mission simulation timeline"
+                aria-label="4D simulation timeline"
                 min={0}
-                max={info.totalDuration}
+                max={simUi.totalDuration}
                 step={0.05}
-                value={info.simTime}
-                onChange={(e) =>
-                  sendGhostCmd({ type: 'scrub', time: Number(e.target.value), commit: false })
-                }
-                onMouseUp={(e) =>
-                  sendGhostCmd({
-                    type: 'scrub',
-                    time: Number(e.currentTarget.value),
-                    commit: true,
-                  })
-                }
-                onTouchEnd={(e) =>
-                  sendGhostCmd({
-                    type: 'scrub',
-                    time: Number(e.currentTarget.value),
-                    commit: true,
-                  })
-                }
+                value={simUi.time}
+                onChange={(e) => seekMissionSim(Number(e.target.value))}
                 style={{ flex: 1, minWidth: 60, cursor: 'pointer', accentColor: info.color }}
               />
-              <span
-                style={{
-                  fontSize: 10,
-                  fontFamily: 'monospace',
-                  color: '#475569',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {`${formatDuration(info.simTime)}/${formatDuration(info.totalDuration)}`}
+              <span style={{ fontSize: 10, fontFamily: 'monospace', color: '#475569' }}>
+                {`${formatDuration(simUi.time)}/${formatDuration(simUi.totalDuration)}`}
               </span>
               <button
                 type="button"
-                title="Simulation playback speed"
                 onClick={handleCycleSpeed}
                 style={{
                   ...controlButtonStyle,
@@ -1651,21 +1729,17 @@ export const Scene3DWaypointReadout = () => {
                   fontWeight: 700,
                 }}
               >
-                {`${info.speedMult}x`}
+                {`${simUi.speedMult}x`}
               </button>
             </div>
           )}
 
-          {/* Pose & Camera Target Metrics */}
           <div style={{ color: '#444', fontSize: 11 }}>
-            <strong>Yaw:</strong> {`${Math.round(pose.yaw)}° (${pose.yawSource})`}
+            <strong>Yaw:</strong> {`${Math.round(pose.yaw)}°`}
             {' · '}
-            <strong>Gimbal:</strong> {`${Math.round(pose.gimbalPitch)}° (${pose.gimbalSource})`}
-          </div>
-
-          <div style={{ color: '#444', fontSize: 11 }}>
+            <strong>Gimbal:</strong> {`${Math.round(pose.gimbalPitch)}°`}
+            {' · '}
             <strong>Alt:</strong> {`${Number(info.altitude ?? 0).toFixed(1)} m`}
-            {Number.isFinite(info.clearance) ? ` (AGL ${info.clearance.toFixed(1)} m)` : ''}
             {pose.speed ? ` · ${pose.speed} m/s` : ''}
           </div>
 
