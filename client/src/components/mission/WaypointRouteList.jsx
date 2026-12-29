@@ -1,5 +1,5 @@
 import React, { Fragment, useMemo, useState } from 'react';
-import { useSelector } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import {
   Chip,
   Divider,
@@ -36,6 +36,7 @@ import MoreVertIcon from '@mui/icons-material/MoreVert';
 import NotesIcon from '@mui/icons-material/NotesOutlined';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import useWaypoint from './useWaypoint';
+import { missionActions } from '../../store';
 import { missionCatalogUrl } from './missionDefaults';
 import { latLonToXyz, xyzToLatLon } from '../../common/util/missionGeo';
 import { speedViolation, usesWpSpeed, WAYPOINT_TYPES } from '../../common/util/speedProfile';
@@ -292,6 +293,7 @@ const WaypointRouteList = ({
   wpProblems = [],
 }) => {
   const { classes } = useStyles();
+  const dispatch = useDispatch();
   const origin = useSelector((state) => state.session.scene3d.origin);
   const { updateField, updatePos, updateAction, removeAction, addAction, copy, remove, move } =
     useWaypoint(routeIndex, indexWp, uavType, deviceId);
@@ -360,6 +362,11 @@ const WaypointRouteList = ({
   const handleChange_wp = (_, isExpanded) => {
     // closing the WP keeps the parent route open
     setExpanded(isExpanded ? wpKey : `r${routeIndex}`);
+    if (!NoEdit) {
+      dispatch(
+        missionActions.selectpoint(isExpanded ? { id: indexWp, route_id: routeIndex } : { id: -1 }),
+      );
+    }
   };
 
   const handlePositionCommit = () => {
@@ -480,21 +487,37 @@ const WaypointRouteList = ({
             }}
           />
         )}
-        <IconButton
-          size="small"
-          sx={{ p: 0.5, flexShrink: 0, marginLeft: 'auto' }}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (map?.getContainer()?.isConnected) {
-              map.flyTo({
-                center: [waypoint.pos[1], waypoint.pos[0]],
-                zoom: Math.max(map.getZoom(), 16),
-              });
-            }
-          }}
-        >
-          <MyLocationIcon fontSize="small" />
-        </IconButton>
+        <Tooltip title="Center on waypoint">
+          <IconButton
+            size="small"
+            sx={{ p: 0.5, flexShrink: 0, marginLeft: 'auto' }}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (!NoEdit) {
+                dispatch(
+                  missionActions.selectpoint({
+                    id: indexWp,
+                    route_id: routeIndex,
+                    ts: Date.now(),
+                  }),
+                );
+              }
+              if (map?.getContainer()?.isConnected) {
+                map.flyTo({
+                  center: [waypoint.pos[1], waypoint.pos[0]],
+                  zoom: Math.max(map.getZoom(), 16),
+                });
+              }
+              window.dispatchEvent(
+                new CustomEvent('camera-focus-waypoint', {
+                  detail: { routeIndex, wpIndex: indexWp },
+                }),
+              );
+            }}
+          >
+            <MyLocationIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
         {!NoEdit && (
           <>
             <IconButton

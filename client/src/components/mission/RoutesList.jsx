@@ -105,9 +105,14 @@ const RoutesList = ({ mission: missionProp, setScrool, NoEdit = false, coordMode
               <MissionValidation
                 mission={mission}
                 onProblems={setValidationProblems}
-                onSelect={(routeIndex, wp) =>
-                  setExpanded(wp != null ? `r${routeIndex}-wp${wp}` : `r${routeIndex}`)
-                }
+                onSelect={(routeIndex, wp) => {
+                  setExpanded(wp != null ? `r${routeIndex}-wp${wp}` : `r${routeIndex}`);
+                  dispatch(
+                    missionActions.selectpoint(
+                      wp != null ? { id: wp, route_id: routeIndex, ts: Date.now() } : { id: -1 },
+                    ),
+                  );
+                }}
               />
             </Stack>
           )}

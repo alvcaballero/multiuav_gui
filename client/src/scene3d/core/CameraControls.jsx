@@ -5,6 +5,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import * as THREE from 'three';
 import { LatLon2XYZ, XYZ2LatLon } from './conversion';
 import { deviceObjectName } from '../scene/R3FDevices';
+import { GHOST_OBJECT_NAME } from '../scene/ghostSimState';
 import { sessionActions } from '../../store';
 import SpeedStreaks from './SpeedStreaks';
 import { activeGeoPlayRef } from './geoPlayRef';
@@ -93,8 +94,20 @@ export default function CameraControls({ controlsRef: externalRef, underwaterVie
   // Once the camera has reached the drone it stays ON it: easing after a moving target kept the drone
   // off-centre by speed × lag and turned every change of speed into a wobble.
   const followLockedRef = useRef(false);
+  const followGhostRef = useRef(false);
   const _followPosRef = useRef(null);
   if (_followPosRef.current === null) _followPosRef.current = new THREE.Vector3();
+
+  useEffect(() => {
+    const handleFollowGhost = (event) => {
+      followGhostRef.current = Boolean(event.detail?.enabled);
+      followLockedRef.current = false;
+      if (followGhostRef.current) focusAnimRef.current = null;
+      r3fInvalidate();
+    };
+    window.addEventListener('camera-follow-ghost', handleFollowGhost);
+    return () => window.removeEventListener('camera-follow-ghost', handleFollowGhost);
+  }, []);
 
   // Cancel any one-shot device focus animation if the user interacts with OrbitControls.
   useEffect(() => {
@@ -134,6 +147,43 @@ export default function CameraControls({ controlsRef: externalRef, underwaterVie
 
     window.addEventListener('camera-focus-device', handleFocusDevice);
     return () => window.removeEventListener('camera-focus-device', handleFocusDevice);
+  }, [camera, controlsRef, underwaterView]);
+
+  // Smoothly frame an arbitrary 3D scene point (e.g. a selected waypoint's Ghost Drone),
+  // positioning the camera slightly behind-and-above the aircraft heading when yawDeg is given
+  // so both the Ghost Drone and what its gimbal camera points at are visible together.
+  useEffect(() => {
+    const handleFocusPoint = (event) => {
+      const controls = controlsRef.current;
+      if (!controls || !event.detail) return;
+      const { x = 0, y = 0, z = 0, yawDeg = null } = event.detail;
+      const targetY = !underwaterView && y < 0 ? 0 : y;
+
+      let dirX;
+      let dirZ;
+      if (yawDeg != null && Number.isFinite(Number(yawDeg))) {
+        // 25° off the drone's tail for an over-the-shoulder view of airframe + camera frustum
+        const az = ((Number(yawDeg) + 205) * Math.PI) / 180;
+        dirX = Math.sin(az);
+        dirZ = -Math.cos(az);
+      } else {
+        const offset = camera.position.clone().sub(controls.target);
+        const horizLen = Math.hypot(offset.x, offset.z);
+        dirX = horizLen > 1e-3 ? offset.x / horizLen : 0.707;
+        dirZ = horizLen > 1e-3 ? offset.z / horizLen : 0.707;
+      }
+
+      const dist = 22;
+      const camY = Math.max(underwaterView ? -140 : 3, targetY + 7.5);
+      focusAnimRef.current = {
+        target: new THREE.Vector3(x, targetY, z),
+        cameraPos: new THREE.Vector3(x + dirX * dist, camY, z + dirZ * dist),
+      };
+      r3fInvalidate();
+    };
+
+    window.addEventListener('camera-focus-point', handleFocusPoint);
+    return () => window.removeEventListener('camera-focus-point', handleFocusPoint);
   }, [camera, controlsRef, underwaterView]);
 
   // Seamless floating-origin shift: when origin3d recenters onto a point the camera was already
@@ -329,7 +379,17 @@ export default function CameraControls({ controlsRef: externalRef, underwaterVie
     }
 
     let followTarget = null;
-    if (mapFollow && !focusAnimRef.current) {
+    if (followGhostRef.current && !focusAnimRef.current) {
+      let ghostObj = followObjectRef.current;
+      if (!ghostObj || ghostObj.name !== GHOST_OBJECT_NAME || !ghostObj.parent) {
+        ghostObj = scene.getObjectByName(GHOST_OBJECT_NAME) ?? null;
+        followObjectRef.current = ghostObj;
+        followLockedRef.current = false;
+      }
+      if (ghostObj && ghostObj.visible) {
+        followTarget = ghostObj.getWorldPosition(_followPosRef.current);
+      }
+    } else if (mapFollow && !focusAnimRef.current) {
       const name = deviceObjectName(selectedDeviceId);
       let obj = followObjectRef.current;
       // Look it up again when the selection changed or the object left the scene (remount).

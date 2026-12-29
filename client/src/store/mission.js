@@ -87,6 +87,7 @@ const { reducer: missionReducerBase, actions } = createSlice({
 
       state.route = RuteConvert(action.payload);
       state.savedPlan = null;
+      state.selectpoint = { id: -1 };
       state.routeSpeedMeta = {};
 
       if (state.route.length > 0) {
@@ -183,6 +184,11 @@ const { reducer: missionReducerBase, actions } = createSlice({
       const routeIndex = action.payload;
       if (routeIndex >= 0 && routeIndex < state.route.length) {
         const [removed] = state.route.splice(routeIndex, 1);
+        if (state.selectpoint?.route_id === routeIndex) {
+          state.selectpoint = { id: -1 };
+        } else if (state.selectpoint?.route_id > routeIndex) {
+          state.selectpoint.route_id -= 1;
+        }
         // Nothing may keep depending on a task that no longer exists: the server
         // would reject the whole plan and the dangling id isn't visible to fix.
         for (const route of state.route) {
@@ -241,6 +247,13 @@ const { reducer: missionReducerBase, actions } = createSlice({
       const { routeIndex, wpIndex } = action.payload;
       if (state.route[routeIndex]?.wp[wpIndex]) {
         state.route[routeIndex].wp.splice(wpIndex, 1);
+        if (state.selectpoint?.route_id === routeIndex) {
+          if (state.selectpoint.id === wpIndex) {
+            state.selectpoint = { id: -1 };
+          } else if (state.selectpoint.id > wpIndex) {
+            state.selectpoint.id -= 1;
+          }
+        }
       }
     },
     updateWaypoint(state, action) {
@@ -257,6 +270,36 @@ const { reducer: missionReducerBase, actions } = createSlice({
       const { routeIndex, wpIndex, pos } = action.payload;
       if (state.route[routeIndex]?.wp[wpIndex]) {
         state.route[routeIndex].wp[wpIndex].pos = pos;
+      }
+    },
+    // Atomically aims a waypoint's heading (yaw) and gimbal pitch toward a picked 3D target,
+    // writing into the fields active under the route's current mode_yaw / mode_gimbal.
+    aimWaypointAt(state, action) {
+      const { routeIndex, wpIndex, yawDeg, gimbalPitchDeg, hasGimbal = true } = action.payload;
+      const route = state.route[routeIndex];
+      const wp = route?.wp?.[wpIndex];
+      if (!route || !wp) return;
+
+      const modeYaw = route.attributes?.mode_yaw != null ? Number(route.attributes.mode_yaw) : null;
+      if (
+        wp.action?.yaw !== undefined ||
+        (modeYaw !== null && modeYaw !== 3 && wp.yaw === undefined)
+      ) {
+        if (!wp.action) wp.action = {};
+        wp.action.yaw = yawDeg;
+      } else {
+        wp.yaw = yawDeg;
+      }
+
+      if (hasGimbal && gimbalPitchDeg != null) {
+        const modeGimbal =
+          route.attributes?.mode_gimbal != null ? Number(route.attributes.mode_gimbal) : 1;
+        if (wp.action?.gimbal !== undefined || (modeGimbal === 0 && wp.gimbal === undefined)) {
+          if (!wp.action) wp.action = {};
+          wp.action.gimbal = gimbalPitchDeg;
+        } else {
+          wp.gimbal = gimbalPitchDeg;
+        }
       }
     },
     // Move waypoint with optional group mode (moves entire route)

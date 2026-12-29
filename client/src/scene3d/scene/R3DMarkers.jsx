@@ -7,6 +7,7 @@ import { useSelector } from 'react-redux';
 import { LatLon2XYZ } from '../core/conversion';
 import { useTerrainHeight } from '../core/terrainHeight';
 import { useMarkerTypes } from '../../common/util/useMarkerTypes';
+import { aimModeActiveRef } from './ghostSimState';
 
 const headingToRotationY = (heading = 0) => -(heading * Math.PI) / 180;
 
@@ -53,6 +54,16 @@ const Marker = ({ item, onPick, onInspect, showBoundingBox }) => {
   if (clone) {
     clone.position.set(...item.pos);
     clone.rotation.set(0, headingToRotationY(heading), 0);
+    clone.userData = {
+      ...clone.userData,
+      raycastKind: item.type === 'base' ? 'base' : 'element',
+      elementType: item.type,
+      elementTypeName:
+        item.type === 'base'
+          ? 'Base'
+          : markerTypes.find((t) => t.id === item.type)?.name || item.type,
+      elementTitle: item.name || String(item.title ?? ''),
+    };
     // The item's state as joint angles, resolved by the server from the type's
     // definition (planning getDefault): the GLB takes the pose the planner uses.
     applyJoints(clone, item.joints);
@@ -151,6 +162,7 @@ const R3DMarkers = ({ elements, showBoundingBoxes = true }) => {
 
   const handlePick = useCallback(
     (point, item, event) => {
+      if (aimModeActiveRef.current) return;
       console.log('[3D pick] punto de impacto (mundo ENU):', {
         x: point.x,
         y: point.y,
@@ -234,7 +246,7 @@ const R3DMarkers = ({ elements, showBoundingBoxes = true }) => {
   }, [markers, invalidate]);
 
   return (
-    <>
+    <group name="scene3d-markers">
       {markers.map((item) => (
         <Marker
           key={`${item.type}-${item.title}`}
@@ -247,7 +259,7 @@ const R3DMarkers = ({ elements, showBoundingBoxes = true }) => {
       {pickedPoints.map((pick, index) => (
         <PickedSphere key={`picked-${index}`} position={pick.pos} />
       ))}
-    </>
+    </group>
   );
 };
 

@@ -2,6 +2,7 @@ import { useSelector } from 'react-redux';
 
 import R3FCanvas from './core/R3FCanvas';
 import R3FMission from './scene/R3FMission';
+import { Scene3DWaypointReadout } from './scene/R3FWaypointGhost';
 import R3DMarkers from './scene/R3DMarkers';
 import R3FDevices from './scene/R3FDevices';
 import SelectDevice3D from './scene/SelectDevice3D';
@@ -22,6 +23,7 @@ const Scene3DSceneContent = ({ routes, sessionMarkers, filteredPositions, childr
   const { activeGroundStyle } = useScene3DLayerContext();
   // 'Devices' is the 2D map's title for the same layer (MissionPage's MapPositions)
   const missionVisible = useSceneLayer('Mission');
+  const ghostVisible = useSceneLayer('Waypoint ghost');
   const markersVisible = useSceneLayer('Elements');
   const devicesVisible = useSceneLayer('Devices');
   const trailsVisible = useSceneLayer('Live trails');
@@ -40,7 +42,7 @@ const Scene3DSceneContent = ({ routes, sessionMarkers, filteredPositions, childr
         realTimeSun={realTimeSun}
         underwaterView={underwaterView}
       >
-        {missionVisible && <R3FMission routes={routes} />}
+        {missionVisible && <R3FMission routes={routes} showGhost={ghostVisible} />}
         {markersVisible && (
           <R3DMarkers elements={sessionMarkers} showBoundingBoxes={boundingBoxesVisible} />
         )}
@@ -56,6 +58,7 @@ const Scene3DSceneContent = ({ routes, sessionMarkers, filteredPositions, childr
       <DownloadYamlButton />
       <ScreenshotButton />
       <Scene3DLayerSwitcher />
+      <Scene3DWaypointReadout />
       <Scene3DInspectReadout />
     </>
   );

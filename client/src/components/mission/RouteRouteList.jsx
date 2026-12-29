@@ -502,6 +502,9 @@ const RouteRoutesList = ({
 
   const handleChange_route = (_, isExpanded) => {
     setExpanded(isExpanded ? routeKey : null);
+    if (!NoEdit) {
+      dispatch(missionActions.selectpoint({ id: -1 }));
+    }
   };
 
   const routeSubtitle = [route.name, route.uav].filter(Boolean).join(' · ');

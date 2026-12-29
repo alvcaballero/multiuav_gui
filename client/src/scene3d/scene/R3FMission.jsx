@@ -1,13 +1,18 @@
-import { Fragment, memo, useEffect, useMemo } from 'react';
-import { useSelector } from 'react-redux';
+import { Fragment, memo, useCallback, useEffect, useMemo } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
+import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 
+import { missionActions, sessionActions } from '../../store';
 import { routeColor, routeColorKey } from '../../common/util/styles/routeColors';
 import { Line } from '@react-three/drei';
 import { collectRouteTelemetry, computeRouteEndpoints } from '../../common/util/missionEndpoints';
 import { splitRouteSegments } from '../../common/util/routeSegments';
+import { resolveRouteWaypointPoses } from '../../common/util/waypointPose';
 
 import NumberedSphere from '../primitives/NumberedSphere';
+import R3FWaypointGhost, { focusCameraOnScenePoint } from './R3FWaypointGhost';
+import { MISSION_OVERLAY_NAME } from './ghostSimState';
 import { LatLon2XYZ, LatLon2XYZObj } from '../core/conversion';
 import {
   deviceSceneAltitude,
@@ -18,55 +23,54 @@ import {
 const HIDE_RADIUS = 3; // meters: hide waypoint sphere when a device is within this distance
 const HIDE_RADIUS_SQ = HIDE_RADIUS * HIDE_RADIUS;
 
-function createFeature(myroute, point) {
-  let myYaw = null;
-  let gimbal_pitch = null;
-  if (
-    myroute[point.routeid].wp[point.id].hasOwnProperty('action') &&
-    myroute[point.routeid].wp[point.id].action?.hasOwnProperty('yaw')
-  ) {
-    myYaw = myroute[point.routeid].wp[point.id].action.yaw;
-  } else if (myroute[point.routeid].wp[point.id].hasOwnProperty('yaw')) {
-    myYaw = myroute[point.routeid].wp[point.id].yaw;
-  }
+function routesTowaypoints(routesXYZ, originalRoutes, getTerrainHeight) {
+  const waypoints = [];
+  routesXYZ.forEach((rt, indexRt) => {
+    const origRoute = originalRoutes[indexRt];
+    if (!origRoute) return;
+    const poses = resolveRouteWaypointPoses(origRoute);
+    const color = routeColor(routeColorKey(origRoute, indexRt));
+    const wpCount = rt.length;
 
-  if (
-    myroute[point.routeid].wp[point.id].hasOwnProperty('action') &&
-    myroute[point.routeid].wp[point.id].action?.hasOwnProperty('gimbal')
-  ) {
-    gimbal_pitch = myroute[point.routeid].wp[point.id].action.gimbal;
-  } else if (myroute[point.routeid].wp[point.id].hasOwnProperty('gimbal')) {
-    gimbal_pitch = myroute[point.routeid].wp[point.id].gimbal;
-  }
-
-  return {
-    id: point.id,
-    route_id: point.routeid,
-    name: myroute[point.routeid].name,
-    yaw: myYaw,
-    gimbal_pitch: gimbal_pitch,
-    color: routeColor(routeColorKey(myroute[point.routeid], point.routeid)),
-  };
-}
-
-function routesTowaypoints(myroute, originalRoutes, getTerrainHeight) {
-  const waypoint = [];
-  myroute.forEach((rt, indexRt) => {
     rt.forEach((wp, indexWp) => {
-      const feature = createFeature(originalRoutes, { id: indexWp, routeid: indexRt });
-      const origPos = originalRoutes[indexRt]?.wp?.[indexWp]?.pos;
+      const origPos = origRoute.wp?.[indexWp]?.pos;
       const groundY = origPos ? getTerrainHeight(origPos[0], origPos[1]) : 0;
-      waypoint.push({
+      const pose = poses[indexWp];
+      const feature = {
+        id: indexWp,
+        route_id: indexRt,
+        name: origRoute.name,
+        yaw: pose?.yaw ?? null,
+        yawSource: pose?.yawSource ?? 'auto',
+        hasExplicitYaw: Boolean(pose?.hasExplicitYaw),
+        gimbal_pitch: pose?.gimbalPitch ?? null,
+        gimbalSource: pose?.gimbalSource ?? 'default',
+        hasExplicitGimbal: Boolean(pose?.hasExplicitGimbal),
+        hasPhoto: Boolean(pose?.hasPhoto),
+        isRecording: Boolean(pose?.isRecording),
+        type: pose?.type ?? null,
+        color,
+      };
+      waypoints.push({
+        routeIndex: indexRt,
+        wpIndex: indexWp,
+        wpCount,
+        taskId: origRoute.task_id ?? null,
+        routeName: origRoute.name ?? '',
+        uav: origRoute.uav ?? '',
+        rawAlt: Number(origPos?.[2] ?? 0),
+        color,
         x: wp[0],
         y: wp[2],
         z: -wp[1],
         position: [wp[0], wp[2], -wp[1]],
         groundY,
+        pose,
         properties: feature,
       });
     });
   });
-  return waypoint;
+  return waypoints;
 }
 
 function routesToLineRuns(routesXYZ, routes) {
@@ -141,80 +145,107 @@ const EMPTY_ROUTES = [];
 
 // Isolated from R3FMission so live telemetry only re-checks waypoint label proximity
 // and never rebuilds route lines or drop-line BufferGeometries.
-const MissionWaypoints = memo(({ routeWP, origin3d, getTerrainHeight }) => {
-  const hiddenKey = useSelector((state) => {
-    if (routeWP.length === 0) return '';
-    const positionList = Object.values(state.session.positions);
-    if (positionList.length === 0) return '';
-    const pos = positionList.map((item) => {
-      const lng = item.hasOwnProperty('longitude') ? item.longitude : origin3d.lng;
-      const lat = item.hasOwnProperty('latitude') ? item.latitude : origin3d.lat;
-      return {
-        ...item,
-        lng,
-        lat,
-        alt: deviceSceneAltitude(item, lat, lng, getTerrainHeight),
-      };
-    });
-    const devicePositionsXYZ = LatLon2XYZObj(origin3d, pos, 1000);
-    if (devicePositionsXYZ.length === 0) return '';
+const MissionWaypoints = memo(
+  ({ routeWP, origin3d, getTerrainHeight, selectedRouteId, selectedWpId, onSelectWp }) => {
+    const hiddenKey = useSelector((state) => {
+      if (routeWP.length === 0) return '';
+      const positionList = Object.values(state.session.positions);
+      if (positionList.length === 0) return '';
+      const pos = positionList.map((item) => {
+        const lng = item.hasOwnProperty('longitude') ? item.longitude : origin3d.lng;
+        const lat = item.hasOwnProperty('latitude') ? item.latitude : origin3d.lat;
+        return {
+          ...item,
+          lng,
+          lat,
+          alt: deviceSceneAltitude(item, lat, lng, getTerrainHeight),
+        };
+      });
+      const devicePositionsXYZ = LatLon2XYZObj(origin3d, pos, 1000);
+      if (devicePositionsXYZ.length === 0) return '';
 
-    const hidden = [];
-    for (let i = 0; i < routeWP.length; i++) {
-      const wp = routeWP[i];
-      for (let j = 0; j < devicePositionsXYZ.length; j++) {
-        const devPos = devicePositionsXYZ[j].pos;
-        const dx = devPos[0] - wp.x;
-        const dy = devPos[2] - wp.y;
-        const dz = -devPos[1] - wp.z;
-        if (dx * dx + dy * dy + dz * dz < HIDE_RADIUS_SQ) {
-          hidden.push(i);
-          break;
+      const hidden = [];
+      for (let i = 0; i < routeWP.length; i++) {
+        const wp = routeWP[i];
+        for (let j = 0; j < devicePositionsXYZ.length; j++) {
+          const devPos = devicePositionsXYZ[j].pos;
+          const dx = devPos[0] - wp.x;
+          const dy = devPos[2] - wp.y;
+          const dz = -devPos[1] - wp.z;
+          if (dx * dx + dy * dy + dz * dz < HIDE_RADIUS_SQ) {
+            hidden.push(i);
+            break;
+          }
         }
       }
-    }
-    return hidden.length > 0 ? hidden.join(',') : '';
-  });
+      return hidden.length > 0 ? hidden.join(',') : '';
+    });
 
-  const hiddenSet = useMemo(
-    () => (hiddenKey ? new Set(hiddenKey.split(',').map(Number)) : null),
-    [hiddenKey],
-  );
-
-  return routeWP.map((wp, index) => {
-    const clearance = wp.y - wp.groundY;
-    const isSubmerged = clearance < -0.2;
-    return (
-      <Fragment key={'wp' + index}>
-        <NumberedSphere
-          position={wp.position}
-          properties={wp.properties}
-          hideLabel={hiddenSet ? hiddenSet.has(index) : false}
-        />
-        {Math.abs(clearance) > 0.2 && (
-          <mesh
-            position={[wp.x, wp.groundY + 0.1, wp.z]}
-            rotation={[-Math.PI / 2, 0, 0]}
-            renderOrder={2}
-          >
-            <ringGeometry args={[0.25, 0.45, 16]} />
-            <meshBasicMaterial
-              color={isSubmerged ? '#00e5c8' : '#ffffff'}
-              transparent
-              opacity={isSubmerged ? 0.75 : 0.5}
-              side={THREE.DoubleSide}
-              depthWrite={false}
-            />
-          </mesh>
-        )}
-      </Fragment>
+    const hiddenSet = useMemo(
+      () => (hiddenKey ? new Set(hiddenKey.split(',').map(Number)) : null),
+      [hiddenKey],
     );
-  });
-});
 
-const R3FMission = ({ routes = EMPTY_ROUTES }) => {
+    return routeWP.map((wp, index) => {
+      const clearance = wp.y - wp.groundY;
+      const isSubmerged = clearance < -0.2;
+      const isSelected = wp.routeIndex === selectedRouteId && wp.wpIndex === selectedWpId;
+      return (
+        <Fragment key={`wp-${wp.routeIndex}-${wp.wpIndex}`}>
+          <NumberedSphere
+            position={wp.position}
+            properties={wp.properties}
+            hideLabel={hiddenSet ? hiddenSet.has(index) : false}
+            isSelected={isSelected}
+            onSelect={onSelectWp}
+          />
+          {Math.abs(clearance) > 0.2 && (
+            <mesh
+              position={[wp.x, wp.groundY + 0.1, wp.z]}
+              rotation={[-Math.PI / 2, 0, 0]}
+              renderOrder={2}
+            >
+              <ringGeometry args={[0.25, 0.45, 16]} />
+              <meshBasicMaterial
+                color={isSubmerged ? '#00e5c8' : isSelected ? '#ffffff' : '#ffffff'}
+                transparent
+                opacity={isSelected ? 0.85 : isSubmerged ? 0.75 : 0.5}
+                side={THREE.DoubleSide}
+                depthWrite={false}
+              />
+            </mesh>
+          )}
+        </Fragment>
+      );
+    });
+  },
+);
+
+const R3FMission = ({ routes = EMPTY_ROUTES, showGhost = true }) => {
+  const dispatch = useDispatch();
+  const { invalidate } = useThree();
   const origin3d = useSelector((state) => state.session.scene3d.origin);
+  const sceneRange = useSelector((state) => state.session.scene3d.range);
+  const selectedRouteId = useSelector((state) =>
+    state.mission.selectpoint?.id >= 0 ? state.mission.selectpoint.route_id : -1,
+  );
+  const selectedWpId = useSelector((state) =>
+    state.mission.selectpoint?.id >= 0 ? state.mission.selectpoint.id : -1,
+  );
   const getTerrainHeight = useTerrainHeight();
+
+  const handleSelectWp = useCallback(
+    (props) => {
+      dispatch(
+        missionActions.selectpoint({
+          id: props.id,
+          route_id: props.route_id,
+          ts: Date.now(),
+        }),
+      );
+    },
+    [dispatch],
+  );
 
   // Primitive selector: R3FMission only re-renders when a route's resolved base altitude
   // actually changes, not on every live telemetry tick.
@@ -311,6 +342,42 @@ const R3FMission = ({ routes = EMPTY_ROUTES }) => {
     return routesXYZ.length > 0 ? routesTowaypoints(routesXYZ, routes, getTerrainHeight) : [];
   }, [routesXYZ, routes, getTerrainHeight]);
 
+  const selectedWp = useMemo(() => {
+    if (selectedRouteId < 0 || selectedWpId < 0) return null;
+    return (
+      routeWP.find((w) => w.routeIndex === selectedRouteId && w.wpIndex === selectedWpId) ?? null
+    );
+  }, [routeWP, selectedRouteId, selectedWpId]);
+
+  useEffect(() => {
+    invalidate();
+  }, [routeWP, selectedWp, showGhost, invalidate]);
+
+  // Frame a waypoint in 3D when requested from the mission sidebar (`MyLocationIcon`).
+  useEffect(() => {
+    const handleFocusWp = (event) => {
+      const { routeIndex, wpIndex } = event.detail ?? {};
+      const wp = routeWP.find((w) => w.routeIndex === routeIndex && w.wpIndex === wpIndex);
+      if (!wp) return;
+      const origPos = routes[routeIndex]?.wp?.[wpIndex]?.pos;
+      const maxRange = Math.max(sceneRange || 1000, 1000) * 0.85;
+      if (origPos && Math.hypot(wp.x, wp.z) > maxRange) {
+        dispatch(
+          sessionActions.updateScene3dOrigin({
+            lat: origPos[0],
+            lng: origPos[1],
+            alt: origin3d?.alt ?? 0,
+          }),
+        );
+        focusCameraOnScenePoint(0, wp.y, 0, wp.pose?.yaw ?? null);
+      } else {
+        focusCameraOnScenePoint(wp.x, wp.y, wp.z, wp.pose?.yaw ?? null);
+      }
+    };
+    window.addEventListener('camera-focus-waypoint', handleFocusWp);
+    return () => window.removeEventListener('camera-focus-waypoint', handleFocusWp);
+  }, [routeWP, routes, sceneRange, origin3d?.alt, dispatch]);
+
   const routeLineRuns = useMemo(() => {
     return routesXYZ.length > 0 ? routesToLineRuns(routesXYZ, routes) : [];
   }, [routesXYZ, routes]);
@@ -347,7 +414,7 @@ const R3FMission = ({ routes = EMPTY_ROUTES }) => {
   }, [aboveDropGeo, belowDropGeo]);
 
   return (
-    <Fragment>
+    <group name={MISSION_OVERLAY_NAME}>
       {aboveDropGeo && (
         <lineSegments geometry={aboveDropGeo} renderOrder={2}>
           <lineBasicMaterial color="#ffffff" transparent opacity={0.45} depthWrite={false} />
@@ -358,8 +425,26 @@ const R3FMission = ({ routes = EMPTY_ROUTES }) => {
           <lineBasicMaterial color="#00e5c8" transparent opacity={0.7} depthWrite={false} />
         </lineSegments>
       )}
-      {/* Waypoints*/}
-      <MissionWaypoints routeWP={routeWP} origin3d={origin3d} getTerrainHeight={getTerrainHeight} />
+
+      {/* Waypoints */}
+      <MissionWaypoints
+        routeWP={routeWP}
+        origin3d={origin3d}
+        getTerrainHeight={getTerrainHeight}
+        selectedRouteId={selectedRouteId}
+        selectedWpId={selectedWpId}
+        onSelectWp={handleSelectWp}
+      />
+
+      {/* Simulated Ghost Drone + Playback + Gimbal POV + Target Raycast */}
+      {showGhost && (
+        <R3FWaypointGhost
+          routes={routes}
+          routeWP={routeWP}
+          selectedRouteId={selectedRouteId}
+          selectedWpId={selectedWpId}
+        />
+      )}
 
       {routeLineRuns.map((run) => (
         <Line
@@ -387,7 +472,7 @@ const R3FMission = ({ routes = EMPTY_ROUTES }) => {
           opacity={0.6}
         />
       ))}
-    </Fragment>
+    </group>
   );
 };
 export default R3FMission;
