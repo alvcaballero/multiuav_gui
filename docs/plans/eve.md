@@ -422,27 +422,28 @@ curl -N "localhost:2000/eve/v1/session/<id>/stream?startIndex=0"
 cd server && pnpm test                      # nunca `node --test` pelado (usa la DB real)
 ```
 
-## 12. Estado de la fase 1 (2026-10-22)
+## 12. Estado de la fase 1 y avances de fase 2 (actualizado 2026-12-29)
 
 **Hecho** (todo en `server/` salvo el cliente):
 
 | Pieza | Dónde |
 |---|---|
-| Registro de agentes (`EVE_AGENTS`, `EVE_URL` compatible, `EVE_DEFAULT_AGENT`) | `config/config.js` |
-| Cliente HTTP (reintento de `session_not_ready`, `410`, `inputResponses`, `cancel`, URL propia) | `models/chat/eve/eveClient.js` |
-| Reducer puro de eventos | `models/chat/eve/eveEvents.js` |
-| Lector en background con cursor, reconexión y dedupe | `models/chat/eve/eveRelay.js` |
-| Orquestador (no espera), `respondToInput`, `cancel`, `resumeOpenTurns` | `models/chat/eve/eveOrchestrator.js` |
+| Registro de agentes (`EVE_AGENTS`, `EVE_URL` compatible, `EVE_DEFAULT_AGENT`) y `.env.example` | `config/config.js`, `server/.env.example` |
+| Cliente HTTP (reintento de `session_not_ready`, `410`, `sendAnswers`, `cancelSession`, URL propia, bloques de imagen) | `models/chat/eve/eveClient.js` |
+| Reducer puro de eventos (session stream v27 / eve 1.21) | `models/chat/eve/eveEvents.js` |
+| Lector en background con cursor `{line, index}`, reconexión, dedupe y sesiones hijas (`child.opened`) | `models/chat/eve/eveRelay.js` |
+| Orquestador (no espera), `respondToInput`, `cancel`, `resumeOpenTurns`, `attachChildSession`, `listChildSessions` | `models/chat/eve/eveOrchestrator.js` |
+| Ruta y UI de cancelación de turno (`POST /api/chat/chats/:chatId/cancel`, botón **Stop generating**) | `routes/chat.js`, `controllers/chat.js`, `chatEngines.js`, `client/` (`ChatInput.jsx`, `useChatLogic.js`, `cancelChatMessage.js`) |
 | Auditoría para los dos motores | `ChatInputAudit` + `models/chat/inputAudit.js`; hooks en `chat.js` |
 | Eventos nuevos: `CHAT_ACTIVITY`, `CHAT_TOOL_APPROVAL_FAILED` | `eventBus.js`, `chatEvents.js`, `websocketSubscriber.js` |
-| Tarjeta única generalizada, actividad, fallos de aprobación | `client/` (`ToolApprovalGate.jsx`, `inputRequest.js`, `store/chat.js`) |
+| Tarjeta única generalizada (incl. preguntas con texto libre `allowFreeform`), actividad (rehidratada vía `/status`), fallos de aprobación, uso de tokens y contexto | `client/` (`ApprovalCard.jsx`, `inputRequest.js`, `useChatLogic.js`, `store/chat.js`, `ChatUsageMenu.jsx`) |
 | Tests | `test-eve-{events,relay,client,orchestrator,flight-tools-contract}.js`, `test-chat-input-audit.js`, `test-input-request-client.js` |
 
 **Diferencias respecto a lo planeado:**
 
 - **Fallo de aprobación visible.** No estaba en el plan: con la tarjeta quitada al hacer clic, un fail-closed
   dejaba al operador sin tarjeta y sin saber que no se envió nada. La tarjeta de eve ahora espera el
-  `input.resolved`, y `CHAT_TOOL_APPROVAL_FAILED` la mantiene con el error.
+  `interaction.settled`, y `CHAT_TOOL_APPROVAL_FAILED` la mantiene con el error.
 - **El cliente no consumía `chatBusy`** (y `sendingMessage` se apaga en el mismo tick que se prende), así que
   el indicador de actividad es propio (`state.chat.activity`), no un arreglo del existente.
 - **`ENUM` de Sequelize no valida en SQLite.** El modelo de auditoría agrega `validate.isIn` explícito.
@@ -451,14 +452,8 @@ cd server && pnpm test                      # nunca `node --test` pelado (usa la
 
 **Pendiente / sin verificar:**
 
-1. **Prueba en vivo con aprobación real.** Los fixtures `*.synthetic.ndjson` están armados a mano con las
-   formas que reportó eve. Reemplazar por capturas reales (`gcs_eevee_assistant/test/fixtures/gcs-bridge/`)
-   cuando el MCP esté arriba. En particular se asume `action.result.data.status === "rejected"` para un rechazo
-   (el tipo y el CHANGELOG lo dicen; no se vio en una captura viva).
-2. **Texto libre durante una aprobación** (`ignored`): fixture sintético, sin captura.
-3. **Dos fallos de la suite ajenos a este cambio:** `test-mcp-client.js` (el MCP en `:3001` está caído) y
-   `test-definition-resolver.js` › windTurbine (lee datos de `models/markers`, que no se tocaron).
-4. Retención de producción (§7.9) y auth de servicio (§7.5): configuración del repo eve, no hecha.
-5. Fase 2: deltas de texto, stream hijo, botón de cancelar (existe `EveOrchestrator.cancel`, falta ruta y UI),
-   actividad tras recargar la página, preguntas con texto libre.
-6. `server/.env.example` no se tocó (el permiso lo impide): documentar `EVE_AGENTS` / `EVE_DEFAULT_AGENT` ahí.
+1. **Prueba en vivo con aprobación real y subagentes (eve 1.21).** Los fixtures `*.synthetic.ndjson` están armados a mano desde los tipos de eve 1.21; reemplazar por capturas reales cuando se prueben aprobaciones y subagentes en vivo.
+2. **Texto libre durante una aprobación** (`withdrawn` / `ignored`): fixture sintético, sin captura en vivo.
+3. **Retención de producción (§7.9) y auth de servicio (§7.5):** configuración del repo `gcs_eevee_assistant`, no hecha.
+4. **Fase 2 (pendiente):**
+   - Streaming de texto (`content.delta`, hoy descartado en `NOISE_EVENTS`) con coalescencia en el server.
