@@ -8,22 +8,6 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 
 ---
 
-## CRÍTICO — Seguridad de vuelo
-
-- [ ] **Probar en SITL / navegador lo de "misión inválida" y "no borrar volando"** (Server + Client)
-  - La carga de una misión a PX4 espera el veredicto (`MISSION_CURRENT.mission_state`, `MavlinkServer._awaitMissionVerdict`)
-    y falla si es `NO_MISSION`: probado solo con un enlace falso (`test-mavlink.js`). Con PX4 SITL: cargar una misión
-    que PX4 rechaza al juzgarla (VTOL sin aterrizaje final, `MIS_TKO_LAND_REQ=2`) y ver que la carga falla con el
-    motivo; que una válida pase sin demora; y cuánto tarda en un PX4 real (hoy espera hasta 5 s si no contesta)
-  - `DELETE /devices/:id` da 409 con el device armado o en vuelo (probado con stubs, `test-device-delete-guard.js`) y
-    `StatusCard` lo deshabilita en el menú "More": sin probar en el navegador
-
-- [ ] **Probar KillMotors en SITL** (Server)
-  - `COMPONENT_ARM_DISARM` 21196 (`server/models/commands/mavlinkCommand.js:68`) nunca se probó en vuelo, en
-    ninguno de los dos firmwares. Es el comando de emergencia
-
----
-
 ## ALTO — Cabos sueltos de la planificación por vehículo
 
 - [ ] **Verificar `battery.flight_time_min` de los device models**
