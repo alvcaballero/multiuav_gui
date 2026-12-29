@@ -499,8 +499,10 @@ truth. Enforcement is behind `TOOL_APPROVAL_ENFORCE`.
 
 The same card serves the eve engine (`request.source === 'eve'`), so it renders a request without knowing
 which engine sent it: the answers come from `request.options` (legacy `approve`/`deny`, eve `approve`/`cancel`
-or `continue`/`stop` for a session limit), and `expiresAt` / `inputHash` are optional (eve has neither). What
-decides how a request looks lives in `common/util/inputRequest.js`, tested from `server/test/test-input-request-client.js`
+or `continue`/`stop` for a session limit), `allowFreeform` / `kind: 'question'` adds an inline reply box that
+sends `{ requestId, text }` without `optionId` (never on flight `tool-approval` requests), and `expiresAt` /
+`inputHash` are optional (eve has neither). What
+decides how a request looks lives in `common/util/inputRequest.js`, tested from `server/test/client/test-input-request-client.js`
 because the client has no runner. Two differences that are on purpose: a legacy card leaves when the operator
 clicks, an **eve card leaves when eve confirms** (`resolved`), because if the server cannot record or deliver the
 answer it says so (`approvalFailures`, `CHAT_TOOL_APPROVAL_FAILED`) and the card must still be there; and the
@@ -513,8 +515,9 @@ first response: both engines create their chat row just before sending, so cance
 Stop calls `POST /api/chat/chats/:chatId/cancel`; the button is disabled while that request is pending,
 and a failed request shows an error in that conversation and can be retried. A parked approval also
 offers Stop, alongside Send so free-text replies remain available. Interrupted tool rows show a
-Stopped icon. Busy/activity are transient and are not rehydrated on reload; pending approval cards
-are restored from the server. Stop cancels chat processing, not already dispatched vehicle commands.
+Stopped icon. For eve chats, `busy` and `activity` are rehydrated on load/reopen from
+`GET /api/chat/chats/:chatId/status`, alongside pending approval cards from `/api/chat/approvals/:chatId`.
+Stop cancels chat processing, not already dispatched vehicle commands.
 
 What answers the open chat is shown in the composer and in the assistant label of the thread (`agentInfo` in
 `useChatLogic`): `<agent> · eve · <provider> · <model>`, or `<agent profile> · <provider> · <model>` for the legacy

@@ -4,6 +4,7 @@ import { toInputRequest } from '../../models/chat/legacy/toolApprovalStore.js';
 import { normalizeInteraction } from '../../models/chat/eve/eveEvents.js';
 import {
   activityText,
+  allowsFreeform,
   displayToolName,
   formatCountdown,
   isFlightApproval,
@@ -150,8 +151,31 @@ describe('resolvedOutcome: what the transcript says happened to a request', () =
     assert.equal(resolvedOutcome(undefined, undefined), 'rejected');
   });
 
+  it('supports freeform questions with empty options without falling back to Approve/Deny', () => {
+    const openQuestion = normalizeInteraction({
+      interactionId: 'q-1',
+      subject: { turnId: 'turn_0' },
+      request: {
+        kind: 'question',
+        prompt: 'Which turbine should we inspect first?',
+        allowFreeform: true,
+        options: [],
+      },
+    });
+
+    assert.equal(isFlightApproval(openQuestion), false);
+    assert.equal(allowsFreeform(openQuestion), true);
+    assert.deepEqual(optionsOf(openQuestion), []);
+    assert.deepEqual(splitOptions(openQuestion), { affirmative: null, negatives: [] });
+    assert.equal(allowsFreeform(eveRequest), false);
+  });
+
   it('never reports an approval nobody gave', () => {
     // An unknown outcome and no answer must not read as approved: fail toward "not sent".
     assert.equal(resolvedOutcome('answered', undefined), 'rejected');
+  });
+
+  it('marks a freeform question reply as answered', () => {
+    assert.equal(resolvedOutcome('approved', { optionId: undefined, text: 'Turbine B3' }), 'answered');
   });
 });

@@ -36,3 +36,14 @@ export const fetchPendingApprovals = async (chatId) => {
   const { requests } = await response.json();
   return requests ?? [];
 };
+
+/**
+ * Reads the current turn status and activity for an eve chat (`GET /api/chat/chats/:chatId/status`),
+ * so reloading the page or re-opening a chat restores the busy / activity indicator.
+ * Returns null for legacy chats (501) or when status is unavailable.
+ */
+export const fetchChatStatus = async (chatId) => {
+  const response = await fetch(`/api/chat/chats/${chatId}/status`);
+  if (response.status === 501 || !response.ok) return null;
+  return response.json();
+};

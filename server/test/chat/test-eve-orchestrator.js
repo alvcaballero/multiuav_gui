@@ -182,6 +182,55 @@ describe('EveOrchestrator.respondToInput', () => {
       ['post', 'relay.ensure']
     );
   });
+
+  it('accepts freeform text answers for open questions without optionId, and never for tool approvals', async () => {
+    const question = normalizeInteraction({
+      interactionId: 'q-1',
+      subject: { turnId: 'turn_0' },
+      request: {
+        kind: 'question',
+        prompt: 'What altitude should we inspect at?',
+        allowFreeform: true,
+        options: [],
+      },
+    });
+    deps.store = { load: async () => ({ agent: 'assistant', sessionId: 'wrun_1', turn: { pending: [question] } }) };
+
+    // Blank freeform text is rejected
+    const blank = await EveOrchestrator.respondToInput(CHAT, [{ requestId: 'q-1', text: '   ' }]);
+    assert.deepEqual(blank.stale, [{ requestId: 'q-1', reason: 'invalid_option' }]);
+    assert.deepEqual(log, []);
+
+    // Non-empty freeform text is delivered with no optionId and no flight audit
+    const ok = await EveOrchestrator.respondToInput(CHAT, [{ requestId: 'q-1', text: '  40 m AGL  ' }]);
+    assert.deepEqual(ok.sent, ['q-1']);
+    assert.deepEqual(log, [['post', 'wrun_1', [{ requestId: 'q-1', text: '40 m AGL' }]], ['relay.ensure']]);
+  });
+
+  it('refuses bare freeform text on a tool-approval even if allowFreeform is set', async () => {
+    const approval = normalizeInteraction(
+      {
+        interactionId: 'a-1',
+        subject: { callId: 'call-1' },
+        request: {
+          kind: 'approval',
+          prompt: 'Approve start_mission?',
+          allowFreeform: true,
+          options: [
+            { id: 'approve', label: 'Approve' },
+            { id: 'deny', label: 'Deny' },
+          ],
+        },
+      },
+      { 'call-1': { name: 'multiuav-gcs__start_mission', input: { deviceId: 1 } } }
+    );
+    deps.store = { load: async () => ({ agent: 'assistant', sessionId: 'wrun_1', turn: { pending: [approval] } }) };
+
+    const result = await EveOrchestrator.respondToInput(CHAT, [{ requestId: 'a-1', text: 'yes go ahead' }]);
+    assert.deepEqual(result.sent, []);
+    assert.deepEqual(result.stale, [{ requestId: 'a-1', reason: 'invalid_option' }]);
+    assert.deepEqual(log, []);
+  });
 });
 
 describe('EveOrchestrator.getPendingApprovals', () => {
@@ -212,9 +261,10 @@ describe('EveOrchestrator.getTurnStatus', () => {
     return EveOrchestrator.getTurnStatus(CHAT);
   };
 
-  it('says how the last turn ended, with the reason and the session', async (t) => {
+  it('says how the last turn ended, with the reason, activity, and session', async (t) => {
     assert.deepEqual(await statusWith(t, { turn: { phase: 'failed', error: 'model overloaded' } }), {
       status: 'error',
+      activity: { phase: 'idle', label: null },
       error: 'model overloaded',
       agent: 'planner_sandbox',
       sessionId: 'session_1',
@@ -227,6 +277,17 @@ describe('EveOrchestrator.getTurnStatus', () => {
     ]) {
       assert.equal((await statusWith(t, { turn: { phase } })).status, status);
     }
+  });
+
+  it('reports running/planning activity so the client can rehydrate it after a reload', async (t) => {
+    const planning = await statusWith(t, {
+      turn: { phase: 'running', tasks: { t1: 'planner_sandbox' } },
+    });
+    assert.equal(planning.status, 'running');
+    assert.deepEqual(planning.activity, { phase: 'planning', label: 'planner_sandbox' });
+
+    const waiting = await statusWith(t, { turn: { phase: 'awaiting_input' } });
+    assert.deepEqual(waiting.activity, { phase: 'awaiting_input', label: null });
   });
 
   it('is idle when nothing was ever sent', async (t) => {

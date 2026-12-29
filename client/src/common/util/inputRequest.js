@@ -12,16 +12,38 @@ const LEGACY_OPTIONS = [
   { id: 'deny', label: 'Deny' },
 ];
 
+/** A request that arms an aircraft is shown in red; a session limit or a question is not an alarm. */
+export const isFlightApproval = (request) =>
+  (request.kind ?? 'tool-approval') === 'tool-approval' && Boolean(request.action);
+
+/**
+ * Whether the operator may reply with freeform text (`{ requestId, text }`, no `optionId`).
+ * Never true for a flight tool approval: those only accept explicit buttons (or "Do this instead…",
+ * which still sends the rejection optionId).
+ */
+export const allowsFreeform = (request) =>
+  Boolean(request) &&
+  !isFlightApproval(request) &&
+  (Boolean(request.allowFreeform) ||
+    (request.kind === 'question' &&
+      Array.isArray(request.options) &&
+      request.options.length === 0));
+
 /** What the operator can answer with. A request from before `options` existed gets the legacy pair. */
-export const optionsOf = (request) => (request.options?.length ? request.options : LEGACY_OPTIONS);
+export const optionsOf = (request) => {
+  if (Array.isArray(request?.options)) {
+    if (request.options.length > 0) return request.options;
+    if (allowsFreeform(request)) return [];
+  }
+  return LEGACY_OPTIONS;
+};
 
 /**
  * The first option is the affirmative one in every request the servers send (approve / continue);
- * the rest are ways to say no. The card makes the first one the button that acts at once and gives
- * the others a confirmation step with an optional reason.
+ * the rest are ways to say no. For a pure freeform question with no options, `affirmative` is null.
  */
 export const splitOptions = (request) => {
-  const [affirmative, ...negatives] = optionsOf(request);
+  const [affirmative = null, ...negatives] = optionsOf(request);
   return { affirmative, negatives };
 };
 
@@ -42,21 +64,21 @@ export const secondsLeft = (expiresAt, now = Date.now()) =>
 export const formatCountdown = (seconds) =>
   `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
-/** A request that arms an aircraft is shown in red; a session limit or a question is not an alarm. */
-export const isFlightApproval = (request) =>
-  (request.kind ?? 'tool-approval') === 'tool-approval' && Boolean(request.action);
-
 /**
  * What the transcript says happened to a request, from what the server reports and what the operator
  * pressed. The server wins when the request never took (expired / invalid); otherwise the operator's
- * own answer, which is the only place a "do this instead" shows (it is a rejection with a text).
- * @returns {'approved' | 'rejected' | 'redirected' | 'expired' | 'invalid'}
+ * own answer, which is the only place a "do this instead" or freeform reply shows.
+ * @returns {'approved' | 'rejected' | 'redirected' | 'answered' | 'expired' | 'invalid'}
  */
 export const resolvedOutcome = (serverOutcome, answer) => {
   if (serverOutcome === 'expired' || serverOutcome === 'invalid') return serverOutcome;
   if (answer) {
+    if (answer.optionId == null && answer.text) return 'answered';
     if (answer.optionId === 'approve') return 'approved';
-    return answer.text ? 'redirected' : 'rejected';
+    if (answer.optionId === 'deny' || answer.optionId === 'cancel') {
+      return answer.text ? 'redirected' : 'rejected';
+    }
+    return answer.text ? 'redirected' : 'answered';
   }
   return serverOutcome === 'approved' ? 'approved' : 'rejected';
 };

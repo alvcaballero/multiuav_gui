@@ -162,6 +162,7 @@ describe('Eve child sessions through the bridge and SQL history', () => {
         chatId: chat.id,
         engine: 'eve',
         status: 'done',
+        activity: { phase: 'idle', label: null },
         error: null,
         agent: 'planner_tools',
         sessionId: 'session_usage',

@@ -13,7 +13,7 @@ import {
 } from '../chatEvents.js';
 import { EveDefaultAgent } from '../../../config/config.js';
 import { chatLogger } from '../../../common/logger.js';
-import { APPROVE_OPTION_ID, statusOfPhase, TURN_PHASE } from './eveEvents.js';
+import { APPROVE_OPTION_ID, activityOf, statusOfPhase, TURN_PHASE } from './eveEvents.js';
 import { createHash } from 'node:crypto';
 
 /**
@@ -169,7 +169,20 @@ export class EveOrchestrator {
     const stored = sessionId ? statusOfPhase(turn?.phase) : 'idle';
     const working = sending.has(chatId) || deps.relay.isRunning(chatId);
     const status = working && !(parentChatId && stored === 'waiting') ? 'running' : stored;
-    return { status, error: status === 'error' ? (turn?.error ?? null) : null, agent: agentName, sessionId };
+    let activity = { phase: 'idle', label: null };
+    if (status === 'running') {
+      const fromTurn = turn ? activityOf(turn) : activity;
+      activity = fromTurn.phase === 'idle' ? { phase: 'running', label: null } : fromTurn;
+    } else if (status === 'waiting') {
+      activity = { phase: 'awaiting_input', label: null };
+    }
+    return {
+      status,
+      activity,
+      error: status === 'error' ? (turn?.error ?? null) : null,
+      agent: agentName,
+      sessionId,
+    };
   }
 
   /**
@@ -254,11 +267,28 @@ export class EveOrchestrator {
     const stale = [];
     for (const { requestId, optionId, text } of responses ?? []) {
       const request = open.get(requestId);
+      const trimmedText = typeof text === 'string' ? text.trim() : '';
+      // Flight tool approvals NEVER accept bare freeform text: they always require an explicit optionId.
+      const allowsFreeform =
+        Boolean(request) &&
+        request.kind !== 'tool-approval' &&
+        (Boolean(request.allowFreeform) || request.options.length === 0);
+      const validOption = optionId !== undefined && Boolean(request?.options.some((option) => option.id === optionId));
+      const validFreeform = optionId === undefined && allowsFreeform && trimmedText.length > 0;
+
       if (!request) stale.push({ requestId, reason: 'stale' });
       else if (inFlight.has(requestId)) stale.push({ requestId, reason: 'already_answered' });
-      else if (!request.options.some((option) => option.id === optionId))
-        stale.push({ requestId, reason: 'invalid_option' });
-      else valid.push({ request, response: { requestId, optionId, ...(text ? { text } : {}) } });
+      else if (!validOption && !validFreeform) stale.push({ requestId, reason: 'invalid_option' });
+      else {
+        valid.push({
+          request,
+          response: {
+            requestId,
+            ...(optionId !== undefined ? { optionId } : {}),
+            ...(trimmedText ? { text: trimmedText } : {}),
+          },
+        });
+      }
     }
     if (valid.length === 0) return { sent: [], stale };
 

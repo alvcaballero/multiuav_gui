@@ -3,7 +3,7 @@ import { useSelector, useDispatch } from 'react-redux';
 import { chatActions } from '../../store';
 import { sendChatMessage } from '../../common/util/sendChatMessage';
 import { cancelChatMessage } from '../../common/util/cancelChatMessage';
-import { fetchPendingApprovals } from '../../common/util/toolApproval';
+import { fetchChatStatus, fetchPendingApprovals } from '../../common/util/toolApproval';
 import { createChatBody, resolveDraftAgent, sameAgent } from '../../common/util/chatAgents';
 import { eveModelLabel } from '../../common/util/chatUsage';
 import useChatUsage from './useChatUsage';
@@ -171,6 +171,25 @@ const useChatLogic = (open = true, options = {}) => {
       );
     } catch (error) {
       console.error('Error loading pending approvals:', error);
+    }
+
+    // Rehydrate busy/activity for an eve turn still running when the page was reloaded or switched.
+    try {
+      const status = await fetchChatStatus(chatId);
+      if (status) {
+        dispatch(chatActions.setChatBusy({ chatId, busy: status.status === 'running' }));
+        if (status.activity) {
+          dispatch(
+            chatActions.setChatActivity({
+              chatId,
+              phase: status.activity.phase,
+              label: status.activity.label ?? null,
+            }),
+          );
+        }
+      }
+    } catch (error) {
+      console.error('Error loading chat status:', error);
     }
   };
 
@@ -346,6 +365,42 @@ const useChatLogic = (open = true, options = {}) => {
   useEffect(() => {
     if (open) fetchAvailableChats();
   }, [open, fetchAvailableChats]);
+
+  // Re-sync live turn status & pending approvals when the panel opens on an already-selected eve chat
+  // (e.g., after closing/reopening the drawer or reconnecting while a turn was in progress).
+  useEffect(() => {
+    if (!open || !activeChatId || activeEngine !== 'eve') return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const [status, requests] = await Promise.all([
+          fetchChatStatus(activeChatId),
+          fetchPendingApprovals(activeChatId),
+        ]);
+        if (cancelled) return;
+        dispatch(chatActions.setPendingApprovals({ chatId: activeChatId, requests }));
+        if (status) {
+          dispatch(
+            chatActions.setChatBusy({ chatId: activeChatId, busy: status.status === 'running' }),
+          );
+          if (status.activity) {
+            dispatch(
+              chatActions.setChatActivity({
+                chatId: activeChatId,
+                phase: status.activity.phase,
+                label: status.activity.label ?? null,
+              }),
+            );
+          }
+        }
+      } catch (error) {
+        console.error('Error syncing eve chat status:', error);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, activeChatId, activeEngine, dispatch]);
 
   // A subagent is spawned and finishes in the middle of a turn: look again when the thread moves,
   // and keep looking while one is running (its state is the one thing that changes without a message).

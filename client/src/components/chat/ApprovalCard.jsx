@@ -9,6 +9,7 @@ import { chatActions } from '../../store/chat';
 import { sendToolApprovalResponse } from '../../common/util/toolApproval';
 import { paramRows, formatTimestamp } from '../../common/util/chatMessage';
 import {
+  allowsFreeform,
   formatCountdown,
   isFlightApproval,
   isTimed,
@@ -45,6 +46,7 @@ const ApprovalCard = ({ request, chatId }) => {
   const [remaining, setRemaining] = useState(() => (timed ? secondsLeft(request.expiresAt) : null));
   const [instead, setInstead] = useState(false);
   const [instruction, setInstruction] = useState('');
+  const [freeform, setFreeform] = useState('');
   const [answered, setAnswered] = useState(false);
   const [error, setError] = useState(null);
   // Why the server could not take the answer (it could not record or deliver it). While it is set
@@ -60,6 +62,7 @@ const ApprovalCard = ({ request, chatId }) => {
 
   const expired = timed && remaining === 0;
   const isTool = isFlightApproval(request);
+  const canFreeform = allowsFreeform(request);
   const { affirmative, negatives } = splitOptions(request);
   const [reject, ...otherNegatives] = negatives;
   const rows = isTool ? paramRows(request.action?.input) : [];
@@ -74,9 +77,12 @@ const ApprovalCard = ({ request, chatId }) => {
     );
     dispatch(chatActions.noteApprovalAnswer({ requestId: request.requestId, optionId, text }));
     try {
-      sendToolApprovalResponse(chatId, [
-        { requestId: request.requestId, optionId, text: text || undefined },
-      ]);
+      const payload = {
+        requestId: request.requestId,
+        ...(optionId !== undefined ? { optionId } : {}),
+        ...(text ? { text } : {}),
+      };
+      sendToolApprovalResponse(chatId, [payload]);
       // The legacy engine takes the answer synchronously, so its card goes at once. An eve card
       // stays until eve confirms (`resolved`): if the server cannot record or deliver the answer
       // it says so (`failure`), and a card that already vanished would leave the operator
@@ -93,6 +99,11 @@ const ApprovalCard = ({ request, chatId }) => {
   };
 
   const sendInstead = () => respond(reject.id, instruction.trim());
+  const sendFreeform = () => {
+    const trimmed = freeform.trim();
+    if (!trimmed) return;
+    respond(undefined, trimmed);
+  };
 
   return (
     <Box
@@ -220,45 +231,81 @@ const ApprovalCard = ({ request, chatId }) => {
           </Box>
         </Box>
       ) : (
-        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
-          <Button
-            variant="contained"
-            color="success"
-            disabled={sending}
-            onClick={() => respond(affirmative.id)}
-            startIcon={<CheckIcon sx={{ fontSize: 14 }} />}
-          >
-            {isTool ? 'Approve' : affirmative.label}
-          </Button>
-          {reject && (
-            <Button
-              variant="outlined"
-              disabled={sending}
-              onClick={() => respond(reject.id)}
-              sx={rejectSx}
-            >
-              {isTool ? 'Reject' : reject.label}
-            </Button>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+          {affirmative && (
+            <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+              <Button
+                variant="contained"
+                color="success"
+                disabled={sending}
+                onClick={() => respond(affirmative.id)}
+                startIcon={<CheckIcon sx={{ fontSize: 14 }} />}
+              >
+                {isTool ? 'Approve' : affirmative.label}
+              </Button>
+              {reject && (
+                <Button
+                  variant="outlined"
+                  disabled={sending}
+                  onClick={() => respond(reject.id)}
+                  sx={rejectSx}
+                >
+                  {isTool ? 'Reject' : reject.label}
+                </Button>
+              )}
+              {otherNegatives.map((option) => (
+                <Button
+                  key={option.id}
+                  variant="outlined"
+                  disabled={sending}
+                  onClick={() => respond(option.id)}
+                  sx={rejectSx}
+                >
+                  {option.label}
+                </Button>
+              ))}
+              {isTool && reject && (
+                <Button
+                  disabled={sending}
+                  onClick={() => setInstead(true)}
+                  startIcon={<SubdirectoryArrowRightIcon sx={{ fontSize: 14 }} />}
+                >
+                  Do this instead…
+                </Button>
+              )}
+            </Box>
           )}
-          {otherNegatives.map((option) => (
-            <Button
-              key={option.id}
-              variant="outlined"
-              disabled={sending}
-              onClick={() => respond(option.id)}
-              sx={rejectSx}
-            >
-              {option.label}
-            </Button>
-          ))}
-          {isTool && reject && (
-            <Button
-              disabled={sending}
-              onClick={() => setInstead(true)}
-              startIcon={<SubdirectoryArrowRightIcon sx={{ fontSize: 14 }} />}
-            >
-              Do this instead…
-            </Button>
+          {canFreeform && (
+            <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-end' }}>
+              <TextField
+                id={`freeform-${request.requestId}`}
+                multiline
+                minRows={1}
+                maxRows={4}
+                fullWidth
+                size="small"
+                disabled={sending}
+                placeholder={affirmative ? 'Or type your own answer…' : 'Type your answer…'}
+                value={freeform}
+                onChange={(event) => setFreeform(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    sendFreeform();
+                  }
+                }}
+                slotProps={{ input: { sx: { fontSize: 13, bgcolor: 'background.paper' } } }}
+              />
+              <Button
+                size="small"
+                variant="contained"
+                disabled={sending || !freeform.trim()}
+                onClick={sendFreeform}
+                sx={{ flexShrink: 0 }}
+              >
+                Send reply
+              </Button>
+            </Box>
           )}
         </Box>
       )}
@@ -270,6 +317,7 @@ const RESOLVED_TEXT = {
   approved: 'approved by you',
   rejected: 'rejected by you · not sent',
   redirected: 'replaced by your instruction',
+  answered: 'answered by you',
   expired: 'expired · not sent',
   invalid: 'not accepted · not sent',
 };
@@ -277,6 +325,7 @@ const RESOLVED_TEXT = {
 // Green when it went through, red when it was refused, amber for what changed course or did not take.
 const RESOLVED_LOOK = {
   approved: { border: 'success.border', bg: 'success.tint' },
+  answered: { border: 'primary.200', bg: 'primary.100' },
   rejected: { border: 'error.rowBorder', bg: 'error.tint' },
   default: { border: 'warning.border', bg: 'warning.tint' },
 };

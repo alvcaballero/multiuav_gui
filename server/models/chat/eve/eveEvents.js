@@ -452,7 +452,7 @@ export function reduceEvent(state, event) {
 export function activityOf(state) {
   if (state.phase === TURN_PHASE.AWAITING_INPUT) return { phase: 'awaiting_input', label: null };
   if (state.phase !== TURN_PHASE.RUNNING) return { phase: 'idle', label: null };
-  const tasks = Object.values(state.tasks);
+  const tasks = Object.values(state.tasks ?? {});
   if (tasks.length > 0) return { phase: 'planning', label: tasks[0] };
   return { phase: 'running', label: null };
 }
