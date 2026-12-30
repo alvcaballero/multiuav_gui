@@ -64,7 +64,7 @@ const Navbar = React.memo(
       {
         title: 'View',
         submenu: [
-          { title: 'Geofrences', action: () => navigate('/geofences') },
+          { title: 'Geofences', action: () => navigate('/settings/geofences') },
           { title: 'add elements', input: (e) => loadElements(e), type: '.kml' },
           { title: 'Camera view', action: () => navigate('/camera') },
           { title: '3D view', action: () => navigate('/3Dview') },

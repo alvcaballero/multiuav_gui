@@ -27,8 +27,7 @@ const SettingsDevicesPageEdit = lazy(() => import('./settings/SettingsDevicesPag
 const SettingsElementTypesPage = lazy(() => import('./settings/SettingsElementTypesPage'));
 const SettingsElementTypesPageEdit = lazy(() => import('./settings/SettingsElementTypesPageEdit'));
 const SettingsDeviceModelsPage = lazy(() => import('./settings/SettingsDeviceModelsPage'));
-const GeofencesPage = lazy(() => import('./pages/other/GeofencesPage'));
-const GeofencePage = lazy(() => import('./settings/GeofencePage'));
+const GeofencesPage = lazy(() => import('./settings/GeofencesPage'));
 const ChatPage = lazy(() => import('./pages/ChatPage'));
 const MainPage3D = lazy(() => import('./pages/MainPage3D'));
 const DevicePage3D = lazy(() => import('./pages/DevicePage3D'));
@@ -90,7 +89,7 @@ const Navigation = () => {
 
           <Route path="replay" element={<ReplayPage />} />
           <Route path="topics" element={<TopicsPage />} />
-          <Route path="geofences" element={<GeofencesPage />} />
+          <Route path="geofences" element={<Navigate to="/settings/geofences" replace />} />
 
           <Route path="event/:id" element={<EventsPage />} />
 
@@ -104,7 +103,7 @@ const Navigation = () => {
             <Route path="elementTypes/new" element={<SettingsElementTypesPageEdit />} />
             <Route path="elementTypes/:id" element={<SettingsElementTypesPageEdit />} />
             <Route path="deviceModels" element={<SettingsDeviceModelsPage />} />
-            <Route path="geofence/:id" element={<GeofencePage />} />
+            <Route path="geofences" element={<GeofencesPage />} />
           </Route>
 
           <Route path="reports">

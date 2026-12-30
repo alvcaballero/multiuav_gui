@@ -18,6 +18,7 @@ import { Menu } from '../components/layout/Menu';
 import { MapMissions } from '../map/mission/MapMissions';
 import MapPositions from '../map/devices/MapPositions';
 import MapMarkersCreate from '../map/draw/MapMarkersCreate';
+import MapGeofence from '../map/environment/MapGeofence';
 import MapScale from '../map/controls/MapScale';
 import MapDefaultCamera from '../map/controls/MapDefaultCamera';
 import MapMissionHome from '../map/mission/MapMissionHome';
@@ -268,6 +269,7 @@ const PlanningPage = () => {
   const mapViewport = (
     <Box sx={{ position: 'relative', flex: 1, minWidth: 0, height: '100%' }}>
       <MapView>
+        <MapGeofence />
         <MapMissions routes={routeMission} layerTitle="Mission" />
         <MapMarkersCreate
           markers={markers}

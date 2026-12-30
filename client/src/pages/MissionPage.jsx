@@ -15,6 +15,7 @@ import { Menu } from '../components/layout/Menu';
 import { MapMissionsCreate } from '../map/draw/MapMissionsCreate';
 import MapPositions from '../map/devices/MapPositions';
 import MapMarkers from '../map/environment/MapMarkers';
+import MapGeofence from '../map/environment/MapGeofence';
 
 import Scene3DCanvas from '../scene3d/Scene3DCanvas';
 import MissionPanel from '../components/mission/MissionPanel';
@@ -88,6 +89,7 @@ const MissionPage = () => {
     <Box sx={{ position: 'relative', flex: 1, minWidth: 0, height: '100%' }}>
       <MapView>
         <MapMarkers markers={markers} />
+        <MapGeofence />
         <MapDefaultCamera />
         <MapMissionHome />
         <MapMissionsCreate />

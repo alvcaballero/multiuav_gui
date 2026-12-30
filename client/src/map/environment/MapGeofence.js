@@ -5,7 +5,8 @@ import { map } from '../core/mapInstance';
 import { findFonts, geofenceToFeature } from '../core/mapUtil';
 import { useAttributePreference } from '../../common/util/preferences';
 
-const MapGeofence = () => {
+/** The editor passes `excludeId` (the one drawn by draw) and `preview` (an unsaved circle). */
+const MapGeofence = ({ excludeId, preview }) => {
   const id = useId();
 
   const theme = useTheme();
@@ -82,14 +83,16 @@ const MapGeofence = () => {
 
   useEffect(() => {
     if (mapGeofences) {
+      const shown = Object.values(geofences).filter(
+        (geofence) => !geofence.attributes?.hide && geofence.id !== excludeId,
+      );
+      if (preview) shown.push(preview);
       map.getSource(id)?.setData({
         type: 'FeatureCollection',
-        features: Object.values(geofences).flatMap((geofence) =>
-          geofence.attributes.hide ? [] : [geofenceToFeature(theme, geofence)],
-        ),
+        features: shown.map((geofence) => geofenceToFeature(theme, geofence)),
       });
     }
-  }, [mapGeofences, geofences, id, theme]);
+  }, [mapGeofences, geofences, id, theme, excludeId, preview]);
 
   return null;
 };

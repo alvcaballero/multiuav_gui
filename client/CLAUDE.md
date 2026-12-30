@@ -46,7 +46,7 @@ client/
     │   │                   #   subscribes those, so offering them was a message that could not arrive. The lidar
     │   │                   #   cloud arrives as a summary without its `data` (server/CLAUDE.md › on-demand slots)
     │   ├── reports/        # EventsPage, Mission*Report*Page, missionDetailReport/ (its sections)
-    │   └── other/          # GeofencesPage (+GeofencesList), ReplayPage, TopicsPage (+SquareMove), MissionPageTest
+    │   └── other/          # ReplayPage, TopicsPage (+SquareMove), MissionPageTest
     ├── components/         # Feature components, grouped by domain
     │   ├── chat/           # ChatDrawer, ChatPanel, ChatThread, ApprovalCard, ToolCallRow, ChatInput, useChatLogic, chatTheme
     │   ├── devices/        # DeviceList, DeviceRow, StatusCard, AddDevice (dialog), DeviceCameraEditor, DeviceFilesEditor
@@ -120,7 +120,9 @@ client/
     │   │                   #   each command come from GET /api/commands/types (server command_schema.yaml)
     │   ├── layout/         # Navbar, Navbar2, MainToolbar, Menu, MenuItems, menu/ (popovers)
     │   └── planning/       # PlanningToolbar, ElementsTab, PlanningTab, SettingsTab, BaseList, ElementList
-    ├── settings/           # Settings pages (devices, categories, element types, geofence)
+    ├── settings/           # Settings pages (devices, categories, element types, geofences). GeofencesPage is list,
+    │                       #   form and map on ONE screen: a draft, nothing saved before Save. Geofences are drawn on
+    │                       #   the maps only: no flight is checked against them (TODO.md)
     ├── map/                # Map rendering (MapLibre GL): controls, core, devices, draw, environment, mission, transform
     ├── scene3d/            # 3D visualization (React Three Fiber)
     ├── common/             # Shared by several features — same idea as traccar-web's `common/`

@@ -1,15 +1,12 @@
 import '@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw.css';
 import * as maplibregl from 'maplibre-gl';
 import MapboxDraw from '@mapbox/mapbox-gl-draw';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useState } from 'react';
 
-import { useDispatch, useSelector } from 'react-redux';
-import { useNavigate } from 'react-router-dom';
 import { useTheme } from '@mui/material/styles';
 import { map } from '../core/mapInstance';
-import { findFonts, geofenceToFeature, geometryToArea } from '../core/mapUtil';
-import { errorsActions, geofencesActions } from '../../store';
-import { useCatchCallback } from '../../reactHelper';
+import { geofenceToFeature, geometryToArea } from '../core/mapUtil';
+import { isCircleArea } from '../../common/util/geofenceArea';
 import drawTheme from './theme';
 
 // mapbox-gl-draw looks its DOM up by Mapbox's class names; these remap them onto
@@ -21,166 +18,98 @@ MapboxDraw.constants.classes.CONTROL_BASE = 'maplibregl-ctrl';
 MapboxDraw.constants.classes.CONTROL_PREFIX = 'maplibregl-ctrl-';
 MapboxDraw.constants.classes.CONTROL_GROUP = 'maplibregl-ctrl-group';
 
-const MapGeofenceEdit = ({ selectedGeofenceId }) => {
+/**
+ * The shape being edited, and nothing else: it saves nothing, it reports what the operator does.
+ * `drawing` is what the next clicks create ('polygon' | 'circle' | null). A circle is not drawn here
+ * (draw has no circles): only its center is picked, MapGeofence paints it.
+ * `focus` is `{ area }`, a new object each time the camera has to go to a shape.
+ */
+const MapGeofenceEdit = ({ area, drawing, focus, onArea, onCenter }) => {
   const theme = useTheme();
-  const dispatch = useDispatch();
-  const navigate = useNavigate();
 
-  const draw = useMemo(
+  // No controls: the buttons are in the side panel, with their names written
+  const [draw] = useState(
     () =>
-      new MapboxDraw({
-        displayControlsDefault: false,
-        controls: {
-          polygon: true,
-          line_string: true,
-          trash: true,
-        },
-        userProperties: true,
-        styles: [
-          ...drawTheme,
-          {
-            id: 'gl-draw-title',
-            type: 'symbol',
-            filter: ['all'],
-            layout: {
-              'text-field': '{user_name}',
-              'text-font': findFonts(map),
-              'text-size': 12,
-            },
-            paint: {
-              'text-halo-color': 'white',
-              'text-halo-width': 1,
-            },
-          },
-        ],
-      }),
-    [],
+      new MapboxDraw({ displayControlsDefault: false, userProperties: true, styles: drawTheme }),
   );
 
-  const geofences = useSelector((state) => state.geofences.items);
-
-  const refreshGeofences = useCatchCallback(async () => {
-    const response = await fetch('/api/geofences');
-    if (response.ok) {
-      dispatch(geofencesActions.refresh(await response.json()));
-    } else {
-      throw Error(await response.text());
-    }
-  }, [dispatch]);
-
   useEffect(() => {
-    refreshGeofences();
-
-    map.addControl(draw, 'top-left');
+    map.addControl(draw);
     return () => map.removeControl(draw);
-  }, [refreshGeofences, draw]);
+  }, [draw]);
 
   useEffect(() => {
-    const listener = async (event) => {
-      const feature = event.features[0];
-      const newItem = { name: 'Geofence', area: geometryToArea(feature.geometry) };
+    const created = (event) => {
+      const [feature] = event.features;
+      // dropped here and loaded again from `area`, which opens it for vertex editing
       draw.delete(feature.id);
-      try {
-        const response = await fetch('/api/geofences', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(newItem),
-        });
-        if (response.ok) {
-          const item = await response.json();
-          navigate(`/settings/geofence/${item.id}`);
-        } else {
-          throw Error(await response.text());
-        }
-      } catch (error) {
-        dispatch(errorsActions.push(error.message));
-      }
+      onArea(geometryToArea(feature.geometry));
     };
+    const updated = (event) => onArea(geometryToArea(event.features[0].geometry));
 
-    map.on('draw.create', listener);
-    return () => map.off('draw.create', listener);
-  }, [dispatch, navigate, draw]);
+    map.on('draw.create', created);
+    map.on('draw.update', updated);
+    return () => {
+      map.off('draw.create', created);
+      map.off('draw.update', updated);
+    };
+  }, [draw, onArea]);
 
   useEffect(() => {
-    const listener = async (event) => {
-      const feature = event.features[0];
-      try {
-        const response = await fetch(`/api/geofences/${feature.id}`, { method: 'DELETE' });
-        if (response.ok) {
-          refreshGeofences();
-        } else {
-          throw Error(await response.text());
-        }
-      } catch (error) {
-        dispatch(errorsActions.push(error.message));
+    const shape = area && !isCircleArea(area) ? area : null;
+
+    const load = (force) => {
+      if (shape) {
+        const [current] = draw.getAll().features;
+        // the change came from the map itself: reloading would drop the selection
+        if (!force && current && geometryToArea(current.geometry) === shape) return;
       }
-    };
-
-    map.on('draw.delete', listener);
-    return () => map.off('draw.delete', listener);
-  }, [dispatch, refreshGeofences]);
-
-  useEffect(() => {
-    const listener = async (event) => {
-      const feature = event.features[0];
-      const item = Object.values(geofences).find((i) => i.id === feature.id);
-      if (item) {
-        const updatedItem = { ...item, area: geometryToArea(feature.geometry) };
-        try {
-          const response = await fetch(`/api/geofences/${feature.id}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(updatedItem),
-          });
-          if (response.ok) {
-            refreshGeofences();
-          } else {
-            throw Error(await response.text());
-          }
-        } catch (error) {
-          dispatch(errorsActions.push(error.message));
-        }
-      }
-    };
-
-    map.on('draw.update', listener);
-    return () => map.off('draw.update', listener);
-  }, [dispatch, geofences, refreshGeofences]);
-
-  useEffect(() => {
-    const loadIntoDraw = () => {
+      draw.changeMode('simple_select');
       draw.deleteAll();
-      Object.values(geofences).forEach((geofence) => {
-        draw.add(geofenceToFeature(theme, geofence));
-      });
+      if (shape) {
+        const [featureId] = draw.add(geofenceToFeature(theme, { area: shape }));
+        draw.changeMode('direct_select', { featureId });
+      } else if (drawing === 'polygon' && !area) {
+        draw.changeMode('draw_polygon');
+      }
     };
 
-    loadIntoDraw();
+    load(false);
 
     // Under maplibre-gl v6 the features draw pushes before the style has settled are
-    // accepted by the source and then never turned into tiles: draw holds them, the
-    // source reports them, and nothing is ever drawn. Re-applying once the map goes
-    // idle re-sends the same data through a source that is ready to parse it.
-    if (map.loaded() && map.isStyleLoaded()) return undefined;
-    map.once('idle', loadIntoDraw);
-    return () => map.off('idle', loadIntoDraw);
-  }, [geofences, draw, theme]);
+    // accepted by the source and never drawn. Re-applying once the map goes idle
+    // re-sends them through a source that is ready to parse them.
+    if (!shape || (map.loaded() && map.isStyleLoaded())) return undefined;
+    const reload = () => load(true);
+    map.once('idle', reload);
+    return () => map.off('idle', reload);
+  }, [draw, area, drawing, theme]);
 
   useEffect(() => {
-    if (selectedGeofenceId) {
-      const feature = draw.get(selectedGeofenceId);
-      let { coordinates } = feature.geometry;
-      if (Array.isArray(coordinates[0][0])) {
-        [coordinates] = coordinates;
-      }
-      const bounds = coordinates.reduce(
-        (bounds, coordinate) => bounds.extend(coordinate),
-        new maplibregl.LngLatBounds(coordinates[0], coordinates[1]),
-      );
-      const canvas = map.getCanvas();
-      map.fitBounds(bounds, { padding: Math.min(canvas.width, canvas.height) * 0.1 });
-    }
-  }, [selectedGeofenceId, draw]);
+    if (drawing !== 'circle') return undefined;
+    const place = ({ lngLat }) => onCenter({ latitude: lngLat.lat, longitude: lngLat.lng });
+    const canvas = map.getCanvas();
+    canvas.style.cursor = 'crosshair';
+    map.once('click', place);
+    return () => {
+      canvas.style.cursor = '';
+      map.off('click', place);
+    };
+  }, [drawing, onCenter]);
+
+  useEffect(() => {
+    if (!focus?.area) return;
+    const { geometry } = geofenceToFeature(theme, { area: focus.area });
+    const points = geometry.type === 'Polygon' ? geometry.coordinates[0] : geometry.coordinates;
+    const bounds = points.reduce(
+      (result, point) => result.extend(point),
+      new maplibregl.LngLatBounds(),
+    );
+    const canvas = map.getCanvas();
+    map.fitBounds(bounds, { padding: Math.min(canvas.clientWidth, canvas.clientHeight) * 0.1 });
+    // the theme only colours the feature: a theme change must not move the camera
+    // eslint-disable-next-line @eslint-react/exhaustive-deps
+  }, [focus]); // oxlint-disable-line react-doctor/exhaustive-deps
 
   return null;
 };

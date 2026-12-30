@@ -23,7 +23,7 @@ activos: `docs/plans/`.
 
 ## Server — Misiones
 
-- [ ] **Geofences no-fly** (2D, cualquier altura): validador, preflight, planners, editor y alerta en vuelo
+- [ ] **Geofences no-fly** (2D, cualquier altura): validador, preflight, planners y alerta en vuelo (hoy solo se dibujan)
 - [ ] **ExtApp (acordar)**: lat/lon cruzadas en `/drones/mission/start`; no se le avisa de error, rechazo ni vencimiento; sin reintento; `all ok` a lo rechazado
 - [ ] **Schedules**: volar `autoLaunch`, replan y aprobación; `far` no se puede saltar; un plan lanzado a mano sale `manual`
 - [ ] **Velocidad por waypoint en el M300**: medir qué tramo controla y confirmar `use_local_cruise_vel`
