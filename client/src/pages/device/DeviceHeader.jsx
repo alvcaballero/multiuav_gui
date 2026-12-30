@@ -13,7 +13,7 @@ import {
 import { reconcileDeviceState } from '../../common/util/deviceState';
 import { effectiveTaskStyle } from '../../common/util/styles/missionStatus';
 import { blink } from './animations';
-import { batterySeverity } from '../../common/util/deviceHealth';
+import { batteryVisualSeverity } from '../../common/util/deviceHealth';
 
 const useStyles = makeStyles()((theme) => ({
   root: {
@@ -92,7 +92,7 @@ const useStyles = makeStyles()((theme) => ({
 }));
 
 const batteryColor = (level) => {
-  const severity = batterySeverity(level);
+  const severity = batteryVisualSeverity(level);
   return severity === 'error' || severity === 'warning' ? severity : null;
 };
 

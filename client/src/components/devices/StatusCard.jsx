@@ -41,7 +41,7 @@ import CommandCard from '../commands/CommandCard';
 import { CommandType } from '../../common/util/commandTypes';
 import { getStatusColor } from '../../common/util/formatter';
 import { flightHoldReason } from '../../common/util/vehicleState';
-import { batterySeverity } from '../../common/util/deviceHealth';
+import { batteryVisualSeverity } from '../../common/util/deviceHealth';
 import { reconcileDeviceState } from '../../common/util/deviceState';
 import { effectiveTaskStyle, TASK_ANOMALY_LABEL } from '../../common/util/styles/missionStatus';
 import { selectDeviceMission } from '../../pages/device/useDeviceCapabilities';
@@ -256,7 +256,7 @@ const StatusRow = ({ name, content, classes }) => (
 );
 
 const batteryColor = (level) => {
-  const severity = batterySeverity(level);
+  const severity = batteryVisualSeverity(level);
   return severity ? `${severity}.main` : 'text.primary';
 };
 

@@ -1,30 +1,29 @@
 import React, { useMemo } from 'react';
 import { useDispatch, useSelector, shallowEqual } from 'react-redux';
-import {
-  IconButton,
-  Tooltip,
-  Avatar,
-  ListItemAvatar,
-  ListItemText,
-  ListItemButton,
-  Typography,
-} from '@mui/material';
+import { Avatar, Badge, ListItemButton, Tooltip, Typography } from '@mui/material';
 import BatteryFullIcon from '@mui/icons-material/BatteryFull';
 import BatteryChargingFullIcon from '@mui/icons-material/BatteryChargingFull';
+import Battery80Icon from '@mui/icons-material/Battery80';
+import BatteryCharging80Icon from '@mui/icons-material/BatteryCharging80';
 import Battery60Icon from '@mui/icons-material/Battery60';
 import BatteryCharging60Icon from '@mui/icons-material/BatteryCharging60';
+import Battery30Icon from '@mui/icons-material/Battery30';
+import BatteryCharging30Icon from '@mui/icons-material/BatteryCharging30';
 import Battery20Icon from '@mui/icons-material/Battery20';
 import BatteryCharging20Icon from '@mui/icons-material/BatteryCharging20';
 import ErrorIcon from '@mui/icons-material/Error';
+import GpsOffIcon from '@mui/icons-material/GpsOff';
+import HeightIcon from '@mui/icons-material/Height';
+import HomeIcon from '@mui/icons-material/Home';
+import ReportProblemIcon from '@mui/icons-material/ReportProblem';
+import SensorsOffIcon from '@mui/icons-material/SensorsOff';
+import SignalWifiBadIcon from '@mui/icons-material/SignalWifiBad';
+import SpeedIcon from '@mui/icons-material/Speed';
+import WifiOffIcon from '@mui/icons-material/WifiOff';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
 import { devicesActions } from '../../store';
-import {
-  formatAlarm,
-  formatBoolean,
-  formatPercentage,
-  getStatusColor,
-} from '../../common/util/formatter';
+import { formatBoolean, formatPercentage, getStatusColor } from '../../common/util/formatter';
 import { reconcileDeviceState } from '../../common/util/deviceState';
 import { effectiveTaskStyle } from '../../common/util/styles/missionStatus';
 import { selectDeviceMission } from '../../pages/device/useDeviceCapabilities';
@@ -34,7 +33,12 @@ import {
   heightOf,
   homeVector,
 } from '../../common/util/homeGeometry';
-import { batterySeverity, deviceHealthStatus } from '../../common/util/deviceHealth';
+import {
+  batteryIconStep,
+  batteryVisualSeverity,
+  deviceHealthStatus,
+  deviceWarningBadges,
+} from '../../common/util/deviceHealth';
 import { deviceIconKey, mapIcons } from '../../map/core/preloadImages';
 import EngineIcon from '../../resources/images/data/engine.svg';
 import { makeStyles } from 'tss-react/mui';
@@ -42,89 +46,82 @@ import { makeStyles } from 'tss-react/mui';
 dayjs.extend(relativeTime);
 
 const useStyles = makeStyles()((theme) => ({
+  rowButton: {
+    height: '100%',
+    minHeight: 58,
+    padding: theme.spacing(0.875, 1.25),
+    alignItems: 'flex-start',
+    gap: theme.spacing(1.25),
+  },
   icon: {
-    width: '25px',
-    height: '25px',
+    width: 24,
+    height: 24,
+    objectFit: 'contain',
     filter: 'brightness(0) invert(1)',
   },
-  batteryText: {
-    fontSize: '0.75rem',
-    fontWeight: 'normal',
-    lineHeight: '0.875rem',
+  healthBadge: {
+    marginTop: 4,
+    '& .MuiBadge-badge': {
+      width: 14,
+      height: 14,
+      borderRadius: '50%',
+      border: `2px solid ${theme.palette.background.paper}`,
+    },
   },
-  success: {
-    color: theme.palette.success.main,
+  content: {
+    flex: 1,
+    minWidth: 0,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 2,
   },
-  warning: {
-    color: theme.palette.warning.main,
+  line: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 4,
+    minWidth: 0,
   },
-  error: {
-    color: theme.palette.error.main,
+  headerIcons: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 4,
+    marginLeft: 'auto',
+    flexShrink: 0,
   },
-  neutral: {
-    color: theme.palette.neutral.main,
+  rtkTag: {
+    fontSize: '0.625rem',
+    fontWeight: 700,
+    lineHeight: 1,
+    padding: '1px 3px',
+    borderRadius: 3,
+    border: '1px solid currentColor',
+  },
+  telemetryLine: {
+    gap: theme.spacing(1.25),
+    fontVariantNumeric: 'tabular-nums',
+  },
+  metric: {
+    display: 'inline-flex',
+    alignItems: 'baseline',
+    gap: 2,
+    whiteSpace: 'nowrap',
+  },
+  metricUnit: {
+    fontSize: '0.64rem',
+    color: theme.palette.text.secondary,
   },
 }));
 
-const PositionAlarm = React.memo(({ alarm, classes }) =>
-  alarm === 'threat' ? (
-    <Tooltip title={`Alarm: ${formatAlarm(alarm)}`}>
-      <IconButton size="small">
-        <ErrorIcon fontSize="small" className={classes.error} />
-      </IconButton>
-    </Tooltip>
-  ) : null,
-);
+const normalizeZero = (value) => (Math.abs(value) < 0.05 ? 0 : value);
 
-const PositionIgnition = React.memo(({ ignition, classes }) => (
-  <Tooltip title={`Ignition: ${formatBoolean(ignition)}`}>
-    <IconButton size="small">
-      <EngineIcon width={20} height={20} className={ignition ? classes.success : classes.neutral} />
-    </IconButton>
-  </Tooltip>
-));
-
-const PositionSpeed = React.memo(({ speed }) => (
-  <Tooltip title={`Speed: ${speed}`}>
-    <IconButton size="small">
-      <div style={{ fontSize: '0.9rem' }}>V {speed}m/s</div>
-    </IconButton>
-  </Tooltip>
-));
-
-// What the height is measured from decides what it is called: over home or over the takeoff point is "H" (what the
-// pilot reads), over the sea says AMSL, because a bare number there is the one that gets misread.
-const ALTITUDE_TEXT = {
-  [ALTITUDE_REFERENCE.HOME]: { prefix: 'H', title: 'Height over home' },
-  [ALTITUDE_REFERENCE.LOCAL]: { prefix: 'H', title: 'Height over the takeoff point' },
-  [ALTITUDE_REFERENCE.AMSL]: { prefix: 'AMSL', title: 'Altitude above sea level (no home set)' },
+// What the height is measured from decides what it is called: over home or over the takeoff point is
+// height above ground (what the pilot reads), over the sea says AMSL so a bare number is never misread.
+const ALTITUDE_META = {
+  [ALTITUDE_REFERENCE.HOME]: { suffix: 'm', title: 'Height over home' },
+  [ALTITUDE_REFERENCE.LOCAL]: { suffix: 'm', title: 'Height over the takeoff point' },
+  [ALTITUDE_REFERENCE.AMSL]: { suffix: 'm AMSL', title: 'Altitude above sea level (no home set)' },
 };
 
-const PositionAltitude = React.memo(({ height }) => {
-  const { prefix, title } = ALTITUDE_TEXT[height.reference];
-  return (
-    <Tooltip title={`${title}: ${height.value.toFixed(1)} m`}>
-      <IconButton size="small">
-        <div style={{ fontSize: '0.9rem' }}>
-          {prefix} {height.value.toFixed(1)}m
-        </div>
-      </IconButton>
-    </Tooltip>
-  );
-});
-
-const PositionHomeDistance = React.memo(({ toHome }) => (
-  <Tooltip
-    title={`Distance to home: ${Math.round(toHome.distance)} m, bearing ${Math.round(toHome.bearing)}°`}
-  >
-    <IconButton size="small">
-      <div style={{ fontSize: '0.9rem' }}>D {formatDistance(toHome.distance)}</div>
-    </IconButton>
-  </Tooltip>
-));
-
-// Only for a device with the `rtk` capability. Green while the RTK fix is the position in use (it wins
-// the source arbitration, server positionReducers.js gatePosition), grey while it flies on GNSS.
 const RTK_SLOT = 'position_rtk';
 const rtkTitle = (inUse, rtk) => {
   if (inUse) return 'RTK: in use';
@@ -132,60 +129,139 @@ const rtkTitle = (inUse, rtk) => {
   return 'RTK: not in use, using GNSS';
 };
 
-const PositionRtk = React.memo(({ inUse, rtk, classes }) => (
-  <Tooltip title={rtkTitle(inUse, rtk)}>
-    <IconButton size="small">
-      <div
-        style={{ fontSize: '0.75rem', fontWeight: 'bold' }}
-        className={inUse ? classes.success : classes.neutral}
-      >
-        RTK
-      </div>
-    </IconButton>
+const BADGE_ICON_BY_ID = {
+  failsafe: ReportProblemIcon,
+  alarm: ErrorIcon,
+  link_lost: WifiOffIcon,
+  radio: SignalWifiBadIcon,
+  gps: GpsOffIcon,
+  telemetry: SensorsOffIcon,
+};
+
+const BATTERY_ICONS = {
+  full: { normal: BatteryFullIcon, charging: BatteryChargingFullIcon },
+  80: { normal: Battery80Icon, charging: BatteryCharging80Icon },
+  60: { normal: Battery60Icon, charging: BatteryCharging60Icon },
+  30: { normal: Battery30Icon, charging: BatteryCharging30Icon },
+  20: { normal: Battery20Icon, charging: BatteryCharging20Icon },
+};
+
+const PositionIgnition = React.memo(({ ignition }) => (
+  <Tooltip title={`Ignition: ${formatBoolean(ignition)}`}>
+    <Typography
+      component="span"
+      color={ignition ? 'success' : 'neutral'}
+      sx={{ display: 'inline-flex' }}
+    >
+      <EngineIcon width={15} height={15} />
+    </Typography>
   </Tooltip>
 ));
 
-const PositionBattery = React.memo(({ batteryLevel, charge, classes }) => {
-  const getBatteryIcon = (level, isCharging) => {
-    const severity = batterySeverity(level);
-    if (severity === 'success') {
-      return isCharging ? (
-        <BatteryChargingFullIcon fontSize="small" className={classes.success} />
-      ) : (
-        <BatteryFullIcon fontSize="small" className={classes.success} />
-      );
-    }
-    if (severity === 'warning') {
-      return isCharging ? (
-        <BatteryCharging60Icon fontSize="small" className={classes.warning} />
-      ) : (
-        <Battery60Icon fontSize="small" className={classes.warning} />
-      );
-    }
-    return isCharging ? (
-      <BatteryCharging20Icon fontSize="small" className={classes.error} />
-    ) : (
-      <Battery20Icon fontSize="small" className={classes.error} />
-    );
-  };
+const PositionRtk = React.memo(({ inUse, rtk, classes }) => (
+  <Tooltip title={rtkTitle(inUse, rtk)}>
+    <Typography component="span" color={inUse ? 'success' : 'neutral'} className={classes.rtkTag}>
+      RTK
+    </Typography>
+  </Tooltip>
+));
+
+const PositionBattery = React.memo(({ batteryLevel, charge }) => {
+  const step = batteryIconStep(batteryLevel) ?? '20';
+  const severity = batteryVisualSeverity(batteryLevel) ?? 'error';
+  const Icon = charge ? BATTERY_ICONS[step].charging : BATTERY_ICONS[step].normal;
 
   return (
     <Tooltip title={`Battery: ${formatPercentage(batteryLevel)}`}>
-      <IconButton size="small">{getBatteryIcon(batteryLevel, charge)}</IconButton>
+      <Icon color={severity} sx={{ fontSize: 19 }} />
     </Tooltip>
   );
 });
 
+const WarningBadge = React.memo(({ badge }) => {
+  const Icon = BADGE_ICON_BY_ID[badge.id];
+  if (!Icon) return null;
+  return (
+    <Tooltip title={badge.title}>
+      <Icon color={badge.severity} sx={{ fontSize: 16 }} />
+    </Tooltip>
+  );
+});
+
+const TelemetryStrip = React.memo(({ speed, height, toHome, stale, classes, cx }) => {
+  const prefix = stale ? 'Last known · ' : '';
+  const hasSpeed = speed != null && Number.isFinite(Number(speed));
+  const distParts = toHome
+    ? toHome.distance < 1000
+      ? { value: String(Math.round(toHome.distance)), unit: 'm' }
+      : { value: (toHome.distance / 1000).toFixed(1), unit: 'km' }
+    : null;
+
+  if (!hasSpeed && !height && !distParts) return null;
+
+  const iconSx = { fontSize: 13, color: 'text.secondary', alignSelf: 'center', mr: 0.25 };
+
+  return (
+    <div className={cx(classes.line, classes.telemetryLine)}>
+      {hasSpeed && (
+        <Tooltip title={`${prefix}Ground speed: ${normalizeZero(Number(speed)).toFixed(1)} m/s`}>
+          <Typography
+            component="span"
+            variant="caption"
+            className={classes.metric}
+            sx={{ lineHeight: 1.2 }}
+          >
+            <SpeedIcon sx={iconSx} />
+            {normalizeZero(Number(speed)).toFixed(1)}
+            <span className={classes.metricUnit}>m/s</span>
+          </Typography>
+        </Tooltip>
+      )}
+      {height && (
+        <Tooltip
+          title={`${prefix}${ALTITUDE_META[height.reference].title}: ${normalizeZero(height.value).toFixed(1)} m`}
+        >
+          <Typography
+            component="span"
+            variant="caption"
+            className={classes.metric}
+            sx={{ lineHeight: 1.2 }}
+          >
+            <HeightIcon sx={iconSx} />
+            {normalizeZero(height.value).toFixed(1)}
+            <span className={classes.metricUnit}>{ALTITUDE_META[height.reference].suffix}</span>
+          </Typography>
+        </Tooltip>
+      )}
+      {distParts && (
+        <Tooltip
+          title={`${prefix}Distance to home: ${formatDistance(toHome.distance)}, bearing ${Math.round(toHome.bearing)}°`}
+        >
+          <Typography
+            component="span"
+            variant="caption"
+            className={classes.metric}
+            sx={{ lineHeight: 1.2 }}
+          >
+            <HomeIcon sx={iconSx} />
+            {distParts.value}
+            <span className={classes.metricUnit}>{distParts.unit}</span>
+          </Typography>
+        </Tooltip>
+      )}
+    </div>
+  );
+});
+
 const DeviceRow = ({ devices, index, style }) => {
-  const { classes } = useStyles();
+  const { classes, cx } = useStyles();
   const dispatch = useDispatch();
 
   const item = devices[index];
+  const isSelected = useSelector((state) => state.devices.selectedId === item.id);
   const position = useSelector((state) => state.session.positions[item.id]);
   const missionSelector = useMemo(() => selectDeviceMission(item.id), [item.id]);
   const missionInfo = useSelector(missionSelector, shallowEqual);
-
-  const devicePrimary = item['name'];
 
   const height = useMemo(() => heightOf(position), [position]);
   const toHome = useMemo(() => homeVector(position, position?.attributes?.home), [position]);
@@ -194,22 +270,21 @@ const DeviceRow = ({ devices, index, style }) => {
     () => reconcileDeviceState(item, position, missionInfo),
     [item, position, missionInfo],
   );
+  const warningBadges = useMemo(
+    () => deviceWarningBadges(item, position, reconciled),
+    [item, position, reconciled],
+  );
 
-  const secondaryText = useMemo(() => {
+  const showTelemetry = reconciled.online || reconciled.linkLostInMission;
+
+  const statusRow = useMemo(() => {
     const lastSeen = reconciled.lastUpdate ? dayjs(reconciled.lastUpdate).fromNow() : 'offline';
-    const topLine = reconciled.online
-      ? reconciled.failsafe
-        ? [reconciled.primaryStatus.text, reconciled.vehicleSummary].filter(Boolean).join(' · ')
-        : reconciled.vehicleSummary
-      : reconciled.lastKnownSummary
-        ? `Last: ${reconciled.lastKnownSummary}`
-        : null;
 
     const missionChip = (() => {
       const m = reconciled.missionSummary;
       if (!m) return null;
       if (m.source === 'gcs') {
-        const style = effectiveTaskStyle(m.task, { paused: m.paused, linkLost: m.linkLost });
+        const chipStyle = effectiveTaskStyle(m.task, { paused: m.paused, linkLost: m.linkLost });
         const wpText =
           m.task.totalWp > 0
             ? ` ${Math.min(m.task.currentWp ?? 0, m.task.totalWp)}/${m.task.totalWp}`
@@ -218,61 +293,76 @@ const DeviceRow = ({ devices, index, style }) => {
           <Typography
             component="span"
             sx={{
-              ml: 0.75,
-              px: 0.6,
-              py: 0.1,
+              px: 0.55,
+              py: 0.05,
               borderRadius: 0.75,
-              fontSize: 10,
+              fontSize: '0.625rem',
               fontWeight: 600,
-              ...style.sx,
+              flexShrink: 0,
+              ...chipStyle.sx,
             }}
           >
-            {`${style.label}${wpText}`}
+            {`${chipStyle.label}${wpText}`}
           </Typography>
         );
       }
       return (
         <Typography
           component="span"
-          className={classes.warning}
-          sx={{ ml: 0.75, fontSize: 10, fontWeight: 600 }}
+          variant="caption"
+          color="warning"
+          sx={{ fontWeight: 600, flexShrink: 0, lineHeight: 1.25 }}
         >
           {`Onboard · ${m.vehicleExecLabel}`}
         </Typography>
       );
     })();
 
-    const presenceLabel = reconciled.online
-      ? 'online'
+    const presenceLabel = reconciled.failsafe
+      ? reconciled.primaryStatus.text
+      : reconciled.online
+        ? 'online'
+        : reconciled.linkLostInMission
+          ? `Signal lost · ${lastSeen}`
+          : lastSeen;
+
+    const presenceColor = reconciled.failsafe
+      ? 'error'
       : reconciled.linkLostInMission
-        ? `Signal lost · ${lastSeen}`
-        : `offline · ${lastSeen}`;
-    const presenceClass = reconciled.linkLostInMission
-      ? classes.warning
-      : classes[getStatusColor(item.status)];
+        ? 'warning'
+        : getStatusColor(item.status);
+
+    const summary = reconciled.online
+      ? reconciled.vehicleSummary
+      : reconciled.lastKnownSummary
+        ? `Last: ${reconciled.lastKnownSummary}`
+        : null;
 
     return (
-      <>
-        {topLine && (
-          <Typography
-            component="span"
-            variant="body2"
-            className={reconciled.failsafe ? classes.error : undefined}
-            sx={{
-              display: 'block',
-              fontSize: 10,
-              fontWeight: reconciled.failsafe ? 600 : undefined,
-              opacity: reconciled.online ? 1 : 0.7,
-            }}
-          >
-            {topLine}
-          </Typography>
-        )}
-        <Typography component="span" style={{ fontSize: 12 }} className={presenceClass}>
+      <div className={classes.line}>
+        <Typography
+          component="span"
+          variant="caption"
+          color={presenceColor}
+          sx={{ flexShrink: 0, lineHeight: 1.25 }}
+        >
           {presenceLabel}
         </Typography>
         {missionChip}
-      </>
+        {summary && (
+          <Tooltip title={summary}>
+            <Typography
+              component="span"
+              variant="caption"
+              color="textSecondary"
+              noWrap
+              sx={{ lineHeight: 1.25 }}
+            >
+              {missionChip ? summary : `· ${summary}`}
+            </Typography>
+          </Tooltip>
+        )}
+      </div>
     );
   }, [reconciled, classes, item.status]);
 
@@ -280,72 +370,71 @@ const DeviceRow = ({ devices, index, style }) => {
     <div style={style}>
       <ListItemButton
         key={item.id}
+        className={classes.rowButton}
+        selected={isSelected}
         onClick={() => dispatch(devicesActions.selectId(item.id))}
         disabled={item.disabled}
       >
-        <ListItemAvatar>
-          <Tooltip title={health.reasons.length > 0 ? health.reasons.join(' · ') : 'Status OK'}>
-            <div style={{ position: 'relative', display: 'inline-flex' }}>
-              <Avatar>
-                <img className={classes.icon} src={mapIcons[deviceIconKey(item)]} alt="" />
-              </Avatar>
-              <span
-                style={{
-                  position: 'absolute',
-                  right: 0,
-                  bottom: 0,
-                  width: 10,
-                  height: 10,
-                  borderRadius: '50%',
-                  border: '2px solid currentColor',
-                  backgroundColor: 'currentColor',
-                }}
-                className={classes[health.level]}
-              />
-            </div>
-          </Tooltip>
-        </ListItemAvatar>
-        <ListItemText
-          primary={devicePrimary}
-          secondary={secondaryText}
-          slotProps={{
-            primary: { noWrap: true },
-            secondary: { noWrap: true },
-          }}
-        />
-        {position && (
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
-            {/* Top row: Speed and Altitude */}
-            <div style={{ display: 'flex', gap: '8px' }}>
-              {position?.speed !== undefined && <PositionSpeed speed={position.speed} />}
-              {height && <PositionAltitude height={height} />}
-              {toHome && <PositionHomeDistance toHome={toHome} />}
-            </div>
-            {/* Bottom row: Alarm, Ignition, Battery */}
-            <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
-              {position.attributes?.alarm && (
-                <PositionAlarm alarm={position.attributes.alarm} classes={classes} />
-              )}
-              {item.capabilities?.includes('rtk') && (
+        <Tooltip title={health.reasons.length > 0 ? health.reasons.join(' · ') : 'Status OK'}>
+          <Badge
+            variant="dot"
+            overlap="circular"
+            anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+            color={health.level}
+            className={classes.healthBadge}
+          >
+            <Avatar>
+              <img className={classes.icon} src={mapIcons[deviceIconKey(item)]} alt="" />
+            </Avatar>
+          </Badge>
+        </Tooltip>
+
+        <div className={classes.content}>
+          {/* Line 1: Name + alert/status icons + battery */}
+          <div className={classes.line}>
+            <Tooltip title={item.name}>
+              <Typography component="span" variant="body1" noWrap sx={{ lineHeight: 1.25 }}>
+                {item.name}
+              </Typography>
+            </Tooltip>
+            <div className={classes.headerIcons}>
+              {warningBadges.map((badge) => (
+                <WarningBadge key={badge.id} badge={badge} />
+              ))}
+              {reconciled.online && item.capabilities?.includes('rtk') && (
                 <PositionRtk
-                  inUse={position.attributes?.positionSource === RTK_SLOT}
-                  rtk={position.attributes?.[RTK_SLOT]}
+                  inUse={position?.attributes?.positionSource === RTK_SLOT}
+                  rtk={position?.attributes?.[RTK_SLOT]}
                   classes={classes}
                 />
               )}
-              {position.attributes?.ignition !== undefined && (
-                <PositionIgnition ignition={position.attributes.ignition} classes={classes} />
+              {reconciled.online && position?.attributes?.ignition !== undefined && (
+                <PositionIgnition ignition={position.attributes.ignition} />
               )}
-              {position.attributes?.batteryLevel != null && (
+              {position?.attributes?.batteryLevel != null && (
                 <PositionBattery
                   batteryLevel={position.attributes.batteryLevel}
                   charge={position.attributes.charge}
-                  classes={classes}
                 />
               )}
             </div>
           </div>
-        )}
+
+          {/* Line 2: Presence + mission chip + vehicle summary */}
+          {statusRow}
+
+          {/* Line 3: Compact telemetry (live when online, last known during BVLOS link loss) */}
+          {showTelemetry && position && (
+            <TelemetryStrip
+              speed={position.speed}
+              height={height}
+              toHome={toHome}
+              stale={reconciled.linkLostInMission}
+              classes={classes}
+              cx={cx}
+            />
+          )}
+        </div>
       </ListItemButton>
     </div>
   );

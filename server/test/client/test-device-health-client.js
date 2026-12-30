@@ -3,8 +3,13 @@ import assert from 'node:assert/strict';
 import {
   BATTERY_ERROR_PERCENT,
   BATTERY_WARNING_PERCENT,
+  BATTERY_VISUAL_LOW_PERCENT,
+  BATTERY_VISUAL_HIGH_PERCENT,
   batterySeverity,
+  batteryVisualSeverity,
+  batteryIconStep,
   deviceHealthStatus,
+  deviceWarningBadges,
   missionWpProgress,
 } from '../../../client/src/common/util/deviceHealth.js';
 
@@ -20,6 +25,40 @@ describe('batterySeverity', () => {
     assert.equal(batterySeverity(95), 'success');
     assert.equal(batterySeverity(null), null);
     assert.equal(batterySeverity(undefined), null);
+  });
+});
+
+describe('batteryVisualSeverity', () => {
+  test('maps > 70% green, 30–70% yellow, < 30% red', () => {
+    assert.equal(BATTERY_VISUAL_LOW_PERCENT, 30);
+    assert.equal(BATTERY_VISUAL_HIGH_PERCENT, 70);
+    assert.equal(batteryVisualSeverity(0), 'error');
+    assert.equal(batteryVisualSeverity(19), 'error');
+    assert.equal(batteryVisualSeverity(20), 'error');
+    assert.equal(batteryVisualSeverity(29), 'error');
+    assert.equal(batteryVisualSeverity(30), 'warning');
+    assert.equal(batteryVisualSeverity(50), 'warning');
+    assert.equal(batteryVisualSeverity(70), 'warning');
+    assert.equal(batteryVisualSeverity(71), 'success');
+    assert.equal(batteryVisualSeverity(100), 'success');
+    assert.equal(batteryVisualSeverity(null), null);
+    assert.equal(batteryVisualSeverity(undefined), null);
+  });
+});
+
+describe('batteryIconStep', () => {
+  test('picks the closest charge icon step (full / 80 / 60 / 30 / 20)', () => {
+    assert.equal(batteryIconStep(100), 'full');
+    assert.equal(batteryIconStep(90), 'full');
+    assert.equal(batteryIconStep(89), '80');
+    assert.equal(batteryIconStep(70), '80');
+    assert.equal(batteryIconStep(69), '60');
+    assert.equal(batteryIconStep(45), '60');
+    assert.equal(batteryIconStep(44), '30');
+    assert.equal(batteryIconStep(25), '30');
+    assert.equal(batteryIconStep(24), '20');
+    assert.equal(batteryIconStep(0), '20');
+    assert.equal(batteryIconStep(null), null);
   });
 });
 
@@ -64,6 +103,62 @@ describe('deviceHealthStatus', () => {
     );
     assert.equal(offline.level, 'error');
     assert.deepEqual(offline.reasons, ['Device offline']);
+  });
+});
+
+describe('deviceWarningBadges', () => {
+  test('surfaces failsafe, alarm, radio, GPS, and other telemetry warnings when online', () => {
+    const badges = deviceWarningBadges(
+      {
+        status: 'online',
+        link: { level: 'poor' },
+        telemetry: { position: 'stale', gimbal: 'missing' },
+      },
+      { latitude: 37.4, longitude: -6.0, attributes: { failsafe: true, alarm: 'threat' } },
+      { online: true, failsafe: true, linkLostInMission: false }
+    );
+    assert.deepEqual(
+      badges.map((b) => [b.id, b.severity]),
+      [
+        ['failsafe', 'error'],
+        ['alarm', 'error'],
+        ['radio', 'error'],
+        ['gps', 'warning'],
+        ['telemetry', 'warning'],
+      ]
+    );
+  });
+
+  test('flags zero-coordinate GPS fix while online', () => {
+    const badges = deviceWarningBadges(
+      { status: 'online', telemetry: {} },
+      { latitude: 0, longitude: 0, attributes: {} },
+      { online: true, failsafe: false, linkLostInMission: false }
+    );
+    assert.deepEqual(
+      badges.map((b) => b.id),
+      ['gps']
+    );
+    assert.match(badges[0].title, /no GPS fix/i);
+  });
+
+  test('surfaces link_lost badge during BVLOS active mission and stays quiet for idle offline devices', () => {
+    const bvlos = deviceWarningBadges(
+      { status: 'offline', telemetry: { position: 'stale' } },
+      { latitude: 37.4, longitude: -6.0, attributes: {} },
+      { online: false, failsafe: false, linkLostInMission: true }
+    );
+    assert.deepEqual(
+      bvlos.map((b) => [b.id, b.severity]),
+      [['link_lost', 'warning']]
+    );
+
+    const idleOffline = deviceWarningBadges(
+      { status: 'offline', telemetry: { position: 'stale' }, link: { level: 'lost' } },
+      { latitude: 0, longitude: 0, attributes: {} },
+      { online: false, failsafe: false, linkLostInMission: false }
+    );
+    assert.deepEqual(idleOffline, []);
   });
 });
 

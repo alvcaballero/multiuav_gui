@@ -12,7 +12,7 @@ import {
 import { reconcileDeviceState } from '../../common/util/deviceState';
 import { effectiveTaskStyle } from '../../common/util/styles/missionStatus';
 import { homeVector } from '../../common/util/homeGeometry';
-import { batterySeverity } from '../../common/util/deviceHealth';
+import { batteryVisualSeverity } from '../../common/util/deviceHealth';
 
 const useStyles = makeStyles()((theme) => ({
   root: {
@@ -92,7 +92,7 @@ const fixed = (value, digits = 1) =>
   value == null || Number.isNaN(Number(value)) ? '—' : Number(value).toFixed(digits);
 
 const batteryColor = (theme, level) => {
-  const severity = batterySeverity(level);
+  const severity = batteryVisualSeverity(level);
   if (severity === 'error') return theme.palette.error.main;
   if (severity === 'warning') return theme.palette.warning.main;
   return undefined;
