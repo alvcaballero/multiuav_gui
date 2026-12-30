@@ -103,7 +103,7 @@ export const usePlanningActions = ({
     }
   });
 
-  // A request with a date (`scheduleBody`): it is planned and waits in the agenda. A refusal is thrown to the dialog.
+  // A request with a date (`scheduleBody`): it is planned and waits in Schedules. A refusal is thrown to the dialog.
   const scheduleRequest = async (when) => {
     setNotification('');
     await requestScheduledMission({
@@ -111,7 +111,7 @@ export const usePlanningActions = ({
       ...when,
       requestedBy: 'operator', // not the external system, which would be told about this mission
     });
-    setNotification('Requested with a date: see it in the Agenda.');
+    setNotification('Requested with a date: see it in Schedules.');
   };
 
   const SavePlanning = useCallback((value) => {

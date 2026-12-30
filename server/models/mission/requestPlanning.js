@@ -5,7 +5,7 @@ import { eventsController } from '../../controllers/events.js';
 import { missionLogger as logger } from '../../common/logger.js';
 import { DEVICE_STATUS, REQUEST_STATUS, SCHEDULE_STATUS, SCHEDULE_TRIGGER } from '../../config/status.js';
 import { SCHEDULE_NOTICE_MS } from '../../config/config.js';
-import { missionScheduleModel, agendaSettings, approvalDeadline } from './missionSchedule.js';
+import { missionScheduleModel, scheduleSettings, approvalDeadline } from './missionSchedule.js';
 import { unverifiedOf } from './preflight.js';
 import { availabilityOfAll } from './deviceAvailability.js';
 import { deviceModelsModel } from '../deviceModels/deviceModels.js';
@@ -399,7 +399,7 @@ export class requestPlanningModel {
     const errors = checked.problems.filter((p) => p.level === PROBLEM_LEVEL.ERROR);
     const unverified = unverifiedOf(checked.problems);
     let reason = null;
-    if (!agendaSettings.allowAutomatic) reason = 'El lanzamiento automático está desactivado';
+    if (!scheduleSettings.allowAutomatic) reason = 'El lanzamiento automático está desactivado';
     else if (errors.length) reason = `No puede despegar: ${errors.map((p) => p.message).join('; ')}`;
     else if (unverified.length) reason = `Sin verificar: ${unverified.map((p) => p.message).join('; ')}`;
 

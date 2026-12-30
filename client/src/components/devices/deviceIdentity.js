@@ -20,6 +20,15 @@ export const VEHICLE_TYPE_LABELS = {
   usv: 'Surface vessel (USV)',
 };
 
+// The firmwares of the server (config/status.js FIRMWARE), used by the category/interface editor.
+export const FIRMWARE_LABELS = {
+  px4: 'PX4',
+  ardupilot: 'ArduPilot',
+  dji: 'DJI',
+  nav2: 'Nav2',
+  custom: 'Custom',
+};
+
 const SURFACE_VEHICLE_TYPES = new Set(['usv', 'ugv']);
 
 /** True when the vehicle moves on water or ground (USV / UGV) and has no flight altitude. */

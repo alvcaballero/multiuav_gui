@@ -328,7 +328,7 @@ const MenuComponent = () => {
         screenBlocked={screenBlocked}
         onRequestLaunch={() => setConfirmLaunch(true)}
         onSchedule={() => dispatch(schedulesActions.openPlanDialog())}
-        onNavigateAgenda={() => navigate('/agenda')}
+        onNavigateSchedules={() => navigate('/schedules')}
         onPauseMission={handlePauseMission}
         onResumeMission={handleResumeMission}
         onStopMission={handleStopMission}

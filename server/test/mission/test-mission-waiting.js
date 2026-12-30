@@ -5,7 +5,7 @@ import sequelize from '../../common/sequelize.js';
 import { createMissionRouter } from '../../routes/mission.js';
 import { missionModel } from '../../models/mission/mission.js';
 import { missionPlanModel } from '../../models/mission/missionPlan.js';
-import { missionAgenda } from '../../models/mission/missionAgenda.js';
+import { missionScheduler } from '../../models/mission/missionScheduler.js';
 import { missionSMModel } from '../../models/mission/missionSM.js';
 import { positionsModel } from '../../models/positions/positions.js';
 import { commandsController } from '../../controllers/commands.js';
@@ -151,21 +151,21 @@ describe('a loaded mission', () => {
     const id = await loaded();
     const deadline = (await row(id)).expiresAt.getTime();
     const mine = () => events.filter((e) => e.missionId === id);
-    await missionAgenda.tick(new Date(deadline - 6 * 60000));
+    await missionScheduler.tick(new Date(deadline - 6 * 60000));
     assert.equal(mine().length, 0);
-    await missionAgenda.tick(new Date(deadline - 4 * 60000));
-    await missionAgenda.tick(new Date(deadline - 3 * 60000));
+    await missionScheduler.tick(new Date(deadline - 4 * 60000));
+    await missionScheduler.tick(new Date(deadline - 3 * 60000));
     assert.equal(mine().length, 1);
     assert.equal(mine()[0].type, 'warning');
 
     await post(`/${id}/extend`);
-    await missionAgenda.tick(new Date((await row(id)).expiresAt.getTime() - 60000));
+    await missionScheduler.tick(new Date((await row(id)).expiresAt.getTime() - 60000));
     assert.equal(mine().length, 2);
   });
 
   test('past its deadline the clock cancels it, and then it cannot be commanded', async () => {
     const id = await loaded();
-    await missionAgenda.tick(new Date((await row(id)).expiresAt.getTime() + 1));
+    await missionScheduler.tick(new Date((await row(id)).expiresAt.getTime() + 1));
     const expired = await row(id);
     assert.equal(expired.status, M.CANCELLED);
     assert.match(expired.errorMessage, /venció/);

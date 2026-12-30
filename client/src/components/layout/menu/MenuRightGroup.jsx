@@ -32,7 +32,7 @@ const MenuRightGroup = ({
   screenBlocked,
   onRequestLaunch,
   onSchedule,
-  onNavigateAgenda,
+  onNavigateSchedules,
   onPauseMission,
   onResumeMission,
   onStopMission,
@@ -153,12 +153,12 @@ const MenuRightGroup = ({
 
     <div className={classes.vDivider} />
 
-    <Tooltip title="Agenda" placement="bottom">
+    <Tooltip title="Schedules" placement="bottom">
       <IconButton
-        aria-label="Agenda"
+        aria-label="Schedules"
         className={classes.iconBtn}
         size="small"
-        onClick={onNavigateAgenda}
+        onClick={onNavigateSchedules}
       >
         <EventIcon sx={{ fontSize: 17 }} />
       </IconButton>

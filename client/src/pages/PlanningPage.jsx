@@ -463,7 +463,7 @@ const PlanningPage = () => {
       <ScheduleDialog
         open={scheduling}
         title="Schedule a mission"
-        description="It is planned now and waits in the Agenda until its takeoff."
+        description="It is planned now and waits in Schedules until its takeoff."
         canReplan
         onSubmit={scheduleRequest}
         onClose={() => setScheduling(false)}

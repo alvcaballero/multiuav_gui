@@ -1,7 +1,7 @@
 import { createSlice } from '@reduxjs/toolkit';
 import { isOpenSchedule } from '../common/util/scheduleRules';
 
-// The agenda (server `MissionSchedule` rows): fetched on every socket connection, then kept by `scheduleUpdated`.
+// Scheduled takeoffs and approvals (server `MissionSchedule` rows): fetched on every socket connection, then kept by `scheduleUpdated`.
 const { reducer: schedulesReducer, actions: schedulesActions } = createSlice({
   name: 'schedules',
   initialState: {

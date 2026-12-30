@@ -61,7 +61,7 @@ const SettingsCategoryPage = () => {
     <>
       <PageLayout menu={<SettingsMenu />} breadcrumbs={['Settings', 'Category']}>
         <SearchHeader keyword={searchKeyword} setKeyword={setSearchKeyword} />
-        <Table className={classes.table}>
+        <Table className={classes.table} sx={{ mb: 10 }}>
           <TableHead>
             <TableRow>
               <TableCell>{'Id'}</TableCell>

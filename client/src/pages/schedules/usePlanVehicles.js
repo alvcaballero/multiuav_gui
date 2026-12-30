@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { planVehicles } from '../../common/util/scheduleRules';
 
-// The vehicles of each stored plan of the agenda (`{ planId: names }`): a schedule row does not carry them. A plan is
+// The vehicles of each stored scheduled plan (`{ planId: names }`): a schedule row does not carry them. A plan is
 // never edited, so each one is read once.
 export function usePlanVehicles(planIds) {
   const [vehicles, setVehicles] = useState({});

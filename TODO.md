@@ -77,12 +77,28 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 
 ## Server — Misiones
 
+- [ ] **Geofences como zonas restringidas (no-fly)** (Server + Client)
+  - Objetivo: una geofence es un lugar por el que ningún vehículo aéreo puede volar
+  - Hoy es solo dibujo y CRUD (`/api/geofences`, `GeofencesPage`, `MapGeofence.js`): ni `missionValidator`, ni
+    `preflight`, ni los planners, ni la telemetría la miran. `area` es texto (`POLYGON ((...))` o `CIRCLE (...)`,
+    formato traccar; ver `geofenceToFeature` en `client/src/map/core/mapUtil.js`)
+  - Validar la misión: rechazar waypoints dentro y TRAMOS que la crucen, en el validador y en el preflight, con la
+    ubicación del problema (tarea, device, waypoint). `models/collision/` hoy modela círculo y rectángulo: falta
+    polígono
+  - Pasarlas al planner (`builtin` y Smart-Flies) para que las esquive en vez de enterarse al validar
+  - Editor de misiones: verlas sobre la ruta y marcar el tramo que las viola
+  - En vuelo: evento y alerta cuando un vehículo entra (o está por entrar)
+  - Decidido: la zona prohíbe volar a CUALQUIER altura (sin techo ni piso): la validación es en 2D, solo lat/lon
+  - Sin decidir: margen de seguridad; si además se suben como fence al autopiloto (PX4/ArduPilot), que las respeta
+    sin enlace
+  - Referencias: `llm_planner_gcs/docs/referencias-gcs/` (QGroundControl, Rotor, Traccar Web)
+
 - [ ] **`POST /missions/requests` responde `200 "all ok"` a una solicitud rechazada** (Server, acordar con ExtApp)
   - Pasa en una solicitud SIN `scheduledAt` cuando no hay bases asignadas o dispositivos disponibles
     (`requestPlanningModel.request` devuelve `status: 'ERROR'` sin `error`, y el controller solo mira `error`).
     Sin `scheduledAt` tampoco devuelve el `requestId`, así que quien pide no puede seguir su solicitud
 
-- [ ] **Agenda y aprobaciones: lo que queda** (Server, `models/mission/missionAgenda.js`)
+- [ ] **Schedules y aprobaciones: lo que queda** (Server + Client, `models/mission/missionScheduler.js`)
   - Volado en SITL (PX4): cargar y comandar, y una salida agendada y confirmada. Sin volar: `autoLaunch`, replanificar,
     una solicitud automática que espera aprobación, y nada en un DJI
   - Un vehículo que llega en barco al punto de despegue no tiene cómo saltarse `far`: el preflight lo rechaza hasta
@@ -185,8 +201,6 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
       MCP ni editores, y evaluar renombrar/agrupar `min_battery` bajo una precondición de disparo explícita (p. ej.
       `wait_for: { battery: 80 }` o `wait_for_battery`) para no confundirlo con el mínimo de seguridad calculado por
       la GCS.
-    - Bug detectado en cliente: `missionConvert.js` (`RuteConvert` / `routesToTasks`) descarta `min_battery` al
-      importar un plan v4 desde archivo y enviarlo a `POST /missions/plans`.
 
 - [ ] **Reservas espacio-tiempo entre UAVs (desconflicto 4D)** (Server)
   - Hoy `findInterRouteCollisions` solo detecta cruces con tiempos estimados a velocidad nominal y `detourGenerator`
@@ -385,9 +399,6 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
 
 - [ ] **Editor de categorías**
   - Pierde los comentarios del archivo (`models/interfaces/interfaceStore.js:52` regenera el YAML)
-  - Bugs encontrados en el navegador (`/settings/category`): crear una categoría sin `Extends` falla con 400
-    (`missing firmwares` / `missing vehicleTypes`) porque el formulario no expone esos campos; el FAB flotante
-    "Add category" tapa el botón `Remove` de la última fila de la tabla
 
 - [ ] **Versionado de migraciones** (`server/common/sequelize.js`)
   - En cada arranque corren 4 migraciones de esquema (`common/migrations/`, idempotentes) y una lista de
@@ -406,6 +417,25 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
 
 ## Client
 
+- [ ] **Replay de vuelos** (`client/src/pages/other/ReplayPage.jsx`)
+  - La ruta `/replay` existe y la página está vacía (solo muestra el texto "ReplayPage")
+  - El server ya tiene los datos: `positionHistorySampler` guarda el historial y
+    `GET /api/positions?deviceId&from&to` lo devuelve (un device por consulta; corta en 10 000 filas y avisa con
+    `truncated`; la tabla tiene retención, `MAX_ROWS` 500 000)
+  - `MissionDetailReportPage` ya consulta ese historial y dibuja el recorrido volado (`routeTracks`): reutilizarlo
+  - Falta: elegir device y período (o entrar desde un reporte de misión), barra de tiempo con reproducir y pausar,
+    telemetría del instante (altura, velocidad, batería) y eventos del período
+  - Con varios devices a la vez hay que pedir uno por uno y alinear por tiempo
+  - Referencia: `llm_planner_gcs/docs/referencias-gcs/traccar-web/`
+
+- [ ] **Conciliar los estados de los drones con la GCS y mostrarlos correctamente** (Server + Client)
+  - Alinear el estado reportado por cada vehículo (`armState`, `flightPhase`, `flightMode`, `missionExecState`,
+    `uav_state`/`mission_state`, presencia `online`/`offline` en `server/models/vehicleStates.js` y
+    `positionReducers.js`) con el estado de dispositivo/misión/tarea que mantiene la GCS (`Device.status`,
+    `taskDispatcher`)
+  - Mostrar ese estado conciliado de forma consistente en toda la UI (`DeviceRow`, `StatusCard`, `DeviceHeader`,
+    `TelemetryGrid`) sin contradicciones ni estados legacy desfasados
+
 - [ ] **Semáforo de estado por device** (Client + Server)
   - Batería unificada y `telemetryWatchdog` (stale/missing) ya están en `deviceHealth.js` (`DeviceRow`); falta incluir
     altura fuera de límites cuando se defina de dónde sale el límite
@@ -421,8 +451,6 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
 - [ ] **Probar en el navegador el toast del ACK** (Client)
   - Dos `Arm` seguidos ya verificados en `vtol_px4` (`Arm — sent` → `Arm — accepted` en ambos). Falta probar con un
     Gimbal (`CONFIGURE`, luego `PITCHYAW`, requiere SITL con gimbal habilitado)
-  - Si varios ACK llegan en un mismo lote, el toast muestra solo el último (`setToast` pisa al anterior)
-  - Un ACK que llega antes de que `send` termine de leer su respuesta (`pendingRef` aún sin armar) se pierde
 
 - [ ] **Formato markers en red y YAML: `markersbase` → `bases`** (Client + Server)
   - El storage ya está separado (`server/models/markers/*.js`), pero la forma `{markersbase, elements}` sigue en
@@ -464,15 +492,6 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
   - Subida (`model.yaml` + `model.glb`), `RELOAD CATALOG` y borrado desde `/settings/deviceModels` ya verificados en
     el navegador. Pendiente de diseño: los devices ya creados guardan su `deviceModel` en la DB y al aparecer un modelo
     nuevo no se reasignan solos (siguen dibujando el genérico hasta cambiarlo a mano)
-
-- [ ] **Bugs menores de UI detectados en pruebas de navegador** (Client)
-  - Reporte de misión automática (`/reports/mission/:id`, pestaña `REQUEST`): el desplegable `Objective` queda vacío
-    para objetivos como `"4"` (el valor no casa con ninguna opción cargada)
-  - Avisos de React por props pasadas al DOM: `alignItems` / `flexWrap` en `SettingsDeviceModelsPage`
-    (`/settings/deviceModels`), y `primaryTypographyProps` / `secondaryTypographyProps` (MUI v9 → `slotProps`) en la
-    vista principal (`/`)
-  - *(Ya anotados en su sección: editor de categorías sin `firmwares`/`vehicleTypes` y FAB tapando `Remove`;
-    `missionConvert.js` descartando `min_battery` al importar planes v4)*
 
 ---
 

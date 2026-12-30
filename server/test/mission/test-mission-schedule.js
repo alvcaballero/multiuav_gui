@@ -6,8 +6,8 @@ import { createMissionRouter } from '../../routes/mission.js';
 import { missionModel } from '../../models/mission/mission.js';
 import { missionPlanModel } from '../../models/mission/missionPlan.js';
 import { missionRequestModel } from '../../models/mission/missionRequest.js';
-import { missionScheduleModel, agendaSettings } from '../../models/mission/missionSchedule.js';
-import { missionAgenda } from '../../models/mission/missionAgenda.js';
+import { missionScheduleModel, scheduleSettings } from '../../models/mission/missionSchedule.js';
+import { missionScheduler } from '../../models/mission/missionScheduler.js';
 import { requestPlanningModel } from '../../models/mission/requestPlanning.js';
 import { requestNotices } from '../../models/mission/requestNotices.js';
 import { missionSMModel } from '../../models/mission/missionSM.js';
@@ -20,7 +20,7 @@ import { eventsController } from '../../controllers/events.js';
 import { ExtAppController } from '../../controllers/ExtApp.js';
 import { DEVICE_STATUS, MISSION_STATUS as M, TASK_STATUS as T, SCHEDULE_STATUS as S } from '../../config/status.js';
 
-// Takeoffs still to come: the agenda, the approvals and launch over HTTP. The clock is injected (`tick(now)`); only the
+// Takeoffs still to come: scheduled flights, approvals and launch over HTTP. The clock is injected (`tick(now)`); only the
 // planner, the link to the vehicle, the state machines, the ground and ExtApp are fake.
 
 const notices = [];
@@ -112,7 +112,7 @@ beforeEach(async () => {
   inFlight = [];
   notices.length = 0;
   groundKnown = true;
-  agendaSettings.allowAutomatic = true;
+  scheduleSettings.allowAutomatic = true;
 });
 
 const call = async (method, path, body) => {
@@ -146,7 +146,7 @@ const schedule = async (body = {}, plan = planId) => {
 const row = (id) => missionScheduleModel.get(id);
 const statusOf = async (id) => (await row(id)).status;
 const missionCount = () => sequelize.models.Mission.count();
-const tick = (seconds) => missionAgenda.tick(at(seconds));
+const tick = (seconds) => missionScheduler.tick(at(seconds));
 
 // A stored request and its plan, as the planner's answer leaves them.
 const requested = async (externalId = null) => {
@@ -172,7 +172,7 @@ const askWithDate = (scheduledAt, extra = {}) =>
     ...extra,
   });
 
-describe('the agenda', () => {
+describe('scheduled flights', () => {
   test('nothing flies without a confirmation: it is missed', async () => {
     const id = await schedule();
     await tick(-600);
@@ -210,14 +210,14 @@ describe('the agenda', () => {
   test('confirmed late: inside the tolerance it flies, outside it does not', async () => {
     const inside = await schedule();
     await tick(10);
-    await missionAgenda.confirm(inside, { now: at(100) });
+    await missionScheduler.confirm(inside, { now: at(100) });
     await tick(110);
     assert.equal(await statusOf(inside), S.LAUNCHED);
 
     positions.set((await newDevice()).id, here());
     const outside = await schedule();
     await tick(10);
-    await assert.rejects(missionAgenda.confirm(outside, { now: at(301) }), (err) => err.status === 409);
+    await assert.rejects(missionScheduler.confirm(outside, { now: at(301) }), (err) => err.status === 409);
     assert.equal(await statusOf(outside), S.MISSED);
     assert.equal(flights.length, 1);
   });
@@ -248,7 +248,7 @@ describe('the agenda', () => {
     assert.equal(await statusOf(late), S.AWAITING_CONFIRMATION);
     assert.equal(flights.length, 0);
     // A person who has seen it may.
-    await missionAgenda.confirm(late, { now: at(20) });
+    await missionScheduler.confirm(late, { now: at(20) });
     await tick(30);
     assert.equal(await statusOf(late), S.LAUNCHED);
   });
@@ -256,7 +256,7 @@ describe('the agenda', () => {
   test('with the setting off autoLaunch is refused, and one already stored does not fly on its own', async () => {
     const id = await schedule({ autoLaunch: true });
     await tick(-200);
-    agendaSettings.allowAutomatic = false;
+    scheduleSettings.allowAutomatic = false;
     await tick(1);
     assert.equal(await statusOf(id), S.AWAITING_CONFIRMATION);
     assert.equal(flights.length, 0);
@@ -301,19 +301,19 @@ describe('the agenda', () => {
 
   test('confirmed, but the device has said nothing yet (a restart): it waits for it, then flies or is missed', async () => {
     const [heard, silent] = [await schedule(), await schedule()];
-    for (const id of [heard, silent]) await missionAgenda.confirm(id, { now: at(-100) });
+    for (const id of [heard, silent]) await missionScheduler.confirm(id, { now: at(-100) });
     positions.clear();
     await tick(1);
     assert.deepEqual([await statusOf(heard), await statusOf(silent)], [S.CONFIRMED, S.CONFIRMED]);
     assert.equal(flights.length, 0);
 
-    await missionAgenda.cancel(silent, { now: at(2) });
+    await missionScheduler.cancel(silent, { now: at(2) });
     positions.set(uav.id, here());
     await tick(10);
     assert.equal(await statusOf(heard), S.LAUNCHED);
 
     const never = await schedule({}, (await missionPlanModel.create({ tasks: tasksFor((await newDevice()).name) })).id);
-    await missionAgenda.confirm(never, { now: at(-100) });
+    await missionScheduler.confirm(never, { now: at(-100) });
     positions.clear();
     await tick(1);
     await tick(301);
@@ -330,7 +330,7 @@ describe('the agenda', () => {
       flights.length = 0;
       const id = await schedule({ autoLaunch: true });
       await tick(-200);
-      const jobs = [() => missionAgenda.cancel(id), () => tick(1)];
+      const jobs = [() => missionScheduler.cancel(id), () => tick(1)];
       if (!cancelFirst) jobs.reverse();
       await Promise.allSettled(jobs.map((job) => job()));
       const status = await statusOf(id);
@@ -416,7 +416,7 @@ describe('replan', () => {
     await tick(20);
     assert.equal(await statusOf(id), S.AWAITING_CONFIRMATION);
     assert.equal(flights.length, 0);
-    await missionAgenda.confirm(id, { now: at(30) });
+    await missionScheduler.confirm(id, { now: at(30) });
     await tick(40);
     assert.equal(await statusOf(id), S.LAUNCHED);
     assert.equal((await row(id)).planId, request.planId);
@@ -483,7 +483,7 @@ describe('a mission request with a date', () => {
 
 describe('a plan that waits for approval', () => {
   const approval = async () => {
-    agendaSettings.allowAutomatic = false;
+    scheduleSettings.allowAutomatic = false;
     const request = await missionRequestModel.create({ externalId: 9000 + ++n, objective: 4 });
     const outcome = await requestPlanningModel.onPlan(request.id, { tasks: tasksFor(uav.name) });
     assert.equal(outcome.missionId, undefined);
@@ -493,7 +493,7 @@ describe('a plan that waits for approval', () => {
   test('takes off when it is confirmed, unless the preflight refuses', async () => {
     const id = await approval();
     assert.deepEqual([await statusOf(id), (await row(id)).scheduledAt], [S.AWAITING_CONFIRMATION, null]);
-    await missionAgenda.tick(new Date());
+    await missionScheduler.tick(new Date());
     assert.equal(flights.length, 0);
 
     await uav.update({ status: DEVICE_STATUS.OFFLINE });
@@ -511,11 +511,11 @@ describe('a plan that waits for approval', () => {
   test('is warned about, can be extended, and expires', async () => {
     const id = await approval();
     const { expiresAt } = await row(id);
-    const extended = await missionAgenda.extend(id, { now: new Date(Date.now() + 60000) });
+    const extended = await missionScheduler.extend(id, { now: new Date(Date.now() + 60000) });
     assert.ok(extended.expiresAt > expiresAt);
-    await missionAgenda.tick(new Date(extended.expiresAt.getTime() - 60000));
+    await missionScheduler.tick(new Date(extended.expiresAt.getTime() - 60000));
     assert.equal(await statusOf(id), S.AWAITING_CONFIRMATION);
-    await missionAgenda.tick(new Date(extended.expiresAt.getTime() + 1));
+    await missionScheduler.tick(new Date(extended.expiresAt.getTime() + 1));
     assert.equal(await statusOf(id), S.MISSED);
     assert.equal((await post(`/schedules/${id}/confirm`)).status, 409);
     assert.equal(flights.length, 0);

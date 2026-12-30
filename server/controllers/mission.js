@@ -1,7 +1,7 @@
 import { missionModel } from '../models/mission/mission.js';
 import { missionPlanModel } from '../models/mission/missionPlan.js';
 import { missionRequestModel } from '../models/mission/missionRequest.js';
-import { missionAgenda } from '../models/mission/missionAgenda.js';
+import { missionScheduler } from '../models/mission/missionScheduler.js';
 import { missionScheduleModel, parseSchedule } from '../models/mission/missionSchedule.js';
 import { requestPlanningModel, REQUEST_ERROR } from '../models/mission/requestPlanning.js';
 import { PLANNER_ERROR } from '../models/planners/plannersRegistry.js';
@@ -272,9 +272,9 @@ class missionController {
       const schedule = parseSchedule(body);
       const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : undefined;
       if (!schedule) {
-        return missionAgenda.launchNow(planId, { name, replaceLoaded: body.replaceLoaded === true });
+        return missionScheduler.launchNow(planId, { name, replaceLoaded: body.replaceLoaded === true });
       }
-      const row = await missionAgenda.schedulePlan(planId, schedule, { name });
+      const row = await missionScheduler.schedulePlan(planId, schedule, { name });
       res.status(201);
       return { scheduleId: row.id, schedule: row };
     });
@@ -286,20 +286,20 @@ class missionController {
     res.json(await missionScheduleModel.list(req.query));
   };
 
-  static getScheduleById = (req, res) => answer(res, 'getScheduleById', req.params.id, (id) => missionAgenda._get(id));
+  static getScheduleById = (req, res) => answer(res, 'getScheduleById', req.params.id, (id) => missionScheduler._get(id));
 
   static patchSchedule = (req, res) =>
-    answer(res, 'patchSchedule', req.params.id, (id) => missionAgenda.patch(id, req.body ?? {}));
+    answer(res, 'patchSchedule', req.params.id, (id) => missionScheduler.patch(id, req.body ?? {}));
 
   // `confirm` takes an optional `{ planId }`: the plan the operator was looking at.
   static confirmSchedule = (req, res) =>
-    answer(res, 'confirmSchedule', req.params.id, (id) => missionAgenda.confirm(id, { planId: req.body?.planId }));
+    answer(res, 'confirmSchedule', req.params.id, (id) => missionScheduler.confirm(id, { planId: req.body?.planId }));
 
-  static cancelSchedule = (req, res) => answer(res, 'cancelSchedule', req.params.id, (id) => missionAgenda.cancel(id));
+  static cancelSchedule = (req, res) => answer(res, 'cancelSchedule', req.params.id, (id) => missionScheduler.cancel(id));
 
-  static replanSchedule = (req, res) => answer(res, 'replanSchedule', req.params.id, (id) => missionAgenda.replan(id));
+  static replanSchedule = (req, res) => answer(res, 'replanSchedule', req.params.id, (id) => missionScheduler.replan(id));
 
-  static extendSchedule = (req, res) => answer(res, 'extendSchedule', req.params.id, (id) => missionAgenda.extend(id));
+  static extendSchedule = (req, res) => answer(res, 'extendSchedule', req.params.id, (id) => missionScheduler.extend(id));
 
   // Manual flow — load a stored plan (`POST /missions/plans/:id/load`). Body: `{ replaceLoaded? }`.
   // Returns { missionId, planId, results, warnings } (`warnings`: what the validator and the preflight found that did

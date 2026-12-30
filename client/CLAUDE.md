@@ -338,7 +338,7 @@ them — see `server/CLAUDE.md` › Mission Planning System). The client side:
   `SocketController` on mount follows the same rule.
 - **A mission waiting for its command** (`WaitingMission`, in the tracking panel): its expiry (`expiresAt`), Cancel, and
   Extend in the last 5 minutes. The store keeps `planId`, `expiresAt` and `errorMessage` of each mission.
-- **Launch, Schedule, Agenda** (`components/schedule/`, `pages/AgendaPage.jsx` at `/agenda`, pure rules in
+- **Launch and Schedules** (`components/schedule/`, `pages/SchedulesPage.jsx` at `/schedules`, pure rules in
   `common/util/scheduleRules.js`, tested from `server/test/client/test-schedule-rules-client.js`). "Launch" (toolbar,
   apart from Load and Fly!) loads AND takes off the plan on screen (`LaunchConfirm`). "Schedule" (toolbar, stored plans
   report, planning page) opens `ScheduleDialog`: local date and time, sent as ISO with that day's offset; a past date

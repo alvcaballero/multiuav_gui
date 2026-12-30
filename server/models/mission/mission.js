@@ -767,7 +767,7 @@ export class missionModel {
     });
   }
 
-  /** Cancels a waiting mission whose deadline is past at `now` (missionAgenda). False when there was nothing to do. */
+  /** Cancels a waiting mission whose deadline is past at `now` (missionScheduler). False when there was nothing to do. */
   static expireMission(missionId, now) {
     return oneAtATime(() => this._closeWaiting(missionId, EXPIRED_REASON, { expiresAt: { [Op.lte]: now } }));
   }

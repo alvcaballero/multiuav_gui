@@ -151,7 +151,7 @@ const migrations = [
   `ALTER TABLE ChatUsage ADD COLUMN latencyMs INTEGER DEFAULT NULL`,
   `ALTER TABLE ChatUsage ADD COLUMN promptHash TEXT DEFAULT NULL`,
   `ALTER TABLE MissionPlan ADD COLUMN provenance JSON DEFAULT NULL`,
-  // a loaded mission waiting for its command (models/mission/missionAgenda.js, preflight.js)
+  // a loaded mission waiting for its command (models/mission/missionScheduler.js, preflight.js)
   `ALTER TABLE Mission ADD COLUMN expiresAt DATETIME DEFAULT NULL`,
   `ALTER TABLE Mission ADD COLUMN allowLowBattery BOOLEAN NOT NULL DEFAULT false`,
 ];

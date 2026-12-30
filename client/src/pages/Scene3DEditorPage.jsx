@@ -311,10 +311,12 @@ const OriginTab = () => {
                     <ListItemText
                       primary={base.name || `Base ${idx}`}
                       secondary={`(${base.latitude?.toFixed(5)}, ${base.longitude?.toFixed(5)})`}
-                      primaryTypographyProps={{ variant: 'body2' }}
-                      secondaryTypographyProps={{
-                        variant: 'caption',
-                        sx: { fontFamily: 'monospace' },
+                      slotProps={{
+                        primary: { variant: 'body2' },
+                        secondary: {
+                          variant: 'caption',
+                          sx: { fontFamily: 'monospace' },
+                        },
                       }}
                     />
                   </ListItemButton>

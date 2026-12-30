@@ -9,6 +9,7 @@ import {
   Paper,
   Slider,
   Tab,
+  TextField,
   Typography,
 } from '@mui/material';
 import { TabContext, TabList, TabPanel } from '@mui/lab';
@@ -23,8 +24,8 @@ import MapMarkers from '../../../map/environment/MapMarkers';
 import MapPositions from '../../../map/devices/MapPositions';
 import RoutesList from '../../../components/mission/RoutesList';
 import { RuteConvert } from '../../../common/util/missionConvert';
-import SelectField from '../../../common/components/SelectField';
 import SelectList from '../../../common/components/SelectList';
+import { useAsyncTask } from '../../../reactHelper';
 import RequestDevices from './RequestDevices';
 
 const noop = () => null;
@@ -70,6 +71,19 @@ const MissionMapPanel = ({
   onTabChange,
 }) => {
   const devices = useSelector((state) => state.devices.items);
+  const [missionTypes, setMissionTypes] = useState([]);
+
+  useAsyncTask(async () => {
+    const response = await fetch('/api/planning/missionstype');
+    if (response.ok) setMissionTypes(await response.json());
+  }, []);
+
+  const objectiveLabel = useMemo(() => {
+    if (request?.objective == null || request.objective === '') return '—';
+    const raw = String(request.objective);
+    const match = missionTypes.find((it) => String(it.id) === raw || it.name === raw);
+    return match ? match.name : raw;
+  }, [request?.objective, missionTypes]);
 
   // RoutesList edits `route[]`; missions stored as a task graph only carry `tasks[]`.
   const editorMission = useMemo(() => {
@@ -158,16 +172,13 @@ const MissionMapPanel = ({
               )}
               {request && (
                 <>
-                  <SelectField
-                    emptyValue={null}
+                  <TextField
                     fullWidth
-                    disabled
+                    size="small"
                     label="Objective"
-                    value={request.objective == null ? null : Number(request.objective)}
-                    onChange={noop}
-                    endpoint="/api/planning/missionstype"
-                    keyGetter={(it) => it.id}
-                    titleGetter={(it) => it.name}
+                    value={objectiveLabel}
+                    slotProps={{ input: { readOnly: true } }}
+                    sx={{ mb: 1 }}
                   />
                   <Accordion>
                     <AccordionSummary expandIcon={<ExpandMore />}>

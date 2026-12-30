@@ -20,7 +20,7 @@ const statusColor = (status) => {
 
 const headline = (row) => (isApproval(row) ? row.name : `${hour(row.scheduledAt)} · ${row.name}`);
 
-// One row of the agenda: what it is, why it waits, and what may be done with it.
+// One row of the schedule list: what it is, why it waits, and what may be done with it.
 const ScheduleCard = ({
   row,
   vehicles,

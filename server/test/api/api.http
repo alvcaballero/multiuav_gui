@@ -218,7 +218,7 @@ Content-Type: application/json
 
 {}
 
-### Put it in the agenda instead (the date needs a zone and to be in the future): nothing is launched
+### Schedule it instead (the date needs a zone and to be in the future): nothing is launched
 POST http://localhost:4000/api/missions/plans/1/launch
 Content-Type: application/json
 

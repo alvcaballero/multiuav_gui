@@ -1,4 +1,4 @@
-import { AGENDA_TICK_MS, SCHEDULE_NOTICE_MS } from '../../config/config.js';
+import { SCHEDULE_TICK_MS, SCHEDULE_NOTICE_MS } from '../../config/config.js';
 import { eventsController } from '../../controllers/events.js';
 import { missionLogger as logger } from '../../common/logger.js';
 import { SCHEDULE_STATUS as S, SCHEDULE_OPEN_STATUS, SCHEDULE_TRIGGER } from '../../config/status.js';
@@ -6,7 +6,7 @@ import { missionModel, oneAtATime, PlanNotFoundError } from './mission.js';
 import { missionPlanModel } from './missionPlan.js';
 import {
   missionScheduleModel,
-  agendaSettings,
+  scheduleSettings,
   approvalDeadline,
   parseSchedule,
   ScheduleError,
@@ -58,19 +58,19 @@ async function inspect(planId) {
 function needsPerson(row, problems) {
   if (row.replanFailed) return row.reason ?? 'La replanificación falló: confirmar vuela el plan ANTERIOR';
   if (!row.autoLaunch) return 'Falta la confirmación del operador';
-  if (!agendaSettings.allowAutomatic) return 'El lanzamiento automático está desactivado';
+  if (!scheduleSettings.allowAutomatic) return 'El lanzamiento automático está desactivado';
   const unverified = unverifiedOf(problems);
   if (unverified.length) return `Sin verificar: ${unverified.map((p) => p.message).join('; ')}`;
   return null;
 }
 
-export class missionAgenda {
+export class missionScheduler {
   /** Call once at server startup (server.js). */
   static start() {
     if (_timer) return;
     _timer = setInterval(() => {
-      this.tick().catch((err) => logger.error(`missionAgenda: ${err.message}`, err.stack));
-    }, AGENDA_TICK_MS).unref();
+      this.tick().catch((err) => logger.error(`missionScheduler: ${err.message}`, err.stack));
+    }, SCHEDULE_TICK_MS).unref();
   }
 
   static stop() {
@@ -91,7 +91,7 @@ export class missionAgenda {
         try {
           await oneAtATime(() => this._advance(id, clock()));
         } catch (err) {
-          logger.error(`missionAgenda: schedule ${id}: ${err.message}`, err.stack);
+          logger.error(`missionScheduler: schedule ${id}: ${err.message}`, err.stack);
         }
       }
     } finally {
@@ -221,7 +221,7 @@ export class missionAgenda {
 
   static async _startReplan(row, now) {
     const lead = SCHEDULE_NOTICE_MS + (await requestPlanningModel.planningTimeoutMs(row.requestId));
-    // Asked for long before its time, the one of the agenda still comes.
+    // Asked for long before its time, the scheduled one still comes.
     const due = row.scheduledAt && now.getTime() >= row.scheduledAt.getTime() - lead;
     const updated = await missionScheduleModel.update(
       row.id,

@@ -26,7 +26,7 @@ export const createMissionRouter = () => {
   missionRouter.post('/:id/cancel', missionController.cancelMission);
   missionRouter.post('/:id/extend', missionController.extendMission);
 
-  // IT TAKES OFF NOW, or with `scheduledAt` it is put in the agenda. Schedules also hold the requests' plans that
+  // IT TAKES OFF NOW, or with `scheduledAt` it is put in the schedule. Schedules also hold the requests' plans that
   // wait for a person's approval.
   missionRouter.post('/plans/:id/launch', missionController.launchMissionPlan);
   missionRouter.get('/schedules', missionController.getSchedules);

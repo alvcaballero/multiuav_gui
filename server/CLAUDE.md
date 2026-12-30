@@ -379,7 +379,7 @@ its dependents are skipped instead of waiting forever.
   unverified (`unverifiedOf`: terrain or separation NOT checked, `position_unknown`); else it waits in an approval row
   (below). ExtApp's `start` and the `initMission` event go out only at takeoff (`announceTakeoff`).
 - **Launch now** (`POST /missions/plans/:id/launch`, body `{ name?, replaceLoaded? }`): preflight, then it takes off,
-  `{ missionId, planId, warnings }`. With `scheduledAt` in the body nothing is launched (agenda, below). A body that is
+  `{ missionId, planId, warnings }`. With `scheduledAt` in the body nothing is launched (schedules, below). A body that is
   not JSON, or scheduling keys without a date, are a 400: they must never be read as "now".
 - **Manual** (editor → `POST /missions/plans` if the plan is new or edited, `POST /missions/plans/:id/load`, then
   `POST /missions/:id/command`). Only a STORED plan is loaded (there is no `POST /missions/load` nor `/command` any
@@ -389,7 +389,7 @@ its dependents are skipped instead of waiting forever.
   `RunningMission` to each (`AttachRunning`, so manual roots also download files and free their device) and hands
   over to the dispatcher.
 - **A loaded mission waits** (`init`) until it is commanded, `POST /missions/:id/cancel`led, or past
-  `Mission.expiresAt` (`MISSION_WAIT_TTL_MS`; `missionAgenda.js`, started from `server.js`, cancels it and its open
+  `Mission.expiresAt` (`MISSION_WAIT_TTL_MS`; `missionScheduler.js`, started from `server.js`, cancels it and its open
   tasks and raises a `warning` event 5 min before, once per deadline). `POST /missions/:id/extend` gives it a new
   whole wait. `command`, `cancel` and `extend` on a mission that is not `init` (or past its deadline) are a 409
   `{ error, code: 'NOT_WAITING' }`; an unknown id is a 404. Load, command, cancel and expiry run **one at a time**
@@ -398,11 +398,11 @@ its dependents are skipped instead of waiting forever.
   mission with nothing in flight but `init` tasks (blocked or waiting): they are `skipped`, with the dispatcher held
   (`taskDispatcher.exclusive`); with a task or a state machine in flight it stays 409.
 - **Schedules and approvals** (table `MissionSchedule`; rows and transitions in `missionSchedule.js`, clock and operator
-  actions in `missionAgenda.js`; test `test-mission-schedule.js`). Status: `planning` → `scheduled` →
+  actions in `missionScheduler.js`; test `test-mission-schedule.js`). Status: `planning` → `scheduled` →
   `awaiting_confirmation` → `confirmed` → `launching` → `launched`, or `missed` / `cancelled` / `error`. Every change
   goes out on the WS as `{ scheduleUpdated: row }`. `trigger`: `automatic` (from a request) | `scheduled` (a person
   scheduled a plan).
-  - **Agenda** (`scheduledAt` set): at `scheduledAt - SCHEDULE_NOTICE_MS` the operator is told and it waits for
+  - **Scheduled takeoff** (`scheduledAt` set): at `scheduledAt - SCHEDULE_NOTICE_MS` the operator is told and it waits for
     confirmation; with `autoLaunch` it is `confirmed` by itself. It never flies before its date. A `confirmed` one is
     preflighted every tick (errors kept in `problems`); past `scheduledAt + toleranceS` it is `missed`. One confirmed
     BEFORE its hour also waits while a device's position is unknown (a server just restarted).
@@ -1551,7 +1551,7 @@ que todavía use el estado dentro de una expresión sigue funcionando en la vist
 - `BATTERY_MIN_TAKEOFF_PERCENT` (default 30): the lowest battery a task may take off with; a device model's `min_takeoff_battery` (%) wins, and a task's `min_battery` raises it for that task. `missionValidator.batteryProblems` is a LAUNCH rule: an ERROR when the task is loaded on the vehicle (`commandsModel.sendToDevice`, so every dispatched task is checked again with the battery of that moment), only a WARNING while planning (`missionProblems`: Validate, preview, a launch before it loads anything). A vehicle already in the air is not checked, and **no reading is not checked either: it fails open** so devices without battery telemetry still fly. "No reading" is `attributes.batteryLevel` null (what the position cache holds until the first sample), absent or not a number; **a 0 IS a reading** and is refused, so a source that always reports 0 % does not take off (the operator's override below is the way out; the automatic flow has none). The operator can take off anyway only through `POST /missions/plans/:id/load?allowLowBattery=true` (the QUERY), which `loadPlan` passes as the SECOND argument of `sendCommand` (`POST /commands/send` hands `req.body` over as the first one, so no body can carry it) and stores in `Mission.allowLowBattery` for the command's preflight. It covers the roots loaded by that request; the automatic flow has no override
 - `FILE_DOWNLOAD_TIMEOUT_MS`: how long a device may take to bring its mission files before it is released without them (default 600000)
 - `PREFLIGHT_MAX_DISTANCE_M` (default 50, `0` = not checked): how far a device may be from the first waypoint of its first task to be loaded or commanded
-- `MISSION_WAIT_TTL_MS` (default 1800000 = 30 min, `0` = never): how long a loaded mission waits for its command before it is cancelled / `AGENDA_TICK_MS` (5000): how often `missionAgenda` looks
+- `MISSION_WAIT_TTL_MS` (default 1800000 = 30 min, `0` = never): how long a loaded mission waits for its command before it is cancelled / `SCHEDULE_TICK_MS` (5000): how often `missionScheduler` looks
 - `ALLOW_LAUNCH_AUTOMATIC_MISSION` (default **true**, only `'false'` turns it off): whether a plan may take off without a person confirming it (a request's plan, a schedule with `autoLaunch`) / `SCHEDULE_NOTICE_MS` (300000): how long before a scheduled takeoff the operator is asked to confirm
 - `WP_ACCEPTANCE_RADIUS_M`: how close (m) to a waypoint counts as reached in `missionWpTracking` (default 2). A device model's `wp_acceptance_radius` wins: a fixed wing cannot pass within 2 m of a waypoint
 - `TELEMETRY_CHECK_INTERVAL_MS` / `TELEMETRY_SLOT_TIMEOUT_MS`: per-slot telemetry watchdog tick (default 2s) and silence threshold (default 5s; per slot: `timeout_s`)

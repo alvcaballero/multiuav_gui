@@ -28,7 +28,7 @@ const PlanForm = ({ onClose }) => {
     assertOnScreen();
     const { schedule } = await schedulePlan(planId, body);
     if (schedule) dispatch(schedulesActions.upsertSchedule(schedule));
-    enqueueSnackbar('Scheduled: see it in the Agenda', { variant: 'success' });
+    enqueueSnackbar('Scheduled: see it in Schedules', { variant: 'success' });
   };
 
   return (

@@ -64,4 +64,17 @@ describe('client missionConvert: altitude_ref round trip', () => {
     assert.equal(out.wp[1].type, 'inspection');
     assert.ok(!('notes' in out.wp[1]));
   });
+
+  test('a v4 plan keeps its min_battery through the editor', () => {
+    const plan = {
+      version: '4',
+      tasks: [
+        { task_id: 'T1', device: 'uav_1', depends_on: [], params: {}, wp },
+        { task_id: 'T2', device: 'uav_1', depends_on: ['T1'], min_battery: 80, params: {}, wp },
+      ],
+    };
+    const [first, second] = routesToTasks(RuteConvert(plan));
+    assert.ok(!('min_battery' in first));
+    assert.equal(second.min_battery, 80);
+  });
 });

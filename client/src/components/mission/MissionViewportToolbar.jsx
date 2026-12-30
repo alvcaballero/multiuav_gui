@@ -471,10 +471,12 @@ const MissionViewportToolbar = memo(
                         <ListItemText
                           primary={base.name || `Base ${idx}`}
                           secondary={`${base.latitude?.toFixed(5)}, ${base.longitude?.toFixed(5)}`}
-                          primaryTypographyProps={{ variant: 'body2', noWrap: true }}
-                          secondaryTypographyProps={{
-                            variant: 'caption',
-                            sx: { fontFamily: 'monospace', fontSize: '0.7rem' },
+                          slotProps={{
+                            primary: { variant: 'body2', noWrap: true },
+                            secondary: {
+                              variant: 'caption',
+                              sx: { fontFamily: 'monospace', fontSize: '0.7rem' },
+                            },
                           }}
                         />
                       </ListItemButton>

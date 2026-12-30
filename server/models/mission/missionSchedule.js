@@ -4,10 +4,10 @@ import { allowLaunchAutomaticMission, MISSION_WAIT_TTL_MS } from '../../config/c
 import { SCHEDULE_STATUS as S, SCHEDULE_OPEN_STATUS } from '../../config/status.js';
 
 // The rows of MissionSchedule and their transitions. What moves them by the clock or by the operator is
-// missionAgenda.js; this file launches nothing, so mission.js and missionRequest.js may use it.
+// missionScheduler.js; this file launches nothing, so mission.js and missionRequest.js may use it.
 
 /** `ALLOW_LAUNCH_AUTOMATIC_MISSION`, read here by everybody (an object so that a test can turn it off). */
-export const agendaSettings = { allowAutomatic: allowLaunchAutomaticMission };
+export const scheduleSettings = { allowAutomatic: allowLaunchAutomaticMission };
 
 /** Until when an approval waits; null = for ever (MISSION_WAIT_TTL_MS=0). */
 export const approvalDeadline = (now = new Date()) =>
@@ -70,7 +70,7 @@ export function parseSchedule(body = {}, { now = new Date(), patch = false } = {
     if (typeof body[key] !== 'boolean') throw invalid(`'${key}' debe ser true o false`);
     values[key] = body[key];
   }
-  if (values.autoLaunch && !agendaSettings.allowAutomatic) {
+  if (values.autoLaunch && !scheduleSettings.allowAutomatic) {
     throw invalid("El lanzamiento automático está desactivado en el servidor: 'autoLaunch' no está permitido");
   }
   return values;

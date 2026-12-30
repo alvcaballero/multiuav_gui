@@ -29,8 +29,8 @@ import { useReviewSchedule } from '../components/schedule/useReviewSchedule';
 import { useShowSchedulePlan } from '../components/schedule/useShowSchedulePlan';
 import { useCatch } from '../reactHelper';
 import { schedulesActions } from '../store';
-import ScheduleCard from './agenda/ScheduleCard';
-import { usePlanVehicles } from './agenda/usePlanVehicles';
+import ScheduleCard from './schedules/ScheduleCard';
+import { usePlanVehicles } from './schedules/usePlanVehicles';
 
 // `2027-03-28` as a LOCAL date (`new Date(string)` would read it as UTC).
 const dayTitle = (day) => {
@@ -43,7 +43,7 @@ const dayTitle = (day) => {
   });
 };
 
-const AgendaPage = () => {
+const SchedulesPage = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const now = useNow();
@@ -85,7 +85,7 @@ const AgendaPage = () => {
           <IconButton color="inherit" edge="start" sx={{ mr: 2 }} onClick={() => navigate('/')}>
             <ArrowBackIcon />
           </IconButton>
-          <Typography variant="h6">Agenda</Typography>
+          <Typography variant="h6">Schedules</Typography>
         </Toolbar>
       </AppBar>
       <div style={{ overflow: 'auto' }}>
@@ -145,4 +145,4 @@ const AgendaPage = () => {
   );
 };
 
-export default AgendaPage;
+export default SchedulesPage;

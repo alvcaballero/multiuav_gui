@@ -218,7 +218,7 @@ const SettingsDeviceModelsPage = () => {
             {reloading ? 'Reloading…' : 'Reload catalog'}
           </Button>
         </Box>
-        <Table className={classes.table}>
+        <Table className={classes.table} sx={{ mb: 10 }}>
           <TableHead>
             <TableRow>
               <TableCell>Key</TableCell>
@@ -240,7 +240,7 @@ const SettingsDeviceModelsPage = () => {
                   </TableCell>
                   <TableCell>{(item.interfaces ?? []).join(', ') || '—'}</TableCell>
                   <TableCell>
-                    <Stack direction="row" spacing={0.5} alignItems="center">
+                    <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
                       <Chip
                         size="small"
                         color={item.isCustom ? 'primary' : 'default'}
@@ -337,7 +337,7 @@ const SettingsDeviceModelsPage = () => {
               }
               onChange={(e) => setModelKey(e.target.value)}
             />
-            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
               <Button
                 component="label"
                 size="small"

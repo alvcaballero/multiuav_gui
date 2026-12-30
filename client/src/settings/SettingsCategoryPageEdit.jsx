@@ -14,11 +14,17 @@ import {
   TableCell,
   TableBody,
   Box,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem,
+  FormHelperText,
 } from '@mui/material';
 import Tooltip from '@mui/material/Tooltip';
 import DeleteIcon from '@mui/icons-material/Delete';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import SelectField from '../common/components/SelectField';
+import { FIRMWARE_LABELS, VEHICLE_TYPE_LABELS } from '../components/devices/deviceIdentity';
 import { useAsyncTask } from '../reactHelper';
 import SettingsMenu from './components/SettingsMenu';
 import useSettingsStyles from './common/useSettingsStyles';
@@ -170,11 +176,22 @@ const SettingsCategoryPageEdit = () => {
 
   const trimmedName = categoryName.trim();
   const nameInvalid = isNew && trimmedName.length > 0 && !CATEGORY_KEY_RE.test(trimmedName);
+  const needsIdentity = Boolean(item && !item.extends);
+  const hasFirmwares = Array.isArray(item?.firmwares) && item.firmwares.length > 0;
+  const hasVehicleTypes = Array.isArray(item?.vehicleTypes) && item.vehicleTypes.length > 0;
 
   const handleExtendsChange = (value) => {
     const next = { ...item };
     if (value) next.extends = value;
     else delete next.extends;
+    setItem(next);
+  };
+
+  const handleListChange = (field, values) => {
+    const list = Array.isArray(values) ? values : [];
+    const next = { ...item };
+    if (list.length > 0) next[field] = list;
+    else delete next[field];
     setItem(next);
   };
 
@@ -188,45 +205,99 @@ const SettingsCategoryPageEdit = () => {
       defaultItem={DEFAULT_NEW_CATEGORY}
       item={item}
       setItem={setItem}
-      validate={() => Boolean(item) && (!isNew || CATEGORY_KEY_RE.test(trimmedName))}
+      validate={() =>
+        Boolean(item) &&
+        (!isNew || CATEGORY_KEY_RE.test(trimmedName)) &&
+        (!needsIdentity || (hasFirmwares && hasVehicleTypes))
+      }
       menu={<SettingsMenu />}
       breadcrumbs={['Category', id ?? 'New']}
     >
-      {isNew && item && (
-        <Accordion defaultExpanded>
+      {item && (
+        <Accordion defaultExpanded={isNew || needsIdentity}>
           <AccordionSummary expandIcon={<ExpandMoreIcon />}>
             <Typography variant="subtitle1">Category</Typography>
           </AccordionSummary>
           <AccordionDetails className={classes.details}>
-            <TextField
-              required
-              label="Name"
-              value={categoryName}
-              error={nameInvalid}
-              helperText={
-                nameInvalid
-                  ? 'Use only letters, digits, and underscores (e.g. px4_custom)'
-                  : 'File key in config/devices/interfaces/<name>.yaml'
-              }
-              onChange={(e) => setCategoryName(e.target.value)}
-            />
-            <SelectField
-              fullWidth
-              label="Extends (optional)"
-              data={existingCategories}
-              value={item.extends ?? ''}
-              keyGetter={(e) => e}
-              titleGetter={(e) => e}
-              onChange={(e) => handleExtendsChange(e.target.value)}
-            />
+            {isNew && (
+              <>
+                <TextField
+                  required
+                  label="Name"
+                  value={categoryName}
+                  error={nameInvalid}
+                  helperText={
+                    nameInvalid
+                      ? 'Use only letters, digits, and underscores (e.g. px4_custom)'
+                      : 'File key in config/devices/interfaces/<name>.yaml'
+                  }
+                  onChange={(e) => setCategoryName(e.target.value)}
+                />
+                <SelectField
+                  fullWidth
+                  label="Extends (optional)"
+                  data={existingCategories}
+                  value={item.extends ?? ''}
+                  keyGetter={(e) => e}
+                  titleGetter={(e) => e}
+                  onChange={(e) => handleExtendsChange(e.target.value)}
+                />
+              </>
+            )}
+            {!isNew && item.extends && (
+              <Typography variant="body2" color="text.secondary">
+                Extends <b>{item.extends}</b>: only what this category changes is listed below;
+                everything else comes from {item.extends}.
+              </Typography>
+            )}
+            <FormControl fullWidth required={needsIdentity}>
+              <InputLabel>Firmwares</InputLabel>
+              <Select
+                multiple
+                label="Firmwares"
+                value={item.firmwares ?? []}
+                onChange={(e) => handleListChange('firmwares', e.target.value)}
+                renderValue={(selected) =>
+                  selected.map((key) => FIRMWARE_LABELS[key] ?? key).join(', ')
+                }
+              >
+                {Object.entries(FIRMWARE_LABELS).map(([key, label]) => (
+                  <MenuItem key={key} value={key}>
+                    {label}
+                  </MenuItem>
+                ))}
+              </Select>
+              <FormHelperText>
+                {needsIdentity
+                  ? 'Required when not extending another category'
+                  : 'Optional: leave empty to inherit from parent'}
+              </FormHelperText>
+            </FormControl>
+            <FormControl fullWidth required={needsIdentity}>
+              <InputLabel>Vehicle types</InputLabel>
+              <Select
+                multiple
+                label="Vehicle types"
+                value={item.vehicleTypes ?? []}
+                onChange={(e) => handleListChange('vehicleTypes', e.target.value)}
+                renderValue={(selected) =>
+                  selected.map((key) => VEHICLE_TYPE_LABELS[key] ?? key).join(', ')
+                }
+              >
+                {Object.entries(VEHICLE_TYPE_LABELS).map(([key, label]) => (
+                  <MenuItem key={key} value={key}>
+                    {label}
+                  </MenuItem>
+                ))}
+              </Select>
+              <FormHelperText>
+                {needsIdentity
+                  ? 'Required when not extending another category'
+                  : 'Optional: leave empty to inherit from parent'}
+              </FormHelperText>
+            </FormControl>
           </AccordionDetails>
         </Accordion>
-      )}
-      {!isNew && item?.extends && (
-        <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 1 }}>
-          Extends <b>{item.extends}</b>: only what this category changes is listed below; everything
-          else comes from {item.extends}.
-        </Typography>
       )}
       {catalog &&
         item &&

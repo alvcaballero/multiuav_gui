@@ -2,7 +2,7 @@ import { Model, DataTypes, Sequelize } from 'sequelize';
 
 const MissionSchedule_TABLE = 'MissionSchedule';
 
-// A takeoff still to happen (models/mission/missionAgenda.js). With `scheduledAt` it belongs to the agenda; without
+// A takeoff still to happen (models/mission/missionScheduler.js). With `scheduledAt` it belongs to the schedule; without
 // it, it is a request's plan waiting for a person's approval.
 const MissionScheduleSchema = {
   id: {

@@ -37,7 +37,7 @@ const SocketController = () => {
       try {
         dispatch(schedulesActions.setSchedules(await getSchedules()));
       } catch (error) {
-        dispatch(errorsActions.push(`Could not read the agenda: ${error.message}`));
+        dispatch(errorsActions.push(`Could not read schedules: ${error.message}`));
       }
       if (!reconnection) return;
       try {

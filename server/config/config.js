@@ -261,7 +261,7 @@ const zeroOr = (name, fallback) => {
 export const PREFLIGHT_MAX_DISTANCE_M = zeroOr('PREFLIGHT_MAX_DISTANCE_M', 50);
 // How long a loaded mission waits for its command before it is cancelled and its devices are free again. 0 = never.
 export const MISSION_WAIT_TTL_MS = zeroOr('MISSION_WAIT_TTL_MS', 1800000);
-export const AGENDA_TICK_MS = Number(process.env.AGENDA_TICK_MS) || 5000; // how often missionAgenda looks at the clock
+export const SCHEDULE_TICK_MS = Number(process.env.SCHEDULE_TICK_MS) || 5000; // how often missionScheduler looks at the clock
 // Whether a plan may take off without a person confirming it (a request's plan, or a schedule with `autoLaunch`).
 export const allowLaunchAutomaticMission = process.env.ALLOW_LAUNCH_AUTOMATIC_MISSION?.trim() !== 'false';
 // How long before a scheduled takeoff the operator is told and asked to confirm it.

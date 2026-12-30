@@ -6,7 +6,7 @@ import { missionModel } from '../../models/mission/mission.js';
 import { missionPlanModel } from '../../models/mission/missionPlan.js';
 import { requestPlanningModel } from '../../models/mission/requestPlanning.js';
 import { requestNotices } from '../../models/mission/requestNotices.js';
-import { missionAgenda } from '../../models/mission/missionAgenda.js';
+import { missionScheduler } from '../../models/mission/missionScheduler.js';
 import { ExtApp } from '../../models/ExtApp.js';
 import { missionController } from '../../controllers/mission.js';
 import { missionSMModel } from '../../models/mission/missionSM.js';
@@ -271,7 +271,7 @@ describe('flying a stored plan', () => {
 
   test('launched now it starts on its own, through the dispatcher', async () => {
     const { id: planId } = await missionPlanModel.create(maritime());
-    const { missionId } = await missionAgenda.launchNow(planId);
+    const { missionId } = await missionScheduler.launchNow(planId);
     const mission = await missionModel.getMissionValue(missionId);
     assert.deepEqual([mission.status, mission.trigger], [M.RUNNING, 'manual']);
     assert.ok(actors.has((await byKey(missionId)).T1.id));
@@ -282,7 +282,7 @@ describe('flying a stored plan', () => {
     const { id: planId } = await missionPlanModel.create(maritime());
     await sequelize.models.Device.destroy({ where: { name: [usv, uav] } });
     const before = await counts();
-    for (const fly of [(id) => missionModel.loadPlan(id), (id) => missionAgenda.launchNow(id)]) {
+    for (const fly of [(id) => missionModel.loadPlan(id), (id) => missionScheduler.launchNow(id)]) {
       await assert.rejects(fly(planId), (err) => err.status === 400 && /dispositivo conocido/.test(err.message));
       await assert.rejects(fly(999999), (err) => err.status === 404);
     }

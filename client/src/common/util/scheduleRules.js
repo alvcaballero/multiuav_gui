@@ -49,7 +49,7 @@ const expired = (row, now) => Boolean(row.expiresAt) && new Date(row.expiresAt).
  * @param {number} [now]
  */
 export const scheduleActions = (row, now = Date.now()) => ({
-  // An agenda row may be confirmed ahead of time: the takeoff keeps its hour.
+  // A scheduled row may be confirmed ahead of time: the takeoff keeps its hour.
   confirm:
     row.planId != null &&
     (row.status === AWAITING || (row.status === SCHEDULED && !isApproval(row))) &&
@@ -110,7 +110,7 @@ const dayKey = (value) => {
 };
 
 /**
- * The agenda as it is shown: first the approvals still open (the one expiring soonest on top), then everything else
+ * Schedules as shown: first the approvals still open (the one expiring soonest on top), then everything else
  * by LOCAL day of its takeoff (a closed approval: of its creation), in time order.
  * @param {object[]} rows
  * @returns {{ approvals: object[], days: { day: string, rows: object[] }[] }}

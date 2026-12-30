@@ -53,7 +53,7 @@ import { missionWpTracking } from './models/mission/missionWpTracking.js';
 import { taskDispatcher } from './models/mission/taskDispatcher.js';
 import { missionSMModel } from './models/mission/missionSM.js';
 import { missionLanding } from './models/mission/missionLanding.js';
-import { missionAgenda } from './models/mission/missionAgenda.js';
+import { missionScheduler } from './models/mission/missionScheduler.js';
 import { plannersRegistry } from './models/planners/plannersRegistry.js';
 
 // comunications with devices
@@ -217,8 +217,8 @@ missionSMModel.init();
 // A vehicle that landed and disarmed after its last waypoint has finished its task, whether it says so or not.
 missionLanding.init();
 
-// What happens by the clock: a loaded mission nobody commands expires (see missionAgenda.js).
-missionAgenda.start();
+// What happens by the clock: a loaded mission nobody commands expires (see missionScheduler.js).
+missionScheduler.start();
 
 // Planners of config/planning/planners.yaml: checks each one and enables the ones that answer; the others are
 // retried in the background (see plannersRegistry.js). A planner that is down does not stop the server.
@@ -329,7 +329,7 @@ process.on('SIGTERM', () => {
   hostPingMonitor.stop();
   approvalSweeper.stop();
   subAgentSweeper.stop();
-  missionAgenda.stop();
+  missionScheduler.stop();
   eveRelay.stopAll();
   wsSubscriber.cleanup();
   cameraSubscriber.cleanup();
@@ -352,7 +352,7 @@ process.on('SIGINT', () => {
   hostPingMonitor.stop();
   approvalSweeper.stop();
   subAgentSweeper.stop();
-  missionAgenda.stop();
+  missionScheduler.stop();
   eveRelay.stopAll();
   wsSubscriber.cleanup();
   cameraSubscriber.cleanup();
