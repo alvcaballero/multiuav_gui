@@ -1,297 +1,295 @@
-import { useState, useMemo } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
-import { useNavigate, useParams } from 'react-router-dom';
-
-import { Typography, Container, Paper, AppBar, Toolbar, IconButton, Chip } from '@mui/material';
-
-import { makeStyles } from 'tss-react/mui';
-
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  Alert,
+  AppBar,
+  Box,
+  Button,
+  Container,
+  IconButton,
+  LinearProgress,
+  Stack,
+  Toolbar,
+  Typography,
+} from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-
-import { formatTime } from '../../common/util/formatter';
-import { missionStyle, taskStyle } from '../../common/util/styles/missionStatus';
+import HistoryIcon from '@mui/icons-material/History';
 
 import { useAsyncTask } from '../../reactHelper';
+import fetchOrThrow from '../../common/util/fetchOrThrow';
+import { RuteConvert } from '../../common/util/missionConvert';
+import { fetchRecordings, replayLink, tracksRange } from '../../common/util/playback';
+import { routeColor, routeColorKey } from '../../common/util/styles/routeColors';
+import { usePlaybackClock } from '../../common/util/usePlaybackClock';
+import { useDeviceNames } from '../../components/playback/useDeviceNames';
 import ImageFull from './missionDetailReport/ImageFull';
 import MissionSummarySection from './missionDetailReport/MissionSummarySection';
 import MissionTasksSection from './missionDetailReport/MissionTasksSection';
 import MissionMapPanel from './missionDetailReport/MissionMapPanel';
-import { routeColorKey } from '../../common/util/styles/routeColors';
+import { taskFlew, taskWindow } from './missionDetailReport/reportFormat';
 
-const useStyles = makeStyles()((theme) => ({
-  root: {
-    height: '100%',
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  content: {
-    overflow: 'auto',
-    paddingTop: theme.spacing(2),
-    paddingBottom: theme.spacing(2),
-  },
-  details: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: theme.spacing(2),
-    paddingBottom: theme.spacing(3),
-  },
-  missionMapOverlay: {
-    width: '500px',
-    height: '480px',
-    position: 'absolute',
-    top: '10px',
-    left: '10px',
-    flexDirection: 'column',
-    display: 'flex',
-    overflowY: 'auto',
-  },
-}));
+const EMPTY = [];
 
-const formatResult = (result) => {
-  if (result && result.hasOwnProperty('measures') && result.measures.length > 0) {
-    return result.measures.map((item, itemIndex) => (
-      <Typography key={`m-${item.name}${itemIndex}`}>{`${item.name}: ${item.value}`}</Typography>
-    ));
+const fetchJson = async (url, signal) => (await fetchOrThrow(url, { signal })).json();
+
+// Planned path: legacy plans carry route[], task-graph plans tasks[]. Both as editor routes, with the uav's name.
+const planRoutes = (plan) => {
+  if (Array.isArray(plan?.tasks) || Array.isArray(plan?.route)) {
+    return RuteConvert(Array.isArray(plan.tasks) ? plan : { ...plan, version: '3' });
   }
-  return null;
+  return EMPTY;
 };
 
-const MissionDetailReportPage = () => {
-  const { classes } = useStyles();
-  const navigate = useNavigate();
-  const { id } = useParams();
+/** The whole time the mission took, from its tasks; null without any. */
+const missionWindow = (mission, tasks) => {
+  if (!tasks?.length) return null;
+  const windows = tasks.map((task) => taskWindow(task, mission));
+  return {
+    from: Math.min(...windows.map(({ start }) => start)),
+    to: Math.max(...windows.map(({ end }) => end)),
+  };
+};
 
-  const [missions, setMissions] = useState(null);
+const missionDevices = (tasks) => [
+  ...new Set((tasks ?? []).map((task) => task.deviceId).filter((id) => id != null)),
+];
+
+const MissionReport = ({ id }) => {
+  const mapRef = useRef(null);
+  const devices = useSelector((state) => state.devices.items);
+  // Missions are historical: they can reference devices that no longer exist in the store.
+  const deviceName = (deviceId) => devices[deviceId]?.name ?? `#${deviceId}`;
+
+  // undefined while it loads, null when there is no such mission.
+  const [mission, setMission] = useState(undefined);
   // What it flew (its plan), and what was asked: null for a mission loaded by hand.
   const [plan, setPlan] = useState(null);
   const [request, setRequest] = useState(null);
   const [tasks, setTasks] = useState(null);
-
   const [files, setFiles] = useState(null);
   const [selectFile, setSelectFile] = useState(null);
   const [events, setEvents] = useState(null);
-  const [positions, setPositions] = useState(null);
+  const [recordings, setRecordings] = useState(EMPTY);
+  // The dates of the recording, for the replay page.
+  const [flight, setFlight] = useState(null);
+  const [tabValue, setTabValue] = useState('plan');
 
-  // Planned path: legacy plans carry route[], task-graph plans tasks[] — both with wp[].
-  const routePath = plan?.route ?? plan?.tasks ?? null;
+  // Each part on its own: a plan or a file list that fails does not take the rest of the report with it.
+  useAsyncTask(
+    async ({ signal }) => {
+      const loaded = await fetchJson(`/api/missions?id=${id}`, signal);
+      setMission(loaded);
+      if (!loaded) return;
+      const loadedTasks = await fetchJson(`/api/missions/tasks?missionId=${id}`, signal);
+      setTasks(loadedTasks);
+      const range = missionWindow(loaded, loadedTasks);
+      if (!range) return;
+      setFlight(range);
+      setRecordings(
+        await fetchRecordings({ deviceIds: missionDevices(loadedTasks), ...range, signal }),
+      );
+    },
+    [id],
+  );
 
-  const missionMarkers = useMemo(() => {
-    const myBases = [];
-    if (request?.devices) {
-      Object.values(request.devices).forEach((deviceValue) => {
-        if (deviceValue?.settings?.base) {
-          myBases.push({
-            id: deviceValue.id,
-            latitude: deviceValue.settings.base[0],
-            longitude: deviceValue.settings.base[1],
-          });
-        }
-      });
-    }
-    const myElements = request?.locations
-      ? request.locations.map((item) => ({ ...item, type: 'locPoint' }))
-      : [];
-    return { bases: myBases, elements: myElements };
-  }, [request]);
-
-  // The actually-flown path, one track per task: recorded positions for that
-  // task's device within its [initTime, endTime] window, kept with their
-  // fixTime so the playback slider can scrub through them.
-  const routeTracks = useMemo(() => {
-    if (!tasks || !positions) return [];
-    return tasks
-      .map((task, taskIndex) => {
-        const start = new Date(task.initTime).getTime();
-        const end = task.endTime ? new Date(task.endTime).getTime() : Date.now();
-        const trackPositions = positions
-          .filter((position) => position.deviceId === task.deviceId)
-          .filter((position) => position.longitude != null && position.latitude != null)
-          .filter((position) => {
-            const time = new Date(position.fixTime).getTime();
-            return time >= start && time <= end;
-          })
-          .sort((a, b) => new Date(a.fixTime) - new Date(b.fixTime));
-        // Drawn in its planned route's color. A legacy route[] has no task_id: the
-        // server named its tasks T1..Tn in order.
-        const routeIndex = (routePath ?? []).findIndex(
-          (route, index) => (route.task_id ?? `T${index + 1}`) === task.taskKey,
-        );
-        return {
-          id: task.id ?? taskIndex,
-          deviceId: task.deviceId,
-          routeKey: routeIndex < 0 ? null : routeColorKey(routePath[routeIndex], routeIndex),
-          startTime: start,
-          endTime: end,
-          positions: trackPositions,
-        };
-      })
-      .filter((track) => track.positions.length > 1);
-  }, [tasks, positions, routePath]);
-
-  const devices = useSelector((state) => state.devices.items);
-
-  const [tabValue, setTabValue] = useState('1');
-
-  const handleTabChange = (event, newTabValue) => {
-    setTabValue(newTabValue);
-  };
-
-  // `axis` selects the status vocabulary: mission and task status share names
-  // ('running', etc.) but mean different things, so each has its own color map.
-  const formatValue = (item, key, axis = 'mission') => {
-    const value = item[key];
-    if (value === null || value === undefined) {
-      return '';
-    }
-    switch (key) {
-      case 'deviceId':
-        return devices[value]?.name ?? '—';
-      case 'uav': {
-        const uavsName = value.map((uav) => devices[uav]?.name ?? uav);
-        return uavsName.join(', ');
-      }
-      case 'initTime':
-        return formatTime(value, 'minutes');
-      case 'endTime':
-        return formatTime(value, 'minutes');
-
-      case 'status': {
-        const style = axis === 'task' ? taskStyle(value) : missionStyle(value);
-        return <Chip label={style.label} sx={style.sx} />;
-      }
-      case 'result':
-        return formatResult(value);
-      default:
-        return value;
-    }
-  };
-
-  useAsyncTask(async () => {
-    const response = await fetch(`/api/missions?id=${id}`);
-    if (response.ok) {
-      const myMissions = await response.json();
-      setMissions(myMissions);
-      const planResponse = await fetch(`/api/missions/plans/${myMissions.planId}`);
-      if (!planResponse.ok) throw Error(await planResponse.text());
-      const { missionData, requestId } = await planResponse.json();
+  useAsyncTask(
+    async ({ signal }) => {
+      if (mission?.planId == null) return;
+      const { missionData, requestId } = await fetchJson(
+        `/api/missions/plans/${mission.planId}`,
+        signal,
+      );
       setPlan(missionData);
       if (requestId != null) {
-        const requestResponse = await fetch(`/api/missions/requests/${requestId}`);
-        if (!requestResponse.ok) throw Error(await requestResponse.text());
-        setRequest(await requestResponse.json());
+        setRequest(await fetchJson(`/api/missions/requests/${requestId}`, signal));
       }
-    } else {
-      throw Error(await response.text());
-    }
-    const response2 = await fetch(`/api/missions/tasks?missionId=${id}`);
-    let mytasks;
-    if (response2.ok) {
-      mytasks = await response2.json();
-      setTasks(mytasks);
-    } else {
-      throw Error(await response.text());
-    }
-    const response3 = await fetch(`/api/files/get?missionId=${id}`);
-    if (response3.ok) {
-      const myfiles = await response3.json();
-      setFiles(myfiles);
-      console.log(myfiles);
-    } else {
-      throw Error(await response.text());
-    }
+    },
+    [mission?.planId],
+  );
 
-    // Events carry no taskId of their own, only deviceId + eventTime, so we
-    // fetch every event across the mission's full time span once here and let
-    // MissionTasksSection narrow it down per task (deviceId + time window).
-    const initTimes = mytasks
-      .map((task) => new Date(task.initTime).getTime())
-      .filter((time) => !Number.isNaN(time));
-    if (initTimes.length > 0) {
-      const endTimes = mytasks
-        .map((task) => (task.endTime ? new Date(task.endTime).getTime() : Date.now()))
-        .filter((time) => !Number.isNaN(time));
+  useAsyncTask(
+    async ({ signal }) => setFiles(await fetchJson(`/api/files/get?missionId=${id}`, signal)),
+    [id],
+  );
+
+  // Events carry no taskId of their own, only deviceId + eventTime, so every event of the mission's time is fetched
+  // once here and MissionTasksSection narrows it down per task.
+  useAsyncTask(
+    async ({ signal }) => {
+      if (!flight) return;
       const params = new URLSearchParams({
-        from: new Date(Math.min(...initTimes)).toISOString(),
-        to: new Date(Math.max(...endTimes)).toISOString(),
+        from: new Date(flight.from).toISOString(),
+        to: new Date(flight.to).toISOString(),
       });
-      const response4 = await fetch(`/api/events?${params}`);
-      if (response4.ok) {
-        setEvents(await response4.json());
-      } else {
-        throw Error(await response4.text());
-      }
+      setEvents(await fetchJson(`/api/events?${params}`, signal));
+    },
+    [flight],
+  );
 
-      // Positions history requires a single deviceId per request (server-side
-      // constraint), so fetch one call per device involved in the mission and
-      // concatenate — MissionTasksSection then narrows per task (deviceId +
-      // time window), similar to events above.
-      const deviceIds = [...new Set(mytasks.map((task) => task.deviceId).filter((d) => d != null))];
-      const positionResponses = await Promise.all(
-        deviceIds.map((deviceId) =>
-          fetch(
-            `/api/positions?${new URLSearchParams({ ...Object.fromEntries(params), deviceId })}`,
-          ),
-        ),
-      );
-      const failedResponse = positionResponses.find((response) => !response.ok);
-      if (failedResponse) {
-        throw Error(await failedResponse.text());
-      }
-      const positionResults = await Promise.all(
-        positionResponses.map((response) => response.json()),
-      );
-      setPositions(positionResults.flat());
-    }
-  }, [id]);
+  const routes = useMemo(() => planRoutes(plan), [plan]);
+
+  const markers = useMemo(
+    () => ({
+      bases: Object.values(request?.devices ?? {})
+        .filter((device) => device?.settings?.base)
+        .map((device) => ({
+          id: device.id,
+          latitude: device.settings.base[0],
+          longitude: device.settings.base[1],
+        })),
+      elements: (request?.locations ?? []).map((item) => ({ ...item, type: 'locPoint' })),
+    }),
+    [request],
+  );
+
+  // Drawn in its planned route's color. A legacy route[] has no task_id: RuteConvert names its routes T1..Tn in
+  // order, like the server named its tasks.
+  const taskColors = useMemo(
+    () =>
+      new Map(
+        (tasks ?? []).map((task) => {
+          const index = routes.findIndex((route) => route.task_id === task.taskKey);
+          return [task.id, routeColor(index < 0 ? null : routeColorKey(routes[index], index))];
+        }),
+      ),
+    [tasks, routes],
+  );
+
+  // One track per drone, for the whole mission: what moves in the playback, also between its tasks.
+  const names = useDeviceNames(recordings.map((recording) => recording.deviceId));
+  const tracks = useMemo(
+    () =>
+      recordings.map((recording, index) => ({
+        ...recording,
+        name: names[index],
+        color: taskColors.get(tasks?.find((task) => task.deviceId === recording.deviceId)?.id),
+      })),
+    [recordings, names, tasks, taskColors],
+  );
+
+  // What was flown, one line per task in the color of its route. A drone whose tasks never got to fly but that did
+  // move is still drawn, in its own color.
+  const paths = useMemo(
+    () =>
+      tracks.flatMap((track) => {
+        const flown = (tasks ?? [])
+          .filter((task) => task.deviceId === track.deviceId && taskFlew(task, mission))
+          .map((task) => {
+            const { start, end } = taskWindow(task, mission);
+            return {
+              color: taskColors.get(task.id),
+              samples: track.samples.filter(({ time }) => time >= start && time <= end),
+            };
+          });
+        return flown.length > 0 ? flown : [track];
+      }),
+    [tracks, tasks, mission, taskColors],
+  );
+
+  const startPositions = useMemo(
+    () =>
+      Object.fromEntries(
+        tracks
+          .filter((track) => track.samples.length > 0)
+          .map((track) => [track.deviceId, track.samples[0]]),
+      ),
+    [tracks],
+  );
+
+  const range = useMemo(() => tracksRange(tracks), [tracks]);
+  const clock = usePlaybackClock(range, tracks);
+
+  const showTime = (time) => {
+    clock.pause();
+    clock.seek(time);
+    setTabValue('playback');
+    mapRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  if (mission === undefined) return <LinearProgress />;
+  if (mission === null) {
+    return (
+      <Alert severity="warning" sx={{ m: 3 }}>
+        {`There is no mission ${id}.`}
+      </Alert>
+    );
+  }
 
   return (
-    <div className={classes.root}>
+    <Box sx={{ overflow: 'auto', py: 2 }}>
+      <Container maxWidth="xl">
+        <Stack spacing={2}>
+          <MissionSummarySection mission={mission} tasks={tasks} deviceName={deviceName} />
+          <Box ref={mapRef}>
+            <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
+              <Typography variant="h6" sx={{ flex: 1 }}>
+                Mission map
+              </Typography>
+              <Button
+                component={Link}
+                to={flight ? replayLink({ deviceIds: missionDevices(tasks), ...flight }) : '#'}
+                disabled={!flight || missionDevices(tasks).length === 0}
+                startIcon={<HistoryIcon />}
+              >
+                Open in Replay
+              </Button>
+            </Box>
+            <MissionMapPanel
+              plan={plan}
+              request={request}
+              routes={routes}
+              markers={markers}
+              tracks={tracks}
+              paths={paths}
+              startPositions={startPositions}
+              clock={clock}
+              tabValue={tabValue}
+              onTabChange={(_, value) => setTabValue(value)}
+            />
+          </Box>
+          {tasks && (
+            <MissionTasksSection
+              mission={mission}
+              tasks={tasks}
+              files={files}
+              events={events}
+              deviceName={deviceName}
+              onSelectFile={setSelectFile}
+              onShowTime={range ? showTime : undefined}
+            />
+          )}
+        </Stack>
+      </Container>
+      <ImageFull file={selectFile} closecard={() => setSelectFile(null)} />
+    </Box>
+  );
+};
+
+const MissionDetailReportPage = () => {
+  const navigate = useNavigate();
+  const { id } = useParams();
+
+  return (
+    <Box sx={{ height: 1, display: 'flex', flexDirection: 'column' }}>
       <AppBar position="sticky" color="inherit">
         <Toolbar>
-          <IconButton color="inherit" edge="start" sx={{ mr: 2 }} onClick={() => navigate(-1)}>
+          <IconButton
+            color="inherit"
+            edge="start"
+            title="Back"
+            sx={{ mr: 2 }}
+            onClick={() => navigate(-1)}
+          >
             <ArrowBackIcon />
           </IconButton>
-          <Typography variant="h6" component="div">
-            {`Mission Reports- ${id}`}
+          <Typography variant="h6" component="div" noWrap>
+            {`Mission report · ${id}`}
           </Typography>
         </Toolbar>
       </AppBar>
-      <div className={classes.content}>
-        <Container maxWidth="xl">
-          <Paper style={{ padding: 30 }}>
-            {missions && (
-              <MissionSummarySection
-                missions={missions}
-                formatValue={formatValue}
-                formatResult={formatResult}
-              />
-            )}
-            {tasks && (
-              <MissionTasksSection
-                tasks={tasks}
-                files={files}
-                events={events}
-                formatValue={formatValue}
-                onSelectFile={setSelectFile}
-              />
-            )}
-            {missions && (
-              <MissionMapPanel
-                classes={classes}
-                plan={plan}
-                request={request}
-                routePath={routePath}
-                missionMarkers={missionMarkers}
-                routeTracks={routeTracks}
-                tabValue={tabValue}
-                onTabChange={handleTabChange}
-              />
-            )}
-          </Paper>
-        </Container>
-      </div>
-      <ImageFull file={selectFile} closecard={() => setSelectFile(null)} />
-    </div>
+      <MissionReport key={id} id={id} />
+    </Box>
   );
 };
 

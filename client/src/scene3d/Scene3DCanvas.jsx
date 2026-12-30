@@ -19,7 +19,15 @@ import useSceneLayer from './layers/useSceneLayer';
 // Registers each scene group as a togglable layer (Scene3DLayerSwitcher lists
 // them automatically) — must run inside <Scene3DLayerProvider>.
 // `children` are extra scene objects a page adds inside the canvas (e.g. DevicePage's ghost target).
-const Scene3DSceneContent = ({ routes, sessionMarkers, filteredPositions, children }) => {
+const Scene3DSceneContent = ({
+  routes,
+  sessionMarkers,
+  filteredPositions,
+  recorded,
+  followName,
+  children,
+}) => {
+  const live = !recorded;
   const { activeGroundStyle } = useScene3DLayerContext();
   // 'Devices' is the 2D map's title for the same layer (MissionPage's MapPositions)
   const missionVisible = useSceneLayer('Mission');
@@ -41,21 +49,24 @@ const Scene3DSceneContent = ({ routes, sessionMarkers, filteredPositions, childr
         shadowsEnabled={shadowsEnabled}
         realTimeSun={realTimeSun}
         underwaterView={underwaterView}
+        followName={live ? undefined : followName}
       >
-        {missionVisible && <R3FMission routes={routes} showGhost={ghostVisible} />}
+        {missionVisible && (
+          <R3FMission routes={routes} showGhost={ghostVisible} positions={recorded?.positions} />
+        )}
         {markersVisible && (
           <R3DMarkers elements={sessionMarkers} showBoundingBoxes={boundingBoxesVisible} />
         )}
-        {devicesVisible && (
+        {live && devicesVisible && (
           <R3FDevices showTrails={trailsVisible} filteredPositions={filteredPositions} />
         )}
-        <SelectDevice3D />
+        {live && <SelectDevice3D />}
         <Scene3DMapPicker />
         <SceneScreenshot />
         {children}
       </R3FCanvas>
       <Scene3DNavigationControl />
-      <DownloadYamlButton />
+      {live && <DownloadYamlButton />}
       <ScreenshotButton />
       <Scene3DLayerSwitcher />
       <Scene3DWaypointReadout />
@@ -64,9 +75,17 @@ const Scene3DSceneContent = ({ routes, sessionMarkers, filteredPositions, childr
   );
 };
 
-const Scene3DCanvas = ({ className, style, filteredPositions, children }) => {
-  const routes = useSelector((state) => state.mission.route);
-  const sessionMarkers = useSelector((state) => state.session.markers);
+/**
+ * The live world: the fleet, the plan in the editor and the elements. With `recorded` it is a flight that already
+ * happened instead: `{ routes, markers, positions, followName }`, its own plan, markers and starting positions
+ * ({ [deviceId]: position }). Then no live device, selection nor editor state enters the scene, and the page draws
+ * its drones in `children`.
+ */
+const Scene3DCanvas = ({ className, style, filteredPositions, recorded, children }) => {
+  const editorRoutes = useSelector((state) => state.mission.route);
+  const liveMarkers = useSelector((state) => state.session.markers);
+  const routes = recorded ? recorded.routes : editorRoutes;
+  const sessionMarkers = recorded?.markers ?? liveMarkers;
 
   return (
     <div
@@ -85,6 +104,8 @@ const Scene3DCanvas = ({ className, style, filteredPositions, children }) => {
             routes={routes}
             sessionMarkers={sessionMarkers}
             filteredPositions={filteredPositions}
+            recorded={recorded}
+            followName={recorded?.followName ?? null}
           >
             {children}
           </Scene3DSceneContent>

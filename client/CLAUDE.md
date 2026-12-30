@@ -48,8 +48,9 @@ client/
     │   │                   #   /api/device-models/capabilities, against `device.capabilities`): the server never
     │   │                   #   subscribes those, so offering them was a message that could not arrive. The lidar
     │   │                   #   cloud arrives as a summary without its `data` (server/CLAUDE.md › on-demand slots)
-    │   ├── reports/        # EventsPage, Mission*Report*Page, missionDetailReport/ (its sections)
-    │   └── other/          # ReplayPage, TopicsPage (+SquareMove), MissionPageTest
+    │   ├── reports/        # EventsPage, ReplayPage (/reports/replay?deviceId=1,2&from=&to=: the URL is its state),
+    │   │                   #   Mission*Report*Page, missionDetailReport/ (its sections; pure rules in reportFormat.js)
+    │   └── other/          # TopicsPage (+SquareMove), MissionPageTest
     ├── components/         # Feature components, grouped by domain
     │   ├── chat/           # ChatDrawer, ChatPanel, ChatThread, ApprovalCard, ToolCallRow, ChatInput, useChatLogic, chatTheme
     │   ├── devices/        # DeviceList, DeviceRow, StatusCard, AddDevice (dialog), DeviceCameraEditor, DeviceFilesEditor
@@ -122,6 +123,8 @@ client/
     │   ├── commands/       # CommandCard (send-command dialog). Labels, params, confirm and severity of
     │   │                   #   each command come from GET /api/commands/types (server command_schema.yaml)
     │   ├── layout/         # Navbar, Navbar2, MainToolbar, Menu, MenuItems, menu/ (popovers)
+    │   ├── playback/       # Replay of recorded positions, shared by ReplayPage and the mission report: PlaybackView
+    │   │                   #   (2D/3D), PlaybackControls, PlaybackDrones. See "Playback of recorded positions"
     │   └── planning/       # PlanningToolbar, ElementsTab, PlanningTab, SettingsTab, BaseList, ElementList
     ├── settings/           # Settings pages (devices, categories, element types, geofences). GeofencesPage is list,
     │                       #   form and map on ONE screen: a draft, nothing saved before Save. Geofences are drawn on
@@ -420,6 +423,15 @@ old `navState` and `landed_state` no longer exist.
 reading stopped while the device kept talking. `altitudeAlert(position)` (`deviceHealth.js`) is the height warning (120 m over
 home or takeoff, nothing with only AMSL): it feeds the semaphore and the altitude cell, and commands nothing. The SiK radio gets
 no level or colour (`LinkChip`, `TelemetryGrid`): its units depend on the radio.
+
+### Playback of recorded positions
+
+`common/util/playback.js` (pure: samples, `positionAt`, gaps, replay URL, `fetchRecordings`) and `playbackClock.js` (ONE clock
+for all the drones), tested from `server/test/client/test-playback-client.js`. The map and the 3D scene read the clock every
+frame (`onFrame`), outside React; the interface uses `subscribe`. A silence over `MAX_SILENCE_MS` (35 s; the sampler's heartbeat
+is 30 s) is a gap: never interpolate across it. Recorded and live positions are never mixed: `MapMissions` and `R3FMission`
+take a `positions` prop, and `Scene3DCanvas` takes `recorded`, which removes the live devices. `scene3d.origin` is only
+borrowed: `R3FReplay` restores it on unmount and on `pagehide`.
 
 ### Device attributes (`device.attributes`)
 

@@ -18,7 +18,14 @@ const BOOST_FOV = 48;
 const DOWN = new THREE.Vector3(0, -1, 0);
 const WATER_CHECK_DIST_SQ = 4; // re-check water/land every 2 m of horizontal movement
 
-export default function CameraControls({ controlsRef: externalRef, underwaterView = false }) {
+// `followName`: the scene object the camera follows, null for none (a replay decides for itself). Not given, it
+// follows the live fleet: the selected device while `devices.follow` is on.
+export default function CameraControls({
+  controlsRef: externalRef,
+  underwaterView = false,
+  followName,
+}) {
+  const followsFleet = followName === undefined;
   const { camera, scene } = useThree();
   const internalRef = useRef();
   const controlsRef = externalRef ?? internalRef;
@@ -76,9 +83,12 @@ export default function CameraControls({ controlsRef: externalRef, underwaterVie
   }, [camera, controlsRef]);
 
   const dispatch = useDispatch();
-  const mapFollow = useSelector((state) => state.devices.follow);
+  const fleetFollow = useSelector((state) => state.devices.follow);
+  const mapFollow = followsFleet ? fleetFollow : followName !== null;
   const selectedDeviceId = useSelector((state) => state.devices.selectedId);
-  const followPosition = useSelector((state) => state.session.positions[selectedDeviceId]);
+  const followPosition = useSelector((state) =>
+    followsFleet ? state.session.positions[selectedDeviceId] : undefined,
+  );
   const origin3d = useSelector((state) => state.session.scene3d.origin);
   const sceneRange = useSelector((state) => state.session.scene3d.range);
   const prevOriginRef = useRef(origin3d);
@@ -133,7 +143,7 @@ export default function CameraControls({ controlsRef: externalRef, underwaterVie
       const horizLen = Math.hypot(offset.x, offset.z);
       const dirX = horizLen > 1e-3 ? offset.x / horizLen : 0.707;
       const dirZ = horizLen > 1e-3 ? offset.z / horizLen : 0.707;
-      const dist = THREE.MathUtils.clamp(offset.length(), 25, 80);
+      const dist = event.detail?.dist ?? THREE.MathUtils.clamp(offset.length(), 25, 80);
       const camY = Math.max(underwaterView ? -140 : 2, targetY + dist * 0.45);
 
       skipNextOriginShiftRef.current = true;
@@ -390,7 +400,7 @@ export default function CameraControls({ controlsRef: externalRef, underwaterVie
         followTarget = ghostObj.getWorldPosition(_followPosRef.current);
       }
     } else if (mapFollow && !focusAnimRef.current) {
-      const name = deviceObjectName(selectedDeviceId);
+      const name = followsFleet ? deviceObjectName(selectedDeviceId) : followName;
       let obj = followObjectRef.current;
       // Look it up again when the selection changed or the object left the scene (remount).
       if (!obj || obj.name !== name || !obj.parent) {

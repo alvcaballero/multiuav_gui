@@ -148,6 +148,7 @@ const R3FCanvas = ({
   realTimeSun = true,
   shadowsEnabled = true,
   underwaterView = false,
+  followName,
   children,
 }) => {
   const controlsRef = useRef();
@@ -174,7 +175,11 @@ const R3FCanvas = ({
         shadowsEnabled={shadowsEnabled}
       />
       {/* <Perf /> */}
-      <CameraControls controlsRef={controlsRef} underwaterView={underwaterView} />
+      <CameraControls
+        controlsRef={controlsRef}
+        underwaterView={underwaterView}
+        followName={followName}
+      />
       <OrientationGizmo controlsRef={controlsRef} />
       <axesHelper args={[5]} />
       {groundStyle?.type !== 'terrain' && <gridHelper />}

@@ -44,7 +44,14 @@ const asObject = (value) => {
   }
 };
 
-export const MapMissions = ({ filteredDeviceId = -1, routes = EMPTY_ROUTES, layerTitle }) => {
+// `positions` ({ [deviceId]: position }): what the approach and return lines start from. The live positions unless
+// given: a report draws a flight that already happened and must not start its lines at where the drones are now.
+export const MapMissions = ({
+  filteredDeviceId = -1,
+  routes = EMPTY_ROUTES,
+  layerTitle,
+  positions,
+}) => {
   const id = useId();
   const routePoints = `${id}-points`;
   const clusters = `${id}-points-clusters`;
@@ -53,7 +60,9 @@ export const MapMissions = ({ filteredDeviceId = -1, routes = EMPTY_ROUTES, laye
     filteredDeviceId >= 0 ? state.devices.items[filteredDeviceId]?.name : null,
   );
   const routeTelemetryJson = useSelector((state) =>
-    JSON.stringify(collectRouteTelemetry(routes, state.devices.items, state.session.positions)),
+    JSON.stringify(
+      collectRouteTelemetry(routes, state.devices.items, positions ?? state.session.positions),
+    ),
   );
   const routeTelemetry = useMemo(() => JSON.parse(routeTelemetryJson), [routeTelemetryJson]);
 

@@ -18,7 +18,7 @@ const MAX_TRAIL_POINTS = 150;
 const MIN_TRAIL_STEP_SQ = 0.25; // record a new trail sample every 0.5 m moved
 // Surface/underwater vessels sit partially or fully below the waterline (y = 0) by design,
 // so landing-gear footOffset must NOT lift their hull above the surface.
-const MARINE_VEHICLE_TYPES = new Set(['usv', 'uuv', 'rov', 'auv']);
+export const MARINE_VEHICLE_TYPES = new Set(['usv', 'uuv', 'rov', 'auv']);
 
 // Positions arrive in batches (server WS_POSITIONS_INTERVAL_MS, 2 Hz by default). Each new sample is
 // reached at CONSTANT speed (snapshot interpolation): the drone is drawn about one interval behind, but

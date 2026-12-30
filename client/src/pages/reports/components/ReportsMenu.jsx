@@ -3,8 +3,10 @@ import FlightTakeoffIcon from '@mui/icons-material/FlightTakeoff';
 import FormatListBulletedIcon from '@mui/icons-material/FormatListBulleted';
 import RouteIcon from '@mui/icons-material/Route';
 import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
+import HistoryIcon from '@mui/icons-material/History';
 import { useLocation } from 'react-router-dom';
 import MenuItem from '../../../common/components/MenuItem';
+import { REPLAY_PATH } from '../../../common/util/playback';
 
 const ReportsMenu = () => {
   const location = useLocation();
@@ -28,6 +30,12 @@ const ReportsMenu = () => {
         link="/reports/plans"
         icon={<RouteIcon />}
         selected={location.pathname === '/reports/plans'}
+      />
+      <MenuItem
+        title="Replay"
+        link={REPLAY_PATH}
+        icon={<HistoryIcon />}
+        selected={location.pathname === REPLAY_PATH}
       />
       <MenuItem
         title="Events"

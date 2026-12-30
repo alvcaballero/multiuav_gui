@@ -146,9 +146,9 @@ const EMPTY_ROUTES = [];
 // Isolated from R3FMission so live telemetry only re-checks waypoint label proximity
 // and never rebuilds route lines or drop-line BufferGeometries.
 const MissionWaypoints = memo(
-  ({ routeWP, origin3d, getTerrainHeight, selectedRouteId, selectedWpId, onSelectWp }) => {
+  ({ routeWP, origin3d, getTerrainHeight, selectedRouteId, selectedWpId, onSelectWp, live }) => {
     const hiddenKey = useSelector((state) => {
-      if (routeWP.length === 0) return '';
+      if (!live || routeWP.length === 0) return '';
       const positionList = Object.values(state.session.positions);
       if (positionList.length === 0) return '';
       const pos = positionList.map((item) => {
@@ -221,16 +221,20 @@ const MissionWaypoints = memo(
   },
 );
 
-const R3FMission = ({ routes = EMPTY_ROUTES, showGhost = true }) => {
+// `positions` ({ [deviceId]: position }): what the routes' ground level and their approach lines are measured from.
+// The live ones unless given. With them the plan is one already flown (a report): it is only drawn, so nothing of it
+// depends on live telemetry and its waypoints do not select those of the plan in the editor.
+const R3FMission = ({ routes = EMPTY_ROUTES, showGhost = true, positions }) => {
+  const live = positions === undefined;
   const dispatch = useDispatch();
   const { invalidate } = useThree();
   const origin3d = useSelector((state) => state.session.scene3d.origin);
   const sceneRange = useSelector((state) => state.session.scene3d.range);
   const selectedRouteId = useSelector((state) =>
-    state.mission.selectpoint?.id >= 0 ? state.mission.selectpoint.route_id : -1,
+    live && state.mission.selectpoint?.id >= 0 ? state.mission.selectpoint.route_id : -1,
   );
   const selectedWpId = useSelector((state) =>
-    state.mission.selectpoint?.id >= 0 ? state.mission.selectpoint.id : -1,
+    live && state.mission.selectpoint?.id >= 0 ? state.mission.selectpoint.id : -1,
   );
   const getTerrainHeight = useTerrainHeight();
 
@@ -255,7 +259,7 @@ const R3FMission = ({ routes = EMPTY_ROUTES, showGhost = true }) => {
     const baseY = resolveRouteBaseY(
       routes,
       state.devices.items,
-      state.session.positions,
+      positions ?? state.session.positions,
       getTerrainHeight,
       originElevAmsl,
     );
@@ -266,7 +270,7 @@ const R3FMission = ({ routes = EMPTY_ROUTES, showGhost = true }) => {
   const routeTelemetryJson = useSelector((state) => {
     if (routes.length === 0) return '{}';
     return JSON.stringify(
-      collectRouteTelemetry(routes, state.devices.items, state.session.positions),
+      collectRouteTelemetry(routes, state.devices.items, positions ?? state.session.positions),
     );
   });
   const routeTelemetry = useMemo(() => JSON.parse(routeTelemetryJson), [routeTelemetryJson]);
@@ -433,11 +437,12 @@ const R3FMission = ({ routes = EMPTY_ROUTES, showGhost = true }) => {
         getTerrainHeight={getTerrainHeight}
         selectedRouteId={selectedRouteId}
         selectedWpId={selectedWpId}
-        onSelectWp={handleSelectWp}
+        onSelectWp={live ? handleSelectWp : undefined}
+        live={live}
       />
 
       {/* Simulated Ghost Drone + Playback + Gimbal POV + Target Raycast */}
-      {showGhost && (
+      {live && showGhost && (
         <R3FWaypointGhost
           routes={routes}
           routeWP={routeWP}

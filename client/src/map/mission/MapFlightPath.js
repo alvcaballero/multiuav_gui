@@ -7,7 +7,8 @@ const EMPTY_TRACKS = [];
 
 // Draws the actually-flown path (from recorded position history) as a dashed
 // line, distinct from the planned mission line drawn by MapMissions, in the same
-// color as the planned route it flew (track.routeKey).
+// color as the planned route it flew (track.routeKey), or in `track.color` when it
+// flew no plan (the replay page).
 const MapFlightPath = ({ tracks = EMPTY_TRACKS }) => {
   const id = useId();
 
@@ -45,7 +46,7 @@ const MapFlightPath = ({ tracks = EMPTY_TRACKS }) => {
         type: 'Feature',
         geometry: { type: 'LineString', coordinates: track.points },
         properties: {
-          color: routeColor(track.routeKey),
+          color: track.color ?? routeColor(track.routeKey),
         },
       })),
     });

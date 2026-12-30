@@ -8,7 +8,7 @@ import { LOADER } from './common/theme/palette';
 
 const MissionPage = lazy(() => import('./pages/MissionPage'));
 const MissionPageTest = lazy(() => import('./pages/other/MissionPageTest'));
-const ReplayPage = lazy(() => import('./pages/other/ReplayPage'));
+const ReplayPage = lazy(() => import('./pages/reports/ReplayPage'));
 const DevicePage = lazy(() => import('./pages/DevicePage'));
 const DeviceMessagesPage = lazy(() => import('./pages/DeviceMessagesPage'));
 const CameraPage = lazy(() => import('./pages/CameraPage'));
@@ -87,7 +87,6 @@ const Navigation = () => {
           <Route path="device/:id/messages" element={<DeviceMessagesPage />} />
           <Route path="device3d/:id" element={<DevicePage3D />} />
 
-          <Route path="replay" element={<ReplayPage />} />
           <Route path="topics" element={<TopicsPage />} />
           <Route path="geofences" element={<Navigate to="/settings/geofences" replace />} />
 
@@ -108,6 +107,7 @@ const Navigation = () => {
 
           <Route path="reports">
             <Route index element={<Navigate to="mission" replace />} />
+            <Route path="replay" element={<ReplayPage />} />
             <Route path="events" element={<EventsPage />} />
             <Route path="mission" element={<MissionReportPage />} />
             <Route path="mission/:id" element={<MissionDetailReportPage />} />
