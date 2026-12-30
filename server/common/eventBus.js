@@ -128,6 +128,7 @@ export const EVENTS = Object.freeze({
 
   // Eventos del sistema
   EVENT_CREATED: 'event:created',
+  GEOFENCES_CHANGED: 'geofences:changed', // Internal: a geofence was created, edited or deleted (geofenceMonitor)
 
   // Posiciones
   POSITION_UPDATED: 'position:updated', // Batched broadcast to clients: payload is the devices that changed since the last flush, sent every WS_POSITIONS_INTERVAL_MS

@@ -32,6 +32,9 @@ import { rawTap } from './models/inspect/rawTap.js';
 import { telemetryWatchdog } from './models/inspect/telemetryWatchdog.js';
 import { radioLinkMonitor } from './models/radio/radioLinkMonitor.js';
 import { hostPingMonitor } from './models/radio/hostPingMonitor.js';
+import { geofenceMonitor } from './models/geofenceMonitor.js';
+import { geofenceModel } from './models/geofence.js';
+import { positionsController } from './controllers/positions.js';
 import { DevicesModel, deviceHealthMonitor } from './models/devices.js';
 import { eventsController } from './controllers/events.js';
 import { initWebsocketController } from './controllers/websocket.js';
@@ -186,6 +189,16 @@ radioLinkMonitor.start({ getDevices: () => DevicesModel.getAll(), addEvent: (e) 
 
 // Ping a la computadora de a bordo de los devices con `companionIp` (ver hostPingMonitor.js).
 hostPingMonitor.start({ getDevices: () => DevicesModel.getAll(), addEvent: (e) => eventsController.addEvent(e) });
+
+// Alerts when a device enters or leaves a geofence (geofenceMonitor.js).
+geofenceMonitor
+  .start({
+    getGeofences: () => geofenceModel.getAll(),
+    getPosition: (id) => positionsController.getByDeviceId(id),
+    getDevice: (id) => devicesController.getDevice(id),
+    addEvent: (e) => eventsController.addEvent(e),
+  })
+  .catch((err) => logger.error(`geofenceMonitor start failed: ${err.message}`));
 
 // Vence las aprobaciones de herramientas de vuelo que nadie contestó y desbloquea
 // el turno que quedó esperándolas (ver approvalSweeper.js).

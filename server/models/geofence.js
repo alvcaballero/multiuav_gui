@@ -1,4 +1,10 @@
 import sequelize from '../common/sequelize.js';
+import { eventBus, EVENTS } from '../common/eventBus.js';
+
+const changed = (result) => {
+  eventBus.emitSafe(EVENTS.GEOFENCES_CHANGED);
+  return result;
+};
 
 export const geofenceModel = {
   async getAll() {
@@ -12,12 +18,14 @@ export const geofenceModel = {
   async create(geofence) {
     const { attributes, name, description, area } = geofence;
 
-    return await sequelize.models.Geofence.create({
-      attributes: attributes || {},
-      name,
-      description: description || '',
-      area,
-    });
+    return changed(
+      await sequelize.models.Geofence.create({
+        attributes: attributes || {},
+        name,
+        description: description || '',
+        area,
+      })
+    );
   },
 
   async update(id, geofence) {
@@ -32,10 +40,10 @@ export const geofenceModel = {
     if (description !== undefined) myGeofence.description = description;
     if (attributes) myGeofence.attributes = attributes;
     await myGeofence.save();
-    return myGeofence;
+    return changed(myGeofence);
   },
 
   async delete(id) {
-    return await sequelize.models.Geofence.destroy({ where: { id: id } });
+    return changed(await sequelize.models.Geofence.destroy({ where: { id: id } }));
   },
 };

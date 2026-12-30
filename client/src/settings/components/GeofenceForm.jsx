@@ -121,7 +121,7 @@ const GeofenceForm = ({
       </Box>
 
       <Alert severity="warning">
-        Shown on the map only: flights are not checked against geofences yet.
+        A device entering or leaving raises an alert. Plans are not checked against geofences yet.
       </Alert>
 
       <Box sx={{ display: 'flex', gap: 2 }}>
