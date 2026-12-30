@@ -191,7 +191,8 @@ register('local_position', 'px4_msgs/msg/VehicleLocalPosition', ({ msg, deviceId
   const patch = {
     id: 0,
     deviceId,
-    localposition: { x: msg.x, y: msg.y, z: msg.z },
+    // PX4 gives NED (x north, y east, z DOWN); localposition is ENU. `0 -` so that a z of 0 is not -0.
+    localposition: { x: msg.y, y: msg.x, z: 0 - msg.z },
     course: msg.heading * 57.2958, // radians to degrees
     speed: round(norm3({ x: msg.vx, y: msg.vy, z: msg.vz }), 1),
     deviceTime: getDatetime(),

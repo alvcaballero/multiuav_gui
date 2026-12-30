@@ -73,10 +73,10 @@ describe('px4_ros2 telemetry as the fork publishes it', () => {
     assert.equal(updates[0].altitude, 0);
   });
 
-  test('local_position: local xyz, course from heading, ground speed from vx/vy/vz', async () => {
+  test('local_position: NED to ENU, course from heading, ground speed from vx/vy/vz', async () => {
     const { updates, droneSays } = setup();
     await droneSays('local_position', SAMPLES.local_position);
-    assert.deepEqual(updates[0].localposition, { x: 1.5, y: -2.5, z: -3 });
+    assert.deepEqual(updates[0].localposition, { x: -2.5, y: 1.5, z: 3 });
     assert.equal(updates[0].speed, 5);
     assert.equal(updates[0].course, 0);
   });

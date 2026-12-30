@@ -2,6 +2,8 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeMsg } from '../../models/msgDecode.js';
 import { getVehicleCommand } from '../../config/status.js';
+import { altitudeAlert } from '../../../client/src/common/util/deviceHealth.js';
+import { ALTITUDE_REFERENCE, heightOf } from '../../../client/src/common/util/homeGeometry.js';
 
 // What decodeMsg does for each (slot, messageType), one case per decoder. Born as
 // characterization tests to prove the if-chain -> registry refactor changed nothing; the
@@ -67,11 +69,23 @@ describe('decodeMsg: position family', () => {
       msgType: 'px4_msgs/msg/VehicleLocalPosition',
       msg: { x: 1, y: 2, z: 3, vx: 3, vy: 4, vz: 0, heading: 1 },
     });
-    assert.deepEqual(r.localposition, { x: 1, y: 2, z: 3 });
+    assert.deepEqual(r.localposition, { x: 2, y: 1, z: -3 });
     assert.equal(r.speed, 5);
     assert.equal(r.course, 57.2958);
     assert.equal(typeof r.deviceTime, 'string');
     assert.equal(r.localOrigin, undefined);
+  });
+
+  test('local_position / px4 VehicleLocalPosition is NED: 130 m up, with no home, raises the height alert', () => {
+    const { localposition } = dec({
+      type: 'local_position',
+      msgType: 'px4_msgs/msg/VehicleLocalPosition',
+      msg: { x: 10, y: 20, z: -130, vx: 0, vy: 0, vz: 0, heading: 0 },
+    });
+    assert.deepEqual(localposition, { x: 20, y: 10, z: 130 });
+    const position = { attributes: { localposition: [localposition.x, localposition.y, localposition.z] } };
+    assert.deepEqual(heightOf(position), { value: 130, reference: ALTITUDE_REFERENCE.LOCAL });
+    assert.ok(altitudeAlert(position));
   });
 
   test('local_position / px4 VehicleLocalPosition gives the origin of the EKF', () => {

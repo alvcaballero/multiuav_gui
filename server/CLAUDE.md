@@ -847,6 +847,7 @@ entry declares — and returns a `TelemetryPatch` (typedef in `models/positions/
 which `positionsModel.updatePosition` merges through ordered reducers.
 
 - `sensor_msgs/NavSatFix` → GPS position (slots `position`, `position_rtk`)
+- `px4_msgs/VehicleLocalPosition` → `localposition`, converted from PX4's NED: `localposition` is ENU (z up) for every source
 - `px4_msgs/VehicleStatus` → `armState` + `flightMode` (canonical, see below), failsafe
 - `sensor_msgs/Imu` → Heading from quaternion
 - `sensor_msgs/BatteryState` (and its `*/BatteryState*` look-alikes) → Battery percentage

@@ -60,7 +60,6 @@ activos: `docs/plans/`.
 
 - [ ] **Eventos sin tarea**: `Event` no guarda `taskId`; el reporte de misión los reparte por hora y uno del borde puede caer en otra tarea
 - [ ] **Device**: toast de ACK con Gimbal; probar GPS, actitud (signos en DJI) y RADIO_STATUS con equipo real
-- [ ] **Altura con PX4 sin home**: `VehicleLocalPosition` se guarda en NED y `localposition` es ENU: la altura sale negativa y no hay alerta
 - [ ] **Mapa y 3D**: relieve en 2D, batimetría, marcador de waypoint de inspección, icono `rover`, GLB para los genéricos
 - [ ] **`markersbase` → `bases`** (contrato WS y YAML, en un commit)
 - [ ] **Reasignar `deviceModel`** al subir un modelo nuevo
