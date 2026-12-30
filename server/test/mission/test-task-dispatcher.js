@@ -48,6 +48,8 @@ let d = [];
 let deviceSeq = 0;
 before(() => {
   taskDispatcher.init();
+  taskDispatcher.stableMs = 0;
+  taskDispatcher.waitTickMs = 20;
 });
 
 beforeEach(async () => {
@@ -109,7 +111,7 @@ describe('taskDispatcher', () => {
     await finish(t.T2);
   });
 
-  test('a second flight waits for its minBattery (battery change), then goes; no reading never holds it', async () => {
+  test('a second flight waits for its minBattery, then for the operator; no reading never holds a root', async () => {
     const [, uav] = d;
     const { mission, t } = await graph(M.RUNNING, [['T1', uav]]);
     const t2 = await missionModel.createTask({
@@ -128,8 +130,13 @@ describe('taskDispatcher', () => {
     assert.equal(await status(t2), T.INIT);
 
     await report(97); // the battery was changed
-    assert.ok(await until(() => actors.has(t2.id)), 'dispatched once the device reports enough');
-    assert.equal((await missionModel.getTask(t2.id)).errorMessage, '');
+    assert.ok(await until(async () => (await missionModel.getTask(t2.id)).waitState === 'ready'));
+    assert.ok(!actors.has(t2.id), 'enough battery alone never makes it take off');
+    await taskDispatcher.takeoff(t2.id);
+    assert.ok(actors.has(t2.id), 'the operator sends it');
+    const sent = await missionModel.getTask(t2.id);
+    assert.equal(sent.errorMessage, '');
+    assert.equal(sent.waitState, null);
     await finish(t2);
 
     // a device that never reported a battery is not held (same fail-open rule as the launch check)
@@ -167,6 +174,92 @@ describe('taskDispatcher', () => {
     assert.ok(await until(async () => (await missionModel.getTask(dep.id)).errorMessage?.startsWith('Waiting for battery')));
     assert.ok(!actors.has(dep.id), 'allowLowBattery never covers dependent tasks');
     await missionModel.editTask({ id: dep.id, status: T.SKIPPED });
+  });
+
+  describe('takeoff after a battery wait', () => {
+    const report = async (deviceId, batteryLevel) => {
+      await positionsModel.updatePosition({ deviceId, batteryLevel });
+      eventBus.emitSafe(EVENTS.POSITION_UPDATED, [positionsModel.getByDeviceId(deviceId)]);
+    };
+    const row = (task) => missionModel.getTask(task.id);
+    const reaches = (task, waitState) => until(async () => (await row(task)).waitState === waitState);
+    // A dependent task whose dependency is done, on a device at `level` %.
+    async function held(level, { autoTakeoff = false, deviceId = d[1] } = {}) {
+      const { mission, t } = await graph(M.RUNNING, [['T1', d[0]]]);
+      await report(deviceId, level);
+      const task = await missionModel.createTask({
+        missionId: mission.id, deviceId, taskKey: 'T2', dependsOn: ['T1'], minBattery: 80, autoTakeoff, status: T.INIT,
+      });
+      // After T2 exists: a mission whose tasks are all terminal closes itself.
+      await missionModel.editTask({ id: t.T1.id, status: T.COMPLETED });
+      await taskDispatcher.dispatchReady(mission.id);
+      return { mission, task };
+    }
+
+    test('auto takeoff counts down and then goes', async () => {
+      taskDispatcher.countdownMs = 150;
+      const { task } = await held(90, { autoTakeoff: true });
+      assert.ok(await reaches(task, 'countdown'));
+      assert.ok((await row(task)).takeoffAt > new Date(0));
+      assert.ok(!actors.has(task.id));
+      assert.ok(await until(() => actors.has(task.id)), 'dispatched when the countdown ends');
+      await finish(task);
+    });
+
+    test('pausing the countdown leaves it to the operator, also after another battery change', async () => {
+      taskDispatcher.countdownMs = 150;
+      const { task } = await held(90, { autoTakeoff: true });
+      await taskDispatcher.pauseCountdown(task.id);
+      await report(d[1], 20);
+      assert.ok(await reaches(task, 'battery'));
+      await report(d[1], 95);
+      assert.ok(await reaches(task, 'ready'));
+      await new Promise((r) => setTimeout(r, 250));
+      assert.ok(!actors.has(task.id));
+      await taskDispatcher.takeoff(task.id);
+      assert.ok(actors.has(task.id));
+      await finish(task);
+    });
+
+    test('a battery that drops during the countdown cuts it; a later one starts a new countdown', async () => {
+      taskDispatcher.countdownMs = 60000;
+      const { task } = await held(90, { autoTakeoff: true });
+      await report(d[1], 40);
+      assert.ok(await reaches(task, 'battery'));
+      assert.equal((await row(task)).takeoffAt, null);
+      await assert.rejects(taskDispatcher.takeoff(task.id), /not ready for takeoff/);
+      await report(d[1], 95);
+      assert.ok(await reaches(task, 'countdown'));
+      await taskDispatcher.takeoff(task.id); // "Continue" does not wait for the countdown
+      assert.ok(actors.has(task.id));
+      await finish(task);
+    });
+
+    test('an offline device or one in the air is never sent', async () => {
+      const { task } = await held(90);
+      assert.equal((await row(task)).waitState, 'ready');
+      await sequelize.models.Device.update({ status: 'offline' }, { where: { id: d[1] } });
+      await assert.rejects(taskDispatcher.takeoff(task.id), /is offline/);
+      await sequelize.models.Device.update({ status: 'online' }, { where: { id: d[1] } });
+      await positionsModel.updatePosition({ deviceId: d[1], armState: 'ARMED' });
+      await assert.rejects(taskDispatcher.takeoff(task.id), /armed or in the air/);
+      await positionsModel.updatePosition({ deviceId: d[1], armState: 'DISARMED' });
+      assert.ok(await reaches(task, 'ready'), 'offered again once the device is fit');
+      await taskDispatcher.takeoff(task.id);
+      await finish(task);
+    });
+
+    test('cancelling it skips what depends on it and takes no further action', async () => {
+      const { mission, task } = await held(30);
+      const next = await missionModel.createTask({
+        missionId: mission.id, deviceId: d[2], taskKey: 'T3', dependsOn: ['T2'], status: T.INIT,
+      });
+      await taskDispatcher.cancelTask(task.id);
+      assert.equal(await status(task), T.CANCELLED);
+      assert.ok(await until(async () => (await status(next)) === T.SKIPPED));
+      await assert.rejects(taskDispatcher.takeoff(task.id), /not waiting for a takeoff/);
+      await assert.rejects(taskDispatcher.takeoff(999999), (err) => err.status === 404);
+    });
   });
 
   test('nothing is dispatched until the mission is RUNNING', async () => {

@@ -1,7 +1,12 @@
 import { Button, LinearProgress, Paper, Typography } from '@mui/material';
 import { makeStyles } from 'tss-react/mui';
 import dayjs from 'dayjs';
-import { effectiveTaskStyle, TASK_ANOMALY_LABEL } from '../../common/util/styles/missionStatus';
+import {
+  effectiveTaskStyle,
+  isTaskHeld,
+  TASK_ANOMALY_LABEL,
+} from '../../common/util/styles/missionStatus';
+import TakeoffControls from '../../components/mission/TakeoffControls';
 
 const useStyles = makeStyles()((theme) => ({
   root: {
@@ -76,6 +81,7 @@ const MissionControlCard = ({ mission, task, paused, linkLost = false, actions }
           {anomalyMessages.join(' · ')}
         </Typography>
       )}
+      {isTaskHeld(task) && <TakeoffControls task={task} />}
       <div>
         <div className={classes.row}>
           <Typography variant="body2">

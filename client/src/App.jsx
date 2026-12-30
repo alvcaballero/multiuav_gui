@@ -3,6 +3,7 @@ import { makeStyles } from 'tss-react/mui';
 
 import SocketController from './SocketController';
 import ScheduleHost from './components/schedule/ScheduleHost';
+import TakeoffPanel from './components/mission/TakeoffPanel';
 
 import { useDispatch } from 'react-redux';
 
@@ -40,6 +41,7 @@ const App = () => {
         <Outlet />
       </div>
       <ScheduleHost />
+      <TakeoffPanel />
     </>
   );
 };

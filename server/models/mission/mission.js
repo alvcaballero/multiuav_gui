@@ -20,7 +20,7 @@ import { missionRequestModel } from './missionRequest.js';
 import { missionScheduleModel } from './missionSchedule.js';
 import { missionPlanModel } from './missionPlan.js';
 import { requestNotices } from './requestNotices.js';
-import { missionForTask, normalizeMission, descendants, waitForBatteryOf } from './taskGraph.js';
+import { missionForTask, normalizeMission, descendants, waitForBatteryOf, autoTakeoffOf } from './taskGraph.js';
 import { preflight, PreflightError } from './preflight.js';
 import { PROBLEM_LEVEL } from './missionValidator.js';
 import { MISSION_WAIT_TTL_MS } from '../../config/config.js';
@@ -215,7 +215,10 @@ export class missionModel {
     return myMission;
   }
 
-  static async editTask({ id, status, initTime, endTime, result, currentWp, totalWp, errorMessage }, signals = {}) {
+  static async editTask(
+    { id, status, initTime, endTime, result, currentWp, totalWp, errorMessage, waitState, takeoffAt, autoTakeoff },
+    signals = {}
+  ) {
     const task = await this.getTask(id);
     if (!task) {
       return null;
@@ -225,6 +228,11 @@ export class missionModel {
     // restamped the first time the task is commanded, when it really starts.
     const startsNow = status === TASK_STATUS.COMMANDED && task.status !== TASK_STATUS.COMMANDED && !initTime;
     if (status) task.status = status;
+    // Only an `init` task waits for a takeoff.
+    if (status && status !== TASK_STATUS.INIT) Object.assign(task, { waitState: null, takeoffAt: null });
+    if (waitState !== undefined) task.waitState = waitState;
+    if (takeoffAt !== undefined) task.takeoffAt = takeoffAt;
+    if (autoTakeoff !== undefined) task.autoTakeoff = autoTakeoff;
     if (initTime) task.initTime = initTime;
     else if (startsNow) task.initTime = new Date();
     if (endTime) task.endTime = endTime;
@@ -445,6 +453,7 @@ export class missionModel {
         dependsOn: t.depends_on,
         action: t.action,
         minBattery: waitForBatteryOf(t),
+        autoTakeoff: autoTakeoffOf(t),
         status: TASK_STATUS.INIT,
         initTime: new Date(),
         result: {},

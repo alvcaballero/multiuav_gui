@@ -264,6 +264,10 @@ export const MISSION_LINK_LOSS_TIMEOUT_MS = zeroOr('MISSION_LINK_LOSS_TIMEOUT_MS
 export const PREFLIGHT_MAX_DISTANCE_M = zeroOr('PREFLIGHT_MAX_DISTANCE_M', 50);
 // How long a loaded mission waits for its command before it is cancelled and its devices are free again. 0 = never.
 export const MISSION_WAIT_TTL_MS = zeroOr('MISSION_WAIT_TTL_MS', 1800000);
+// A task held after a battery wait: how long the auto takeoff countdown lasts, and how long the device must look
+// ready (online, charged, home received, on the ground) before its takeoff is offered or counted down.
+export const TAKEOFF_COUNTDOWN_MS = zeroOr('TAKEOFF_COUNTDOWN_MS', 60000);
+export const TAKEOFF_STABLE_MS = zeroOr('TAKEOFF_STABLE_MS', 5000);
 export const SCHEDULE_TICK_MS = Number(process.env.SCHEDULE_TICK_MS) || 5000; // how often missionScheduler looks at the clock
 // Whether a plan may take off without a person confirming it (a request's plan, or a schedule with `autoLaunch`).
 export const allowLaunchAutomaticMission = process.env.ALLOW_LAUNCH_AUTOMATIC_MISSION?.trim() !== 'false';

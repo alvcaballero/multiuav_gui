@@ -254,9 +254,10 @@ validation (pure functions, tested in `test/mission/test-task-graph.js`).
       mode_landing: 0-4       // MISSION_FINISHED_* (0=No action,1=Home,2=Land,3=First WP,4=Infinite)
     },
     uav_type, name,           // optional
-    wait_for: { battery: 80 }, // optional, opt-in % wait for a later flight after a battery change (legacy `min_battery`
-                              // is still accepted for stored v4 plans). The dispatcher WAITS for it in "Esperando batería"
-                              // (MissionTask.minBattery); normal tasks without it never queue silently and fail at the safety gate.
+    wait_for: { battery: 80, auto_takeoff: false }, // optional, opt-in % wait for a later flight after a battery change
+                              // (legacy `min_battery` still accepted). The dispatcher HOLDS the task (MissionTask.minBattery)
+                              // and then needs "Continue", or counts down with `auto_takeoff` (needs a battery level).
+                              // Normal tasks without it never queue silently and fail at the safety gate.
     altitude_ref: 'relative', // what a GEODETIC wp.pos[2] means (ALTITUDE_REF, taskGraph.js): 'relative' (absent:
                               // height over the takeoff; the editor and convertMissionXYZToLatLong, whose
                               // origin has alt 0) | 'amsl' (nothing produces it today). A typo is a 400
@@ -450,16 +451,27 @@ its dependents are skipped instead of waiting forever.
   running its end-of-mission action (RTL/land) until its machine ends — this is what stops
   two consecutive tasks of one device from overlapping.
 - **A task with `minBattery` waits for it** (a planner splits a route that does not fit one battery into flights
-  T1 → T2 of the same device): ready and with its device free, it is NOT dispatched while the device reports less;
-  it stays `init` with `errorMessage` `Esperando batería: necesita X% …` and is looked at again on every
-  `POSITION_UPDATED` of that device (`_batteryWaits`, in memory), then dispatched and the message cleared. Without it
-  the next flight took off with whatever the first one left (above the takeoff minimum) or was refused and skipped
-  its downstream. No reading never holds it (fail-open, like `batteryProblems`). Test: `test-task-dispatcher.js`.
+  T1 → T2 of the same device): ready and with its device free, it is NOT dispatched while the device reports less.
+  Without it the next flight took off with whatever the first one left (above the takeoff minimum) or was refused and
+  skipped its downstream. No battery reading never holds it (fail-open, like `batteryProblems`).
+- **Enough battery never makes it take off by itself** (someone may be next to the drone changing it). The task stays
+  `init` with `MissionTask.waitState` (`TAKEOFF_WAIT`, `config/status.js`): `battery` → `device` (offline, busy, armed
+  or in the air, no home on an interface that declares `home_position`, or still being checked: it must look fit for
+  `TAKEOFF_STABLE_MS`) → `ready`, or `countdown` with `takeoffAt` (`TAKEOFF_COUNTDOWN_MS`, 60 s) when `autoTakeoff`.
+  A problem during the offer or the countdown goes back to `battery`/`device` with the reason in `errorMessage`. The
+  countdown lives in the server; `_waits` (memory) says whom to look at again, on `POSITION_UPDATED` and on a 500 ms
+  tick that runs only while something is held. The operator: `POST /missions/tasks/:id/takeoff` ("Continue", from
+  `ready` or `countdown`), `/pause-countdown` (turns `autoTakeoff` off, also for later battery changes) and `/cancel`
+  (the task `cancelled`, its downstream skipped); 409 `TAKEOFF_REFUSED` when it does not apply. No MCP tool: the LLM
+  cannot confirm. Each wait, offer and countdown raises a `warning` event. A ROOT task is held only if it was short
+  when its turn came (the launch was already the operator's yes), and never with `allowLowBattery`.
+- **A refused takeoff of a task with `minBattery`** (the load worked, the command did not: arming) does not fail it:
+  back to `ready` with `Takeoff refused: <reason>` and `autoTakeoff` off. Test: `test-takeoff-refused.js`.
 - A failed/cancelled/skipped task skips its whole downstream (transitively, `init` only).
 - **A device event contains, it does not re-plan.** On `EVENT_CREATED` of type `connection_lost` or `battery_low`
   (`_onDeviceEvent`), the task the device flies (`missionSMModel.holdDeviceTask`: the actor in `RunningMission`) closes
   as ERROR with the reason and the device is released. Its dependents are NOT skipped but BLOCKED: they stay in `init`
-  with the reason in `errorMessage` (`Bloqueada: …`), and since a dependency is not done they are never dispatched. The
+  with the reason in `errorMessage` (`Blocked: …`), and since a dependency is not done they are never dispatched. The
   mission stays `running` until someone cancels it (which skips them). Tasks of other devices are not touched. The set of
   contained tasks is in memory (a restart fails every alive mission anyway). The vehicle is told nothing: what it does on
   its own (failsafe, finishing the route) is its business.
@@ -478,7 +490,7 @@ its dependents are skipped instead of waiting forever.
   `deviceSyncedFiles` resolve them through the actor in `RunningMission` /
   `UAVDownloadFiles`, **not the DB** — wpTracking may already have marked the task `complete`.
 - A load/command failure (`resetUAV`) marks the task `error` with the reason; left in
-  `init` it would be re-dispatched forever.
+  `init` it would be re-dispatched forever. The one exception is a refused takeoff after a battery wait (Dispatcher).
 - **Files are downloaded once per device**, by its last open task: `DecideDownload` asks
   `shouldDownloadFiles` when the task *finishes* (not when dispatched), so if a later task
   of the device got skipped meanwhile, this one downloads. Earlier tasks go through
@@ -499,6 +511,7 @@ its dependents are skipped instead of waiting forever.
   `resetUAV`, `return2home`, `stopMission`, `END` — not a simple linear pipeline.
 
 **Endpoints:** `GET /missions/tasks` (tasks, filters `id`/`missionId`/`deviceId`/`status`),
+`POST /missions/tasks/:id/takeoff|pause-countdown|cancel` (a held takeoff, above),
 `POST /missions/requests`, `/plans`, `/plans/:id/load`, `/:id/command`, `/:id/cancel`, `/:id/extend`, and `/show` / `/showXYZ`, which only draw a plan in the editor of every
 client (nothing stored, loaded or flown; there is no `POST /missions`). Deprecated alias of `/requests` kept for the
 external system: `POST /missions/sendTask` (ExtApp) — remove it once ExtApp migrates.

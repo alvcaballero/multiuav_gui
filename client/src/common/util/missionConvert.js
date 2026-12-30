@@ -68,7 +68,14 @@ export const routesToTasks = (routes) =>
       device: uav,
       action: action || 'ROUTE',
       depends_on: depends_on ?? [],
-      ...(waitBattery != null ? { wait_for: { battery: waitBattery } } : {}),
+      ...(waitBattery != null
+        ? {
+            wait_for: {
+              battery: waitBattery,
+              ...(wait_for?.auto_takeoff ? { auto_takeoff: true } : {}),
+            },
+          }
+        : {}),
       params: attributes ?? {},
     };
   });

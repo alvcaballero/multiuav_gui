@@ -17,6 +17,15 @@ const taskFields = (t) => ({
   status: t.status,
   currentWp: t.currentWp,
   totalWp: t.totalWp,
+  missionId: t.missionId,
+  errorMessage: t.errorMessage,
+  // The takeoff held after a battery wait (server TAKEOFF_WAIT). `takeoffInMs` comes with a countdown that has just
+  // started: counted from this browser's clock, so a skewed one does not show the wrong seconds.
+  minBattery: t.minBattery,
+  autoTakeoff: t.autoTakeoff,
+  waitState: t.waitState,
+  takeoffAt:
+    t.takeoffInMs != null ? new Date(Date.now() + t.takeoffInMs).toISOString() : t.takeoffAt,
 });
 
 // The same for the mission itself. `planId` is what the command rule compares with the plan on screen; `expiresAt`

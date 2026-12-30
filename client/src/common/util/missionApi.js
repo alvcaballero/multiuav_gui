@@ -147,6 +147,10 @@ export const cancelMission = (missionId, fetchFn = fetch) =>
 export const extendMission = (missionId, fetchFn = fetch) =>
   post(fetchFn, `/api/missions/${missionId}/extend`);
 
+// A task held before takeoff: `action` is 'takeoff', 'pause-countdown' or 'cancel'.
+export const takeoffAction = (taskId, action, fetchFn = fetch) =>
+  post(fetchFn, `/api/missions/tasks/${taskId}/${action}`);
+
 // For the server the PRESENCE of `scheduledAt` is what tells "later" from "now", and JSON drops an undefined: a
 // scheduling call with no date must never leave.
 const requireDate = (body) => {

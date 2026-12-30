@@ -336,6 +336,13 @@ them — see `server/CLAUDE.md` › Mission Planning System). The client side:
   `state.mission.incomingPlan` (`IncomingPlanNotice`, "View plan"). The operator picking a mission or viewing that
   plan over unsaved work is asked first (`useDiscardConfirm`, `useShowMissionPlan`). The auto-select of
   `SocketController` on mount follows the same rule.
+- **A takeoff held after a battery wait** (server/CLAUDE.md › Dispatcher): tasks carry `waitState`, `takeoffAt`,
+  `autoTakeoff`, `minBattery` and `errorMessage` in `store/activeMissions.js`. `components/mission/TakeoffControls`
+  is the ONE block (reason or countdown, battery now / needed, Continue · Pause countdown · Cancel task with a
+  confirmation): it is used by `TakeoffPanel` (floating, rendered once in `App.jsx`, only `ready` and `countdown`
+  tasks), `TaskTrackingRow` and the device page's `MissionControlCard`. The countdown is the server's; the client only
+  draws it (`useSecondsLeft`), from `takeoffInMs` when the event brings it so a skewed clock does not matter. The
+  editor's "Auto takeoff" box is `wait_for.auto_takeoff`, shown only with a battery wait.
 - **A mission waiting for its command** (`WaitingMission`, in the tracking panel): its expiry (`expiresAt`), Cancel, and
   Extend in the last 5 minutes. The store keeps `planId`, `expiresAt` and `errorMessage` of each mission.
 - **Launch and Schedules** (`components/schedule/`, `pages/SchedulesPage.jsx` at `/schedules`, pure rules in

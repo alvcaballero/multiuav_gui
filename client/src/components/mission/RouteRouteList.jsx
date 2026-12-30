@@ -6,7 +6,9 @@ import {
   Autocomplete,
   Box,
   Button,
+  Checkbox,
   Chip,
+  FormControlLabel,
   IconButton,
   Stack,
   TextField,
@@ -201,7 +203,8 @@ const RouteFields = ({ route, taskOptions, deviceNames, onChange, disabled }) =>
   const applyWaitChips = (values) => {
     const { depends_on, wait_for } = splitWaitChips(values, allowedIds);
     onChange('depends_on', depends_on);
-    onChange('wait_for', wait_for);
+    const auto = wait_for && route.wait_for?.auto_takeoff;
+    onChange('wait_for', auto ? { ...wait_for, auto_takeoff: true } : wait_for);
   };
 
   const commitTyped = (text) => {
@@ -338,6 +341,29 @@ const RouteFields = ({ route, taskOptions, deviceNames, onChange, disabled }) =>
           />
         )}
       />
+      {currentBattery != null && (
+        <FormControlLabel
+          sx={{ gridColumn: '1 / -1' }}
+          disabled={disabled}
+          control={
+            <Checkbox
+              size="small"
+              checked={Boolean(route.wait_for?.auto_takeoff)}
+              onChange={(e) =>
+                onChange('wait_for', {
+                  battery: currentBattery,
+                  ...(e.target.checked ? { auto_takeoff: true } : {}),
+                })
+              }
+            />
+          }
+          label={
+            <Typography variant="caption">
+              Auto takeoff: after the battery wait, take off on a 60 s countdown
+            </Typography>
+          }
+        />
+      )}
     </Box>
   );
 };

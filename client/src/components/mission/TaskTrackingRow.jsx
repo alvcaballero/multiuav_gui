@@ -1,11 +1,16 @@
+import { useSelector } from 'react-redux';
 import { Box, Chip, LinearProgress, Tooltip, Typography } from '@mui/material';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import {
   effectiveTaskStyle,
   isTaskBlocked,
-  isTaskWaitingBattery,
+  isTaskHeld,
   TASK_ANOMALY_LABEL,
 } from '../../common/util/styles/missionStatus';
+import { useSecondsLeft } from '../../common/util/useSecondsLeft';
+import TakeoffControls from './TakeoffControls';
+
+const DONE = ['complete', 'end'];
 
 // Tasks converted from a legacy route carry this generic action: not worth showing.
 const LEGACY_ACTION = 'ROUTE';
@@ -28,9 +33,22 @@ const TaskTrackingRow = ({ task, devicesMap }) => {
   const showEstimate =
     task.wpEstimate !== null && task.wpEstimate !== undefined && task.wpEstimate !== task.currentWp;
   const isBlocked = isTaskBlocked(task);
-  const isWaitingBattery = isTaskWaitingBattery(task);
-  const waitingFor = task.status === 'init' && !isBlocked ? (task.dependsOn ?? []) : [];
+  const isHeld = isTaskHeld(task);
+  const siblings = useSelector((state) => state.activeMissions.items[task.missionId]?.tasks);
+  // Only the dependencies still to be done.
+  const waitingFor =
+    task.status === 'init' && !isBlocked
+      ? (task.dependsOn ?? []).filter(
+          (key) =>
+            !Object.values(siblings ?? {}).some(
+              (t) => t.taskKey === key && DONE.includes(t.status),
+            ),
+        )
+      : [];
   const style = effectiveTaskStyle(task, { linkLost: isLinkLost });
+  const secondsLeft = useSecondsLeft(
+    isHeld && task.waitState === 'countdown' ? task.takeoffAt : null,
+  );
 
   return (
     <Box sx={{ px: 2, py: 0.5 }}>
@@ -70,7 +88,7 @@ const TaskTrackingRow = ({ task, devicesMap }) => {
             </Tooltip>
           )}
           <Chip
-            label={style.label}
+            label={secondsLeft != null ? `Takeoff in ${secondsLeft} s` : style.label}
             size="small"
             sx={{
               ml: 1,
@@ -86,7 +104,8 @@ const TaskTrackingRow = ({ task, devicesMap }) => {
           waits for {waitingFor.join(', ')}
         </Typography>
       )}
-      {task.errorMessage && (
+      {isHeld && <TakeoffControls task={task} />}
+      {!isHeld && task.errorMessage && (
         <Tooltip title={task.errorMessage} placement="top" arrow>
           <Typography
             variant="caption"
@@ -104,7 +123,7 @@ const TaskTrackingRow = ({ task, devicesMap }) => {
         color={
           task.status === 'complete'
             ? 'success'
-            : hasAnomaly || isBlocked || isWaitingBattery
+            : hasAnomaly || isBlocked || isHeld
               ? 'warning'
               : 'primary'
         }

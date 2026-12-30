@@ -19,6 +19,11 @@ export function waitForBatteryOf(task) {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+/** `wait_for.auto_takeoff`: once the battery wait is over, take off after a countdown instead of waiting for a click. */
+export function autoTakeoffOf(task) {
+  return task?.wait_for?.auto_takeoff === true;
+}
+
 export class TaskGraphError extends Error {
   constructor(errors) {
     super(`Invalid task graph: ${errors.join('; ')}`);
@@ -126,7 +131,15 @@ export function validateTaskGraph(tasks) {
         errors.push(`${label}: wait_for must be an object`);
       } else {
         for (const key of Object.keys(task.wait_for)) {
-          if (key !== 'battery') errors.push(`${label}: wait_for has unknown condition '${key}'`);
+          if (key !== 'battery' && key !== 'auto_takeoff') {
+            errors.push(`${label}: wait_for has unknown condition '${key}'`);
+          }
+        }
+        const auto = task.wait_for.auto_takeoff;
+        if (auto !== undefined && typeof auto !== 'boolean') {
+          errors.push(`${label}: wait_for.auto_takeoff must be true or false`);
+        } else if (auto === true && waitForBatteryOf(task) === null) {
+          errors.push(`${label}: wait_for.auto_takeoff needs a battery level to wait for`);
         }
         const bat = task.wait_for.battery;
         if (

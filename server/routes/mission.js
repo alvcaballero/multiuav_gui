@@ -6,6 +6,10 @@ export const createMissionRouter = () => {
 
   missionRouter.get('/', missionController.getMission);
   missionRouter.get('/tasks', missionController.getTasks);
+  // A task held before takeoff after a battery wait. Operator only: there is no MCP tool for these.
+  missionRouter.post('/tasks/:id/takeoff', missionController.takeoffTask);
+  missionRouter.post('/tasks/:id/pause-countdown', missionController.pauseTaskCountdown);
+  missionRouter.post('/tasks/:id/cancel', missionController.cancelTask);
   // What was asked, with the reason of the ones that got no mission.
   missionRouter.get('/requests', missionController.getMissionRequests);
   missionRouter.get('/requests/:id', missionController.getMissionRequestById);

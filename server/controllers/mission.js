@@ -1,4 +1,5 @@
 import { missionModel } from '../models/mission/mission.js';
+import { taskDispatcher } from '../models/mission/taskDispatcher.js';
 import { missionPlanModel } from '../models/mission/missionPlan.js';
 import { missionRequestModel } from '../models/mission/missionRequest.js';
 import { missionScheduler } from '../models/mission/missionScheduler.js';
@@ -340,6 +341,14 @@ class missionController {
   // the mission). Only while it waits for its command: else 409 { error, code: 'NOT_WAITING' }.
   static commandMission = (req, res) =>
     answer(res, 'commandMission', req.params.id, (id) => missionModel.commandMissionManual(id));
+
+  static takeoffTask = (req, res) =>
+    answer(res, 'takeoffTask', req.params.id, (id) => taskDispatcher.takeoff(id));
+
+  static pauseTaskCountdown = (req, res) =>
+    answer(res, 'pauseTaskCountdown', req.params.id, (id) => taskDispatcher.pauseCountdown(id));
+
+  static cancelTask = (req, res) => answer(res, 'cancelTask', req.params.id, (id) => taskDispatcher.cancelTask(id));
 
   static cancelMission = (req, res) =>
     answer(res, 'cancelMission', req.params.id, (id) => missionModel.cancelMission(id));

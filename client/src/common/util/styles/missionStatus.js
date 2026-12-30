@@ -58,7 +58,13 @@ const LINK_LOST_STYLE = statusStyle({ color: STATUS.attention, label: 'Signal lo
 const ANOMALY_STYLE = statusStyle({ color: STATUS.attention, label: 'Anomaly' });
 const PAUSED_STYLE = statusStyle({ color: STATUS.attention, label: 'Paused' });
 const BLOCKED_STYLE = statusStyle({ color: STATUS.attention, label: 'Blocked' });
-const BATTERY_WAIT_STYLE = statusStyle({ color: STATUS.attention, label: 'Waiting battery' });
+// Server TAKEOFF_WAIT (config/status.js): why a task with a battery wait has not taken off.
+const TAKEOFF_WAIT_STYLE = {
+  battery: statusStyle({ color: STATUS.attention, label: 'Waiting battery' }),
+  device: statusStyle({ color: STATUS.attention, label: 'Waiting device' }),
+  ready: statusStyle({ color: STATUS.attention, label: 'Ready for takeoff' }),
+  countdown: statusStyle({ color: STATUS.attention, label: 'Takeoff countdown' }),
+};
 
 export const TASK_ANOMALY_LABEL = Object.freeze({
   LINK_LOST: 'Radio link lost — waiting for reconnect',
@@ -74,8 +80,7 @@ export const TASK_ANOMALY_LABEL = Object.freeze({
 export const isTaskBlocked = (task) =>
   task?.status === 'init' && Boolean(task?.errorMessage?.startsWith('Blocked:'));
 
-export const isTaskWaitingBattery = (task) =>
-  task?.status === 'init' && Boolean(task?.errorMessage?.startsWith('Waiting for battery'));
+export const isTaskHeld = (task) => task?.status === 'init' && Boolean(task?.waitState);
 
 /**
  * Single visual status resolver for a GCS task across all views (TaskTrackingRow,
@@ -87,6 +92,6 @@ export const effectiveTaskStyle = (task, { paused = false, linkLost = false } = 
   if (anomalies.length > 0) return ANOMALY_STYLE;
   if (paused) return PAUSED_STYLE;
   if (isTaskBlocked(task)) return BLOCKED_STYLE;
-  if (isTaskWaitingBattery(task)) return BATTERY_WAIT_STYLE;
+  if (isTaskHeld(task)) return TAKEOFF_WAIT_STYLE[task.waitState] ?? taskStyle(task.status);
   return taskStyle(task?.status);
 };

@@ -6,12 +6,18 @@ import {
   TASK_ACTIVE_STATUS,
   TASK_TERMINAL_STATUS,
   TASK_FAILED_STATUS,
+  TAKEOFF_WAIT,
+  DEVICE_STATUS,
 } from '../../config/status.js';
-import { MISSION_LINK_LOSS_TIMEOUT_MS } from '../../config/config.js';
+import { MISSION_LINK_LOSS_TIMEOUT_MS, TAKEOFF_COUNTDOWN_MS, TAKEOFF_STABLE_MS } from '../../config/config.js';
+import sequelize from '../../common/sequelize.js';
+import { eventsController } from '../../controllers/events.js';
 import { missionModel } from './mission.js';
 import { missionSMModel } from './missionSM.js';
 import { readyTasks, descendants } from './taskGraph.js';
 import { positionsModel } from '../positions/positions.js';
+import { categoryModel } from '../category.js';
+import { flightHoldReason } from '../vehicleStates.js';
 
 // A dependency is satisfied once the task reached its last waypoint.
 const DEPENDENCY_DONE = [TASK_STATUS.COMPLETED, TASK_STATUS.END];
@@ -35,15 +41,29 @@ const _linkLossTimers = new Map();
 // purpose: a restart fails every alive mission anyway (failInterruptedMissions).
 const _contained = new Set();
 
-// Devices with a ready task held for its `minBattery` (a second flight, waiting for the battery change):
-// deviceId -> missions to look at again when that device reports. In memory, like `_contained`.
-const _batteryWaits = new Map();
-const BATTERY_WAIT_PREFIX = 'Waiting for battery';
+// Ready tasks held before takeoff for their `minBattery` (a second flight, after the battery change):
+// taskId -> { missionId, deviceId, stableSince }. What the operator sees (waitState, takeoffAt) is in the row; this
+// only says whom to look at again. In memory, like `_contained`: a restart fails every alive mission anyway.
+const _waits = new Map();
+let _waitTimer = null;
+
+/** A takeoff action refused: the task is not in a state for it, or the device is not fit to fly. */
+export class TakeoffError extends Error {
+  constructor(message, status = 409) {
+    super(message);
+    this.name = 'TakeoffError';
+    this.status = status;
+    this.code = status === 404 ? 'NOT_FOUND' : 'TAKEOFF_REFUSED';
+  }
+}
 
 const toGraph = (tasks) => tasks.map((t) => ({ task_id: t.taskKey, depends_on: t.dependsOn ?? [], device: t.deviceId }));
 
 export class taskDispatcher {
   static linkLossTimeoutMs = MISSION_LINK_LOSS_TIMEOUT_MS;
+  static countdownMs = TAKEOFF_COUNTDOWN_MS;
+  static stableMs = TAKEOFF_STABLE_MS;
+  static waitTickMs = 500;
 
   /** Call once at server startup (see server.js). */
   static init() {
@@ -72,13 +92,27 @@ export class taskDispatcher {
     }
   }
 
-  // A device with a task held for its battery reported again (a new battery, or charging): look again.
+  // A device with a held task reported again (a new battery, or charging): look again without waiting for the tick.
   static async _onPositions(positions) {
-    for (const position of positions ?? []) {
-      const missionIds = _batteryWaits.get(position?.deviceId);
-      if (!missionIds) continue;
-      _batteryWaits.delete(position.deviceId); // re-added by _dispatch while still short
-      await Promise.all([...missionIds].map((id) => this.dispatchReady(id)));
+    if (_waits.size === 0) return;
+    const reported = new Set((positions ?? []).map((p) => p?.deviceId));
+    await this._lookAgain((wait) => reported.has(wait.deviceId));
+  }
+
+  static async _lookAgain(matches = () => true) {
+    const missionIds = new Set([..._waits.values()].filter(matches).map((wait) => wait.missionId));
+    await Promise.all([...missionIds].map((id) => this.dispatchReady(id)));
+  }
+
+  // Runs only while something is held: the countdown, the stability time and a device that went silent have no event.
+  static _watchWaits() {
+    if (_waits.size === 0) {
+      clearInterval(_waitTimer);
+      _waitTimer = null;
+    } else {
+      _waitTimer ??= setInterval(() => {
+        this._lookAgain().catch((err) => logger.error(`Dispatcher: takeoff tick: ${err.message}`));
+      }, this.waitTickMs).unref();
     }
   }
 
@@ -92,6 +126,139 @@ export class taskDispatcher {
     const level = reading == null ? NaN : Number(reading);
     if (!Number.isFinite(level) || level >= task.minBattery) return null;
     return { level, needed: task.minBattery };
+  }
+
+  /** Why the device of a held task may not take off now, or null when it may. */
+  static async _takeoffProblem(task) {
+    const device = await sequelize.models.Device.findByPk(task.deviceId);
+    const name = device?.name ?? `device ${task.deviceId}`;
+    const notReady = (why) => ({ waitState: TAKEOFF_WAIT.DEVICE, message: `Waiting for the device: ${name} ${why}` });
+    if (!device || device.status === DEVICE_STATUS.OFFLINE) return notReady('is offline');
+    const attributes = positionsModel.getByDeviceId(task.deviceId)?.attributes;
+    const flying = flightHoldReason(attributes);
+    if (flying) return notReady(`is armed or in the air (${flying})`);
+    const short = this._batteryShort(task);
+    if (short) {
+      const message = `Waiting for battery: needs ${short.needed}% to take off (change the battery)`;
+      return { waitState: TAKEOFF_WAIT.BATTERY, message };
+    }
+    // Only an interface that reports a home can be asked to have one (DJI does not).
+    const reportsHome = Boolean(categoryModel.getCategory(device.category)?.subscribers?.home_position);
+    if (reportsHome && !attributes?.home) return notReady('has not received its home position yet');
+    return null;
+  }
+
+  /** Writes the wait of a task, only when something changed, and tells the operator when it matters. */
+  static async _setWait(task, { waitState, takeoffAt = null, errorMessage = '' }) {
+    const before = task.waitState;
+    const sameTime = (task.takeoffAt?.getTime() ?? null) === (takeoffAt?.getTime() ?? null);
+    if (before === waitState && sameTime && (task.errorMessage ?? '') === errorMessage) return;
+    const signals = takeoffAt ? { takeoffInMs: takeoffAt.getTime() - Date.now() } : {};
+    await missionModel.editTask({ id: task.id, waitState, takeoffAt, errorMessage }, signals);
+    Object.assign(task, { waitState, takeoffAt, errorMessage });
+
+    if (before === waitState) return;
+    let message = null;
+    if (waitState === TAKEOFF_WAIT.READY) message = 'is ready for takeoff: confirm it';
+    else if (waitState === TAKEOFF_WAIT.COUNTDOWN) {
+      message = `takes off in ${Math.round(this.countdownMs / 1000)} s unless paused or cancelled`;
+    } else if (before == null && waitState != null) message = `is waiting. ${errorMessage}`;
+    if (!message) return;
+    eventsController.addEvent({
+      type: 'warning',
+      deviceId: task.deviceId,
+      missionId: task.missionId,
+      attributes: { action: 'Takeoff', message: `Task ${task.taskKey} ${message}` },
+    });
+  }
+
+  /**
+   * One step of a held task. True when its countdown has reached zero and it must be dispatched now; otherwise it
+   * takes off only through `takeoff` (the operator's "Continue").
+   */
+  static async _holdForTakeoff(task) {
+    const wait = _waits.get(task.id) ?? { missionId: task.missionId, deviceId: task.deviceId, stableSince: null };
+    _waits.set(task.id, wait);
+
+    const problem = await this._takeoffProblem(task);
+    if (problem) {
+      wait.stableSince = null;
+      await this._setWait(task, { waitState: problem.waitState, errorMessage: problem.message });
+      return false;
+    }
+    if (task.waitState === TAKEOFF_WAIT.READY) return false;
+    if (task.waitState === TAKEOFF_WAIT.COUNTDOWN) return Date.now() >= task.takeoffAt.getTime();
+
+    wait.stableSince ??= Date.now();
+    if (Date.now() - wait.stableSince < this.stableMs) {
+      const errorMessage = 'Checking the device before takeoff';
+      await this._setWait(task, { waitState: TAKEOFF_WAIT.DEVICE, errorMessage });
+      return false;
+    }
+    if (task.autoTakeoff) {
+      const takeoffAt = new Date(Date.now() + this.countdownMs);
+      await this._setWait(task, { waitState: TAKEOFF_WAIT.COUNTDOWN, takeoffAt });
+    } else await this._setWait(task, { waitState: TAKEOFF_WAIT.READY });
+    return false;
+  }
+
+  /** Sends a task to its device: its state machine loads and commands it. */
+  static async _launchTask(task) {
+    _waits.delete(task.id);
+    if (task.waitState != null) await this._setWait(task, { waitState: null });
+    else if (task.errorMessage) await missionModel.editTask({ id: task.id, errorMessage: '' });
+    missionSMModel.createActorMission(task.deviceId, task.missionId, task.id);
+    logger.info(`Dispatcher: dispatched task ${task.taskKey} (id=${task.id}) of mission ${task.missionId}`);
+  }
+
+  /** The operator's "Continue": takes off now, without waiting for the countdown. */
+  static takeoff(taskId) {
+    return this._operate(taskId, async (task) => {
+      if (![TAKEOFF_WAIT.READY, TAKEOFF_WAIT.COUNTDOWN].includes(task.waitState)) {
+        throw new TakeoffError(`Task ${task.taskKey} is not ready for takeoff. ${task.errorMessage ?? ''}`.trim());
+      }
+      if (await this._deviceBusy(task.deviceId, task.id)) {
+        throw new TakeoffError(`Task ${task.taskKey} cannot take off: its device is busy`);
+      }
+      const problem = await this._takeoffProblem(task);
+      if (problem) throw new TakeoffError(problem.message);
+      await this._launchTask(task);
+    });
+  }
+
+  /** Stops the countdown and leaves the takeoff to the operator, also after the next battery change. */
+  static pauseCountdown(taskId) {
+    return this._operate(taskId, async (task) => {
+      if (task.waitState !== TAKEOFF_WAIT.COUNTDOWN) {
+        throw new TakeoffError(`Task ${task.taskKey} has no countdown to pause`);
+      }
+      await missionModel.editTask({ id: task.id, autoTakeoff: false, waitState: TAKEOFF_WAIT.READY, takeoffAt: null });
+    });
+  }
+
+  /** The task will not fly, nor what depends on it. */
+  static cancelTask(taskId) {
+    return this._operate(taskId, async (task) => {
+      _waits.delete(task.id);
+      const errorMessage = 'Cancelled by the operator';
+      await missionModel.editTask({ id: task.id, status: TASK_STATUS.CANCELLED, errorMessage });
+    });
+  }
+
+  // An operator action on a held task, in the mission's queue: never in the middle of a dispatch or of a countdown.
+  static async _operate(taskId, action) {
+    const found = await missionModel.getTask(taskId);
+    if (!found) throw new TakeoffError(`Task ${taskId} does not exist`, 404);
+    return this._serialize(found.missionId, async () => {
+      const task = await missionModel.getTask(taskId);
+      const mission = await missionModel.getMissionValue(task.missionId);
+      if (mission?.status !== MISSION_STATUS.RUNNING || task.status !== TASK_STATUS.INIT || task.waitState == null) {
+        throw new TakeoffError(`Task ${task.taskKey} is not waiting for a takeoff`);
+      }
+      await action(task);
+      this._watchWaits();
+      return missionModel.getTask(taskId);
+    });
   }
 
   /**
@@ -162,9 +329,14 @@ export class taskDispatcher {
   static async _dispatch(missionId) {
     const mission = await missionModel.getMissionValue(missionId);
     // The gate: manual missions only start flowing once commanded (RUNNING).
-    if (mission?.status !== MISSION_STATUS.RUNNING) return [];
+    if (mission?.status !== MISSION_STATUS.RUNNING) {
+      for (const [taskId, wait] of _waits) if (wait.missionId === mission?.id) _waits.delete(taskId);
+      this._watchWaits();
+      return [];
+    }
 
     const tasks = await missionModel.getTasks({ missionId });
+    for (const task of tasks) if (task.status !== TASK_STATUS.INIT) _waits.delete(task.id);
     const byKey = new Map(tasks.map((t) => [t.taskKey, t]));
     const pending = new Set(
       tasks.filter((t) => t.status === TASK_STATUS.INIT && !missionSMModel.hasActor(t.id)).map((t) => t.taskKey)
@@ -176,28 +348,31 @@ export class taskDispatcher {
       const task = byKey.get(node.task_id);
       if (await this._deviceBusy(task.deviceId, task.id)) {
         logger.debug(`Dispatcher: task ${task.taskKey} of mission ${missionId} ready, waiting for device ${task.deviceId}`);
+        // A held task loses its offer or its countdown: it is checked again once the device is free.
+        if (task.waitState != null) {
+          const errorMessage = 'Waiting for the device: it is busy with another task';
+          const wait = _waits.get(task.id);
+          if (wait) wait.stableSince = null;
+          await this._setWait(task, { waitState: TAKEOFF_WAIT.DEVICE, errorMessage });
+        }
         continue;
       }
-      // Opt-in battery wait (`wait_for.battery` / legacy `min_battery` stored in `MissionTask.minBattery`):
-      // only tasks that explicitly declare it hold in "Waiting for battery" (e.g. a later flight after a battery
-      // swap). Normal tasks (`minBattery == null`) never wait silently — they dispatch and fail explicitly at
-      // the safety gate if battery is insufficient. An operator's `allowLowBattery` override skips this wait
-      // on root tasks only (dependent tasks are always checked when their turn arrives).
+      // Opt-in battery wait (`wait_for.battery` / legacy `min_battery`, in `MissionTask.minBattery`): a later flight,
+      // after a battery swap. Someone may be next to the drone then, so it never takes off the moment the battery is
+      // enough: it waits for "Continue" or, with `autoTakeoff`, counts down. A root task is different: the launch was
+      // the operator's yes, so it is held only if it had to wait, and `allowLowBattery` skips even that. Tasks without
+      // `minBattery` dispatch at once and fail explicitly at the safety gate if the battery is insufficient.
       const isRoot = !Array.isArray(task.dependsOn) || task.dependsOn.length === 0;
-      const short = mission.allowLowBattery && isRoot ? null : this._batteryShort(task);
-      if (short) {
-        if (!_batteryWaits.has(task.deviceId)) _batteryWaits.set(task.deviceId, new Set());
-        _batteryWaits.get(task.deviceId).add(missionId);
-        const message = `${BATTERY_WAIT_PREFIX}: needs ${short.needed}% to take off (change the battery)`;
-        if (task.errorMessage !== message) await missionModel.editTask({ id: task.id, errorMessage: message });
-        logger.debug(`Dispatcher: task ${task.taskKey} of mission ${missionId} waits for battery (${short.level}% < ${short.needed}%)`);
-        continue;
-      }
-      if (task.errorMessage?.startsWith(BATTERY_WAIT_PREFIX)) await missionModel.editTask({ id: task.id, errorMessage: '' });
-      missionSMModel.createActorMission(task.deviceId, missionId, task.id);
+      // A root already in a wait state (e.g. its arming was refused) stays held whatever `allowLowBattery` says:
+      // otherwise it would be sent again at once, and again.
+      const held =
+        task.minBattery != null &&
+        !(isRoot && task.waitState == null && (mission.allowLowBattery || !this._batteryShort(task)));
+      if (held && !(await this._holdForTakeoff(task))) continue;
+      await this._launchTask(task);
       dispatched.push(task.taskKey);
-      logger.info(`Dispatcher: dispatched task ${task.taskKey} (id=${task.id}) of mission ${missionId}`);
     }
+    this._watchWaits();
     return dispatched;
   }
 

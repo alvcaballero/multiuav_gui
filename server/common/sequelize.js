@@ -121,6 +121,10 @@ const migrations = [
   // route-level error tracking: mirror Mission.errorMessage on each route so a
   // per-UAV failure (load failed, SFTP download empty/unreachable) is persisted.
   `ALTER TABLE MissionTask ADD COLUMN errorMessage TEXT DEFAULT NULL`,
+  // takeoff held after a battery wait (models/mission/taskDispatcher.js)
+  `ALTER TABLE MissionTask ADD COLUMN autoTakeoff INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE MissionTask ADD COLUMN waitState TEXT DEFAULT NULL`,
+  `ALTER TABLE MissionTask ADD COLUMN takeoffAt DATETIME DEFAULT NULL`,
   // file-level error tracking: a File that failed to download stays in FAIL with
   // no human-readable reason. Persist why (connection lost, download failed, ...).
   `ALTER TABLE File ADD COLUMN errorMessage TEXT DEFAULT NULL`,

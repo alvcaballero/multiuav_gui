@@ -6,7 +6,8 @@ import { addTime, sleep } from '../../common/utils.js';
 import { missionSMModel } from './missionSM.js';
 import { missionController } from '../../controllers/mission.js';
 import { missionLogger as logger } from '../../common/logger.js';
-import { TASK_STATUS } from '../../config/status.js';
+import { TASK_STATUS, TAKEOFF_WAIT } from '../../config/status.js';
+import { eventBus, EVENTS } from '../../common/eventBus.js';
 import { FILE_DOWNLOAD_TIMEOUT_MS } from '../../config/config.js';
 import { normalizeMission, missionForTask } from './taskGraph.js';
 import { CommandType } from '../../config/commandTypes.js';
@@ -60,7 +61,7 @@ const CommandMissionSM = async (context) => {
     await missionController.editTask({ id: context.taskId, status: TASK_STATUS.COMMANDED });
     return response; // Resolve with the response
   } else {
-    throw new Error('Problem send Command ');
+    throw new Error(response.msg || 'the device refused the command');
   }
 };
 
@@ -107,7 +108,24 @@ const FinishWithoutDownloadSM = async (context) => {
 
 // A task whose load/command failed never flew: ERROR, so the dispatcher skips its
 // dependents instead of leaving it in INIT (where it would be re-dispatched).
+// Exception: a task with a battery wait whose takeoff was refused (e.g. arming) goes back to the operator, who is
+// there for exactly this; it never retries on its own.
 const MarkTaskFailedSM = async (context) => {
+  const task = await missionController.getTask(context.taskId);
+  if (task?.minBattery != null && context.failure?.startsWith('command:')) {
+    await missionController.editTask({
+      id: context.taskId,
+      status: TASK_STATUS.INIT,
+      waitState: TAKEOFF_WAIT.READY,
+      takeoffAt: null,
+      autoTakeoff: false,
+      errorMessage: `Takeoff refused: ${context.failure.slice('command: '.length)}`,
+    });
+    // Deleted now, not through END: its delayed delete would take the actor of a new "Continue" with it.
+    missionSMModel.DeleteActor(context.taskId);
+    eventBus.emitSafe(EVENTS.TASK_DEVICE_RELEASED, { deviceId: task.deviceId, taskId: context.taskId });
+    return;
+  }
   await missionController.editTask({
     id: context.taskId,
     status: TASK_STATUS.ERROR,

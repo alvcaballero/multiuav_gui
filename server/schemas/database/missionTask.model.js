@@ -46,6 +46,22 @@ const MissionTaskSchema = {
     allowNull: true,
     type: DataTypes.FLOAT,
   },
+  // The plan's `wait_for.auto_takeoff`; the operator pausing the countdown turns it off.
+  autoTakeoff: {
+    allowNull: false,
+    type: DataTypes.BOOLEAN,
+    defaultValue: false,
+  },
+  // TAKEOFF_WAIT while a task with `minBattery` is held before its takeoff, else null (config/status.js).
+  waitState: {
+    allowNull: true,
+    type: DataTypes.STRING,
+  },
+  // When the countdown reaches zero; only in the `countdown` wait state.
+  takeoffAt: {
+    allowNull: true,
+    type: DataTypes.DATE,
+  },
   status: {
     allowNull: false,
     type: DataTypes.STRING,

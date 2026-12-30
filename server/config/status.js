@@ -74,7 +74,16 @@ export const MISSION_ALIVE_STATUS = Object.freeze([MISSION_STATUS.INIT, MISSION_
 
 // A task holding its device: loaded on it or flying. The task graph guarantees at
 // most one per device, which is what lets a device-only ROS signal resolve its task.
-export const TASK_ACTIVE_STATUS = Object.freeze([TASK_STATUS.LOADED, TASK_STATUS.COMMANDED, TASK_STATUS.RUNNING]);
+// Why an `init` task with a battery wait has not taken off yet (MissionTask.waitState). Mirrored by the client in
+// common/util/styles/missionStatus.js.
+export const TAKEOFF_WAIT = Object.freeze({
+  BATTERY: 'battery', // below the level it waits for
+  DEVICE: 'device', // offline, busy, armed, no home, or still being checked
+  READY: 'ready', // only the operator's "Continue" sends it
+  COUNTDOWN: 'countdown', // takes off at `takeoffAt` unless paused or cancelled
+});
+
+export const TASK_ACTIVE_STATUS =Object.freeze([TASK_STATUS.LOADED, TASK_STATUS.COMMANDED, TASK_STATUS.RUNNING]);
 
 // A task that will never change again on its own; the mission is over once every
 // task is in one of these.
