@@ -4,6 +4,46 @@ import { reconcileDeviceState } from '../../../client/src/common/util/deviceStat
 import { ARM_STATE, FLIGHT_MODE, FLIGHT_PHASE, MISSION_EXEC_STATE } from '../../config/status.js';
 
 describe('reconcileDeviceState', () => {
+  const flying = (vtolState, vehicleType) =>
+    reconcileDeviceState(
+      { id: 1, status: 'online', platform: { vehicleType } },
+      {
+        attributes: {
+          armState: ARM_STATE.ARMED,
+          flightPhase: FLIGHT_PHASE.IN_AIR,
+          flightMode: FLIGHT_MODE.MISSION,
+          vtolState,
+        },
+      }
+    );
+
+  test('the compact summary writes the flight mode and leaves out the VTOL state', () => {
+    const state = flying('FW', 'vtol');
+    assert.equal(state.compactSummary, 'Armed · In air · Mission');
+    assert.equal(state.vtolMark, 'FW');
+    assert.equal(state.vehicleSummary, 'Armed · In air · Mission · FW');
+  });
+
+  test('executing a mission comes from the GCS task, not from the flight mode', () => {
+    const executing = (status, flightMode) =>
+      reconcileDeviceState(
+        { id: 1, status: 'online' },
+        { attributes: { flightMode } },
+        status ? { task: { status }, mission: {} } : null
+      ).executingGcsMission;
+    assert.equal(executing('running', FLIGHT_MODE.OFFBOARD), true);
+    assert.equal(executing('commanded', FLIGHT_MODE.HOLD), true);
+    assert.equal(executing('loaded', FLIGHT_MODE.MISSION), false);
+    assert.equal(executing(null, FLIGHT_MODE.MISSION), false);
+  });
+
+  test('a plain MC is marked only on a VTOL; FW and transitions always', () => {
+    assert.equal(flying('MC', 'multirotor').vtolMark, null);
+    assert.equal(flying('MC', 'vtol').vtolMark, 'MC');
+    assert.equal(flying('TRANSITION_TO_FW', undefined).vtolMark, 'TRANSITION_TO_FW');
+    assert.equal(flying('UNKNOWN', 'vtol').vtolMark, null);
+  });
+
   test('offline without active mission hides stale in-flight cache and reports Offline', () => {
     const state = reconcileDeviceState(
       { id: 1, status: 'offline', lastUpdate: '2026-12-30T10:00:00.000Z' },

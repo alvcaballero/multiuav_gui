@@ -45,6 +45,7 @@ import { batteryVisualSeverity } from '../../common/util/deviceHealth';
 import { reconcileDeviceState } from '../../common/util/deviceState';
 import { effectiveTaskStyle, TASK_ANOMALY_LABEL } from '../../common/util/styles/missionStatus';
 import { selectDeviceMission } from '../../pages/device/useDeviceCapabilities';
+import FlightStateMarks from './FlightStateMarks';
 
 dayjs.extend(relativeTime);
 
@@ -309,15 +310,28 @@ const MemoCardActions = React.memo(
 );
 
 const MemoCardHeader = React.memo(
-  ({ classes, deviceName, statusColor, vehicleSubtitle, onClose, changeMapFollow, mapFollow }) => {
+  ({
+    classes,
+    deviceName,
+    statusColor,
+    vehicleSubtitle,
+    executingGcsMission,
+    vtolMark,
+    onClose,
+    changeMapFollow,
+    mapFollow,
+  }) => {
     return (
       <div className={classes.header}>
         <div className={classes.headerTitleGroup}>
           <Box className={classes.statusDot} sx={{ bgcolor: `${statusColor}.main` }} />
           <div className={classes.headerText}>
-            <Typography variant="subtitle2" noWrap className={classes.deviceName}>
-              {deviceName}
-            </Typography>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}>
+              <Typography variant="subtitle2" noWrap className={classes.deviceName}>
+                {deviceName}
+              </Typography>
+              <FlightStateMarks executingGcsMission={executingGcsMission} vtolMark={vtolMark} />
+            </Box>
             {vehicleSubtitle && (
               <Typography variant="caption" noWrap className={classes.vehicleSubtitle}>
                 {vehicleSubtitle}
@@ -555,7 +569,7 @@ const StatusCard = ({ deviceId, position, onClose, desktopPadding = 0, is3d = fa
 
   const lastSeen = reconciled.lastUpdate ? dayjs(reconciled.lastUpdate).fromNow() : null;
   const vehicleSubtitle = reconciled.online
-    ? reconciled.vehicleSummary
+    ? reconciled.compactSummary
     : reconciled.linkLostInMission
       ? [
           lastSeen ? `Signal lost · ${lastSeen}` : 'Signal lost',
@@ -627,6 +641,8 @@ const StatusCard = ({ deviceId, position, onClose, desktopPadding = 0, is3d = fa
               deviceName={deviceName}
               statusColor={headerStatusColor}
               vehicleSubtitle={vehicleSubtitle}
+              executingGcsMission={reconciled.executingGcsMission}
+              vtolMark={reconciled.vtolMark}
               onClose={onClose}
               changeMapFollow={changeMapFollow}
               mapFollow={mapFollow}

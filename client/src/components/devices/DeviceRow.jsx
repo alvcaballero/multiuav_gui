@@ -26,6 +26,7 @@ import { devicesActions } from '../../store';
 import { formatBoolean, formatPercentage, getStatusColor } from '../../common/util/formatter';
 import { reconcileDeviceState } from '../../common/util/deviceState';
 import { effectiveTaskStyle } from '../../common/util/styles/missionStatus';
+import FlightStateMarks from './FlightStateMarks';
 import { selectDeviceMission } from '../../pages/device/useDeviceCapabilities';
 import {
   ALTITUDE_REFERENCE,
@@ -253,6 +254,46 @@ const TelemetryStrip = React.memo(({ speed, height, toHome, stale, classes, cx }
   );
 });
 
+// The GCS task of the device (status and waypoints), or the mission the vehicle runs on its own.
+const MissionChip = ({ summary }) => {
+  if (!summary) return null;
+  if (summary.source !== 'gcs') {
+    return (
+      <Typography
+        component="span"
+        variant="caption"
+        color="warning"
+        sx={{ fontWeight: 600, flexShrink: 0, lineHeight: 1.25 }}
+      >
+        {`Onboard · ${summary.vehicleExecLabel}`}
+      </Typography>
+    );
+  }
+  const { task, paused, linkLost } = summary;
+  const chipStyle = effectiveTaskStyle(task, { paused, linkLost });
+  // A task still to take off (`init`) has flown nothing: its "0/2" would only widen the chip.
+  const wpText =
+    task.totalWp > 0 && task.status !== 'init'
+      ? ` ${Math.min(task.currentWp ?? 0, task.totalWp)}/${task.totalWp}`
+      : '';
+  return (
+    <Typography
+      component="span"
+      sx={{
+        px: 0.55,
+        py: 0.05,
+        borderRadius: 0.75,
+        fontSize: '0.625rem',
+        fontWeight: 600,
+        flexShrink: 0,
+        ...chipStyle.sx,
+      }}
+    >
+      {`${chipStyle.label}${wpText}`}
+    </Typography>
+  );
+};
+
 const DeviceRow = ({ devices, index, style }) => {
   const { classes, cx } = useStyles();
   const dispatch = useDispatch();
@@ -280,48 +321,13 @@ const DeviceRow = ({ devices, index, style }) => {
   const statusRow = useMemo(() => {
     const lastSeen = reconciled.lastUpdate ? dayjs(reconciled.lastUpdate).fromNow() : 'offline';
 
-    const missionChip = (() => {
-      const m = reconciled.missionSummary;
-      if (!m) return null;
-      if (m.source === 'gcs') {
-        const chipStyle = effectiveTaskStyle(m.task, { paused: m.paused, linkLost: m.linkLost });
-        const wpText =
-          m.task.totalWp > 0
-            ? ` ${Math.min(m.task.currentWp ?? 0, m.task.totalWp)}/${m.task.totalWp}`
-            : '';
-        return (
-          <Typography
-            component="span"
-            sx={{
-              px: 0.55,
-              py: 0.05,
-              borderRadius: 0.75,
-              fontSize: '0.625rem',
-              fontWeight: 600,
-              flexShrink: 0,
-              ...chipStyle.sx,
-            }}
-          >
-            {`${chipStyle.label}${wpText}`}
-          </Typography>
-        );
-      }
-      return (
-        <Typography
-          component="span"
-          variant="caption"
-          color="warning"
-          sx={{ fontWeight: 600, flexShrink: 0, lineHeight: 1.25 }}
-        >
-          {`Onboard · ${m.vehicleExecLabel}`}
-        </Typography>
-      );
-    })();
-
+    // The dot on the avatar already says "online": the word is written only when there is nothing else to show.
     const presenceLabel = reconciled.failsafe
       ? reconciled.primaryStatus.text
       : reconciled.online
-        ? 'online'
+        ? reconciled.compactSummary
+          ? null
+          : 'online'
         : reconciled.linkLostInMission
           ? `Signal lost · ${lastSeen}`
           : lastSeen;
@@ -333,22 +339,23 @@ const DeviceRow = ({ devices, index, style }) => {
         : getStatusColor(item.status);
 
     const summary = reconciled.online
-      ? reconciled.vehicleSummary
+      ? reconciled.compactSummary
       : reconciled.lastKnownSummary
         ? `Last: ${reconciled.lastKnownSummary}`
         : null;
 
     return (
       <div className={classes.line}>
-        <Typography
-          component="span"
-          variant="caption"
-          color={presenceColor}
-          sx={{ flexShrink: 0, lineHeight: 1.25 }}
-        >
-          {presenceLabel}
-        </Typography>
-        {missionChip}
+        {presenceLabel && (
+          <Typography
+            component="span"
+            variant="caption"
+            color={presenceColor}
+            sx={{ flexShrink: 0, lineHeight: 1.25 }}
+          >
+            {presenceLabel}
+          </Typography>
+        )}
         {summary && (
           <Tooltip title={summary}>
             <Typography
@@ -358,7 +365,7 @@ const DeviceRow = ({ devices, index, style }) => {
               noWrap
               sx={{ lineHeight: 1.25 }}
             >
-              {missionChip ? summary : `· ${summary}`}
+              {presenceLabel ? `· ${summary}` : summary}
             </Typography>
           </Tooltip>
         )}
@@ -390,13 +397,18 @@ const DeviceRow = ({ devices, index, style }) => {
         </Tooltip>
 
         <div className={classes.content}>
-          {/* Line 1: Name + alert/status icons + battery */}
+          {/* Line 1: Name + mission (mode mark, chip) + alert/status icons + battery */}
           <div className={classes.line}>
             <Tooltip title={item.name}>
               <Typography component="span" variant="body1" noWrap sx={{ lineHeight: 1.25 }}>
                 {item.name}
               </Typography>
             </Tooltip>
+            <FlightStateMarks
+              executingGcsMission={reconciled.executingGcsMission}
+              vtolMark={reconciled.vtolMark}
+            />
+            <MissionChip summary={reconciled.missionSummary} />
             <div className={classes.headerIcons}>
               {warningBadges.map((badge) => (
                 <WarningBadge key={badge.id} badge={badge} />

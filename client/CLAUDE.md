@@ -55,6 +55,14 @@ client/
     │   │                   #   local position's, ROS only; else "AMSL", said as such) and the distance to home ("D"), from
     │   │                   #   `common/util/homeGeometry.js`, shared with the device page's TelemetryGrid and tested from
     │   │                   #   server/test/test-home-geometry-client.js,
+    │   │                   #   FlightStateMarks (DeviceRow and StatusCard, next to the name): a route icon while the GCS task
+    │   │                   #   is `commanded` / `running` (never read from `flightMode`, which is written as text: a robot may
+    │   │                   #   run a GCS mission in Offboard, or be in Mission mode with a route the GCS did not send) and,
+    │   │                   #   for a VTOL, a multirotor / plane icon (`vtolMark`; a plain MC only when
+    │   │                   #   `platform.vehicleType` is `vtol`, ArduCopter reports it too). Both views then write
+    │   │                   #   `compactSummary`, the vehicle summary without the VTOL word,
+    │   │                   #   DeviceRow: the task or onboard chip goes on the NAME line, without WP count while the
+    │   │                   #   task has not taken off (`init`); "online" is written only when there is no summary (the avatar dot says it),
     │   │                   #   DeviceRow (an RTK mark only with the `rtk` capability: green while `positionSource` is
     │   │                   #   `position_rtk`, grey while it flies on GNSS),
     │   │                   #   DeviceIdentityEditor (shared by AddDevice and settings/SettingsDevicesPageEdit), in the

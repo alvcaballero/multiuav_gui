@@ -9,6 +9,7 @@ import {
   FLIGHT_MODE,
   FLIGHT_PHASE,
   MISSION_EXEC_STATE,
+  VTOL_STATE,
   armLabel,
   missionExecLabel,
   modeLabel,
@@ -28,13 +29,22 @@ const isRedundantMode = (flightPhase, flightMode) =>
   (flightPhase === FLIGHT_PHASE.TAKEOFF && flightMode === FLIGHT_MODE.TAKEOFF) ||
   (flightPhase === FLIGHT_PHASE.LANDING && flightMode === FLIGHT_MODE.LAND);
 
-function formatVehicleSummary(attributes) {
+// The VTOL_STATE to draw as an icon. A plain "MC" says something only about a VTOL: a multirotor can
+// report it too (ArduCopter does). FW and the transitions are shown whatever the device says it is.
+function vtolMarkOf(vtolState, platform) {
+  if (!vtolLabel(vtolState)) return null;
+  if (vtolState === VTOL_STATE.MC && platform?.vehicleType !== 'vtol') return null;
+  return vtolState;
+}
+
+// `withoutVtol`: for the views that draw the VTOL state as an icon.
+function formatVehicleSummary(attributes, { withoutVtol = false } = {}) {
   const arm = armLabel(attributes.armState);
   const phase = phaseLabel(attributes.flightPhase);
   const mode = isRedundantMode(attributes.flightPhase, attributes.flightMode)
     ? null
     : modeLabel(attributes.flightMode);
-  const vtol = vtolLabel(attributes.vtolState);
+  const vtol = withoutVtol ? null : vtolLabel(attributes.vtolState);
   const parts = [arm, phase, mode, vtol].filter(Boolean);
   return parts.length > 0 ? parts.join(' · ') : null;
 }
@@ -93,6 +103,11 @@ export function reconcileDeviceState(device, position, missionInfo = null) {
   const rawVehicleSummary = formatVehicleSummary(attributes);
   const vehicleSummary = online ? rawVehicleSummary : null;
   const lastKnownSummary = linkLostInMission ? rawVehicleSummary : null;
+  // For FlightStateMarks. Executing a mission is what the GCS says (its task), never the flight mode: a
+  // robot may run a GCS mission in Offboard, or fly in Mission mode a route the GCS did not send.
+  const executingGcsMission = task?.status === 'commanded' || task?.status === 'running';
+  const vtolMark = online ? vtolMarkOf(attributes.vtolState, device?.platform) : null;
+  const compactSummary = online ? formatVehicleSummary(attributes, { withoutVtol: true }) : null;
 
   const primaryStatus = resolvePrimaryStatus({
     online,
@@ -139,6 +154,9 @@ export function reconcileDeviceState(device, position, missionInfo = null) {
     primaryStatus,
     vehicleSummary,
     lastKnownSummary,
+    executingGcsMission,
+    vtolMark,
+    compactSummary,
     missionSummary,
     lastUpdate: position?.deviceTime ?? device?.lastUpdate ?? null,
   };
