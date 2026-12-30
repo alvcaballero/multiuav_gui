@@ -159,6 +159,24 @@ export const VTOL_STATE = Object.freeze({
   UNKNOWN: 'UNKNOWN',
 });
 
+// How good the satellite fix is (`attributes.gps.fix`), worst to best. A decoder leaves it out when the
+// message says nothing about it (DJI's NavSatFix never fills `status`): absent, not UNKNOWN.
+export const GPS_FIX = Object.freeze({
+  NO_GPS: 'NO_GPS', // no receiver connected
+  NO_FIX: 'NO_FIX', // no position (a time-only fix included)
+  DEAD_RECKONING: 'DEAD_RECKONING', // a position extrapolated without satellites
+  FIX_2D: 'FIX_2D',
+  FIX: 'FIX', // there is a fix, the message does not say 2D or 3D (NavSatFix)
+  FIX_3D: 'FIX_3D',
+  DGPS: 'DGPS', // differential / satellite-based corrections (SBAS)
+  GBAS: 'GBAS', // ground-based corrections, kind not told (NavSatFix)
+  RTK_FLOAT: 'RTK_FLOAT',
+  RTK_FIXED: 'RTK_FIXED',
+  PPP: 'PPP',
+  STATIC: 'STATIC', // a base station
+  UNKNOWN: 'UNKNOWN', // a code the GCS does not know
+});
+
 // How the vehicle is being flown. Deliberately coarser than any firmware's mode list.
 export const FLIGHT_MODE = Object.freeze({
   MANUAL: 'MANUAL', // pilot commands the attitude/rates directly

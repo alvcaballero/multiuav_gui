@@ -64,6 +64,7 @@ const UPLOAD_RETRIES = 5;
 const MAV_MISSION_ACCEPTED = 0;
 const MISSION_FINISH_HOVER = 'hover';
 const MAV_AUTOPILOT_PX4 = 12;
+const MAV_COMP_ID_TELEMETRY_RADIO = 68;
 
 // PX4 judges a mission AFTER it has ACKed the upload (navigator feasibility checks) and says the verdict
 // only through MISSION_CURRENT.mission_state: `!mission_result.valid` is NO_MISSION even with items loaded
@@ -584,7 +585,8 @@ export class MavlinkServer extends EventEmitter {
       this._onAutopilotHeartbeat(link, remote, sysid, data);
     }
     // Only a vehicle whose autopilot heartbeat was seen has a route: the rest is not ours yet.
-    const v = this.vehicles.get(sysid);
+    const v =
+      clazz.MSG_NAME === 'RADIO_STATUS' ? this._vehicleOfRadio(link, remote, packet.header) : this.vehicles.get(sysid);
     if (!v) return;
     v.lastMsgAt.set(clazz.MSG_NAME, this.now());
     if (clazz.MSG_NAME === 'COMMAND_ACK') {
@@ -598,7 +600,30 @@ export class MavlinkServer extends EventEmitter {
     if (clazz.MSG_NAME === 'MISSION_CURRENT') this._onMissionCurrent(v, (data ??= decode(packet)));
     if (clazz.MSG_NAME === 'HEARTBEAT') this._checkMissionLanded(v, data);
 
-    this._ingest(sysid, clazz, packet, data).catch((err) => logger.error(`MAVLink ingest sysid ${sysid}: ${err.message}`));
+    this._ingest(v.sysid, clazz, packet, data).catch((err) =>
+      logger.error(`MAVLink ingest sysid ${v.sysid}: ${err.message}`)
+    );
+  }
+
+  /**
+   * Whose telemetry radio sent a RADIO_STATUS. A SiK radio injects it with an identity of its own (sysid 51, compid 68),
+   * so the header names no vehicle, or by chance the wrong one: it belongs to the one vehicle on that route. With
+   * several behind one radio the reading is nobody's in particular and is dropped, not guessed.
+   */
+  _vehicleOfRadio(link, remote, { sysid, compid }) {
+    const onRoute = [...this.vehicles.values()].filter(
+      (v) => v.online && v.link === link && sameRemote(v.remote, remote)
+    );
+    if (onRoute.length === 1) return onRoute[0];
+    const own = compid === MAV_COMP_ID_TELEMETRY_RADIO ? null : onRoute.find((v) => v.sysid === sysid);
+    if (!own && onRoute.length > 1) {
+      const route = routeName(link, remote);
+      this._warnOnce(
+        `radio:${route}`,
+        `MAVLink: RADIO_STATUS from ${route} ignored: ${onRoute.length} vehicles share that radio`
+      );
+    }
+    return own;
   }
 
   _checkStreamAck(v, ack) {

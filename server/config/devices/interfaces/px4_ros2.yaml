@@ -22,6 +22,18 @@ subscribers:
     name: '/fmu/out/vehicle_command_ack_v1'
     messageType: 'px4_msgs/msg/VehicleCommandAck'
     watchdog: false # only published as the answer to a command
+  # Display only, published at up to 50 Hz: rate_hz is the rosbridge throttle. No watchdog: PX4
+  # before vehicle_gnss, and the MQTT bridge of the drone, do not publish them.
+  gps:
+    name: '/fmu/out/vehicle_gnss'
+    messageType: 'px4_msgs/msg/VehicleGnss'
+    rate_hz: 1
+    watchdog: false
+  attitude:
+    name: '/fmu/out/vehicle_attitude'
+    messageType: 'px4_msgs/msg/VehicleAttitude'
+    rate_hz: 2
+    watchdog: false
   gimbal:
     name: '/fmu/out/gimbal_device_attitude_status'
     messageType: 'px4_msgs/msg/GimbalDeviceAttitudeStatus'

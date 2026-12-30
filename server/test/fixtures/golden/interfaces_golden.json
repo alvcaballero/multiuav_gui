@@ -413,6 +413,12 @@
         "name": "/psdk_ros2/attitude",
         "messageType": "geometry_msgs/msg/QuaternionStamped"
       },
+      "gps": {
+        "name": "/psdk_ros2/gps_details",
+        "messageType": "psdk_interfaces/msg/GPSDetails",
+        "rate_hz": 1,
+        "watchdog": false
+      },
       "battery": {
         "name": "/psdk_ros2/battery",
         "messageType": "sensor_msgs/msg/BatteryState",
@@ -574,6 +580,18 @@
         "messageType": "px4_msgs/msg/VehicleCommandAck",
         "watchdog": false
       },
+      "gps": {
+        "name": "/fmu/out/vehicle_gnss",
+        "messageType": "px4_msgs/msg/VehicleGnss",
+        "rate_hz": 1,
+        "watchdog": false
+      },
+      "attitude": {
+        "name": "/fmu/out/vehicle_attitude",
+        "messageType": "px4_msgs/msg/VehicleAttitude",
+        "rate_hz": 2,
+        "watchdog": false
+      },
       "gimbal": {
         "name": "/fmu/out/gimbal_device_attitude_status",
         "messageType": "px4_msgs/msg/GimbalDeviceAttitudeStatus"
@@ -732,6 +750,18 @@
       "vehicle_command_ack": {
         "messageType": "mavlink/COMMAND_ACK",
         "watchdog": false
+      },
+      "gps": {
+        "messageType": "mavlink/GPS_RAW_INT",
+        "rate_hz": 1
+      },
+      "attitude": {
+        "messageType": "mavlink/ATTITUDE",
+        "rate_hz": 2
+      },
+      "radio_status": {
+        "messageType": "mavlink/RADIO_STATUS",
+        "watchdog": false
       }
     },
     "publishers": {
@@ -780,6 +810,18 @@
       },
       "vehicle_command_ack": {
         "messageType": "mavlink/COMMAND_ACK",
+        "watchdog": false
+      },
+      "gps": {
+        "messageType": "mavlink/GPS_RAW_INT",
+        "rate_hz": 1
+      },
+      "attitude": {
+        "messageType": "mavlink/ATTITUDE",
+        "rate_hz": 2
+      },
+      "radio_status": {
+        "messageType": "mavlink/RADIO_STATUS",
         "watchdog": false
       }
     },

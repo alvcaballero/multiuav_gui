@@ -2,6 +2,7 @@ import {
   ARM_STATE,
   FLIGHT_PHASE,
   FLIGHT_MODE,
+  GPS_FIX,
   COMMAND_RESULT,
   VEHICLE_TYPE,
   VTOL_STATE,
@@ -87,6 +88,56 @@ const MAV_MISSION_EXEC_STATE = {
 };
 
 export const mavlinkMissionExecState = (code) => MAV_MISSION_EXEC_STATE[code] ?? MISSION_EXEC_STATE.UNKNOWN;
+
+// ─── GPS fix type ──────────────────────────────────────────────────────────────
+
+// GPS_FIX_TYPE (MAVLink GPS_RAW_INT.fix_type).
+const MAV_GPS_FIX = [
+  GPS_FIX.NO_GPS,
+  GPS_FIX.NO_FIX,
+  GPS_FIX.FIX_2D,
+  GPS_FIX.FIX_3D,
+  GPS_FIX.DGPS,
+  GPS_FIX.RTK_FLOAT,
+  GPS_FIX.RTK_FIXED,
+  GPS_FIX.STATIC,
+  GPS_FIX.PPP,
+];
+
+export const mavlinkGpsFix = (code) => MAV_GPS_FIX[code] ?? GPS_FIX.UNKNOWN;
+
+// px4_msgs SensorGnss / SensorGps `fix_type`: MAVLink's numbers for 2..6, but 0 is "no fix" too (not "no
+// GPS") and 8 is an extrapolated position (not PPP).
+const PX4_GPS_FIX = {
+  0: GPS_FIX.NO_FIX,
+  1: GPS_FIX.NO_FIX,
+  2: GPS_FIX.FIX_2D,
+  3: GPS_FIX.FIX_3D,
+  4: GPS_FIX.DGPS,
+  5: GPS_FIX.RTK_FLOAT,
+  6: GPS_FIX.RTK_FIXED,
+  8: GPS_FIX.DEAD_RECKONING,
+};
+
+export const px4GpsFix = (code) => PX4_GPS_FIX[code] ?? GPS_FIX.UNKNOWN;
+
+// psdk_interfaces/msg/GPSDetails `fix_state` (E_DjiFcSubscriptionGpsFixState).
+const DJI_GPS_FIX = [
+  GPS_FIX.NO_FIX,
+  GPS_FIX.DEAD_RECKONING,
+  GPS_FIX.FIX_2D,
+  GPS_FIX.FIX_3D,
+  GPS_FIX.FIX_3D, // GPS combined with dead reckoning
+  GPS_FIX.NO_FIX, // only the time is fixed
+];
+
+export const djiGpsFix = (code) => DJI_GPS_FIX[code] ?? GPS_FIX.UNKNOWN;
+
+// sensor_msgs/NavSatStatus `status`. 0 (STATUS_FIX) is also what a publisher that never fills the field
+// sends (both DJI nodes), so it only counts when the message proves it was filled: see msgDecode.js.
+const NAVSAT_FIX = { '-1': GPS_FIX.NO_FIX, 0: GPS_FIX.FIX, 1: GPS_FIX.DGPS, 2: GPS_FIX.GBAS };
+
+export const navSatFix = (code) => NAVSAT_FIX[code] ?? null;
 
 // ─── PX4 px4_msgs/msg/VehicleCommandAck.result (MAV_RESULT) ────────────────────
 

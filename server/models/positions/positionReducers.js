@@ -28,6 +28,12 @@ import { BATTERY_LOW_PERCENT, BATTERY_LOW_RESET_MARGIN } from '../../config/conf
  * @property {number|string} [batteryLevel] - percent; rounded on write
  * @property {{x:number,y:number,z?:number}} [gimbal] - pitch, roll, yaw (deg, absolute); no z keeps the cached yaw
  * @property {{down?:number,front?:number,right?:number,back?:number,left?:number,up?:number}} [obstacle_info]
+ * @property {{fix?:string, fixRaw?:number, satellites?:number, hdop?:number, hAcc?:number, vAcc?:number}} [gps] - GPS_FIX
+ *   and accuracies in m; a key the source does not give is absent
+ * @property {{roll:number, pitch:number}} [attitude] - deg; right side down and nose up are positive
+ * @property {{rssi?:number, noise?:number, remoteRssi?:number, remoteNoise?:number, txBuffer?:number, rxErrors?:number, corrected?:number}} [radio]
+ *   - telemetry radio (MAVLink RADIO_STATUS), device-dependent units; `remote*` is the one on board
+ *   (`gps`, `attitude` and `radio` are cached whole with `at`, server ms of the message)
  * @property {boolean} [setHome] - snapshot the current lat/lon/alt as home
  * @property {number[]} [home] - [lat, lon, alt] the vehicle reports as its home (MAVLink/ROS2 HOME_POSITION)
  * @property {number[]} [localOrigin] - [lat, lon, alt] origin of the vehicle's local frame (PX4 VehicleLocalPosition ref_*): the
@@ -285,6 +291,28 @@ export const REDUCERS = [
         o?.[side] == null ? pos.attributes.obstacle_info[i] : round(o[side], 1)
       );
     },
+  },
+  // Only the last reading of each, replaced whole (a key the new message leaves out is no longer known), with `at` so the
+  // client can tell a frozen one. The rate of the source does not matter: the batcher sends the cache at 2 Hz.
+  {
+    when: (p) => has(p, 'gps'),
+    apply: (pos, p, _effects, now) => {
+      const gps = { ...p.gps, at: now };
+      for (const key of ['hdop', 'hAcc', 'vAcc']) if (gps[key] != null) gps[key] = round(gps[key], 2);
+      pos.attributes.gps = gps;
+    },
+  },
+  {
+    when: (p) => has(p, 'attitude'),
+    apply: (pos, p, _effects, now) => {
+      const { roll, pitch } = p.attitude;
+      if (!Number.isFinite(roll) || !Number.isFinite(pitch)) return;
+      pos.attributes.attitude = { roll: round(roll, 1), pitch: round(pitch, 1), at: now };
+    },
+  },
+  {
+    when: (p) => has(p, 'radio'),
+    apply: (pos, p, _effects, now) => (pos.attributes.radio = { ...p.radio, at: now }),
   },
   {
     when: (p) => has(p, 'setHome'),

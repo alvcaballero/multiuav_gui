@@ -29,6 +29,7 @@ const subscriber = z
     // Not subscribed with the device: a viewer opens it (models/lidar/lidarStream.js)
     on_demand: z.boolean().optional(),
     timeout_s: z.number().positive().optional(),
+    // MAVLink: the stream asked from the vehicle. ROS: the most rosbridge lets through (throttle_rate).
     rate_hz: z.number().positive().optional(),
     scale: z.number().optional(),
     unit: z.enum(['rad', 'deg']).optional(),

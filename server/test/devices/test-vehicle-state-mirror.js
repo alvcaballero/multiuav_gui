@@ -5,6 +5,7 @@ import {
   FLIGHT_PHASE,
   FLIGHT_MODE,
   VTOL_STATE,
+  GPS_FIX,
   COMMAND_RESULT,
   CONTROL_SOURCE,
   MISSION_EXEC_STATE,
@@ -30,6 +31,14 @@ describe('client vehicle state mirror', () => {
 
   test('VTOL_STATE matches the server', () => {
     assert.deepEqual({ ...client.VTOL_STATE }, { ...VTOL_STATE });
+  });
+
+  test('GPS_FIX matches the server, and every value except UNKNOWN has text to show', () => {
+    assert.deepEqual({ ...client.GPS_FIX }, { ...GPS_FIX });
+    for (const v of Object.values(GPS_FIX).filter((x) => x !== 'UNKNOWN')) assert.ok(client.gpsFixLabel(v), `fix ${v}`);
+    assert.equal(client.gpsFixLabel('UNKNOWN'), null);
+    assert.equal(client.isPoorGpsFix('FIX_2D'), true);
+    assert.equal(client.isPoorGpsFix(undefined), false, 'nobody said it');
   });
 
   test('COMMAND_RESULT matches the server', () => {

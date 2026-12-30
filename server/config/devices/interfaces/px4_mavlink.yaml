@@ -32,6 +32,15 @@ subscribers:
   vehicle_command_ack:
     messageType: 'mavlink/COMMAND_ACK'
     watchdog: false # only sent as the answer to a command
+  gps:
+    messageType: 'mavlink/GPS_RAW_INT'
+    rate_hz: 1
+  attitude:
+    messageType: 'mavlink/ATTITUDE'
+    rate_hz: 2
+  radio_status:
+    messageType: 'mavlink/RADIO_STATUS'
+    watchdog: false # injected by a SiK radio, not by the autopilot: no radio, no message
 publishers:
   # The messageType is the dialect: PX4 reads the Takeoff altitude as AMSL and the reposition
   # yaw in radians (models/commands/mavlinkCommand.js). The server refuses to send if the

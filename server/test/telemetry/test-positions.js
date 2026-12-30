@@ -188,6 +188,26 @@ describe('updatePosition: attributes', () => {
     assert.deepEqual(second.attributes.obstacle_info, [1.5, 2, 100, 100, 100, 7]);
   });
 
+  test('gps, attitude and radio keep the last reading whole, rounded and stamped with the server time', () => {
+    const pos = createDefaultPosition(newId());
+    applyPatch(pos, { gps: { fix: 'FIX_3D', satellites: 12, hdop: 0.789 } }, 1000);
+    assert.deepEqual(pos.attributes.gps, { fix: 'FIX_3D', satellites: 12, hdop: 0.79, at: 1000 });
+    applyPatch(pos, { gps: { fix: 'NO_FIX' } }, 2000);
+    assert.deepEqual(pos.attributes.gps, { fix: 'NO_FIX', at: 2000 }, 'the old satellites are not kept');
+
+    applyPatch(pos, { attitude: { roll: 1.234, pitch: -5.678 } }, 3000);
+    applyPatch(pos, { attitude: { roll: NaN, pitch: 0 } }, 4000);
+    assert.deepEqual(pos.attributes.attitude, { roll: 1.2, pitch: -5.7, at: 3000 });
+
+    applyPatch(pos, { radio: { rssi: 180, noise: 60 } }, 5000);
+    assert.deepEqual(pos.attributes.radio, { rssi: 180, noise: 60, at: 5000 });
+  });
+
+  test('a vehicle that reports none of them has no such keys', () => {
+    const { attributes } = createDefaultPosition(newId());
+    for (const key of ['gps', 'attitude', 'radio']) assert.equal(key in attributes, false, key);
+  });
+
   test('localposition is rounded to 2 decimals and stamps deviceTime with now', async () => {
     const pos = await update(newId(), { localposition: { x: 1.234, y: -5.678, z: 0.004 } });
     assert.deepEqual(pos.attributes.localposition, [1.23, -5.68, 0]);
@@ -379,6 +399,9 @@ describe('updatePosition: wp_reached and flight phase are independent', () => {
           wp_reached: 4,
           mission_state: 'running',
           uav_state: 'ok',
+          gps: { fix: 'FIX_3D', satellites: 14, at: 1 },
+          attitude: { roll: 3, pitch: 2, at: 1 },
+          radio: { rssi: 190, at: 1 },
         },
       },
     ]);
@@ -397,6 +420,7 @@ describe('updatePosition: wp_reached and flight phase are independent', () => {
     assert.equal(pos.attributes.wp_reached, null);
     assert.equal(pos.attributes.mission_state, undefined);
     assert.equal(pos.attributes.uav_state, undefined);
+    for (const key of ['gps', 'attitude', 'radio']) assert.equal(pos.attributes[key], undefined, key);
   });
 });
 

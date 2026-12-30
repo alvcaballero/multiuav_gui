@@ -15,6 +15,11 @@ subscribers:
   attitude:
     name: '/psdk_ros2/attitude'
     messageType: 'geometry_msgs/msg/QuaternionStamped'
+  gps:
+    name: '/psdk_ros2/gps_details'
+    messageType: 'psdk_interfaces/msg/GPSDetails'
+    rate_hz: 1
+    watchdog: false # display only
   battery:
     name: '/psdk_ros2/battery'
     messageType: 'sensor_msgs/msg/BatteryState'

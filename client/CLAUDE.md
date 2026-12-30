@@ -413,6 +413,11 @@ for `UNKNOWN` or an absent attribute — the caller picks a dash (stats) or noth
 against the constants (`flightMode === FLIGHT_MODE.RTL`), never against a string or the label. The
 old `navState` and `landed_state` no longer exist.
 
+`attributes.gps`, `.attitude` and `.radio` are read through `freshReading(position, key)` (`deviceState.js`): null when that
+reading stopped while the device kept talking. `altitudeAlert(position)` (`deviceHealth.js`) is the height warning (120 m over
+home or takeoff, nothing with only AMSL): it feeds the semaphore and the altitude cell, and commands nothing. The SiK radio gets
+no level or colour (`LinkChip`, `TelemetryGrid`): its units depend on the radio.
+
 ### Device attributes (`device.attributes`)
 
 A device's own settings that depend on something else about it — its protocol, its category, or another

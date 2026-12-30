@@ -879,6 +879,14 @@ the keys a message carries (DJI `flight_status` brings arm + phase, DJI `display
 `vehicle_status` arm + mode). Two slots can share a messageType (`flight_status` and `display_mode`
 are both `std_msgs/UInt8`): the slot, not the type, says which axis it is, so give each its own.
 
+**GPS quality, attitude and telemetry radio** are three more canonical attributes, each replaced whole and stamped with
+`at` (server ms): `gps` `{ fix (GPS_FIX), fixRaw, satellites, hdop, hAcc, vAcc }` (m), `attitude` `{ roll, pitch }` (deg,
+right side down / nose up positive), `radio` (MAVLink RADIO_STATUS, raw device-dependent units, never dBm). A key the source
+does not give is absent, never 0. A `NavSatFix` with status 0 and no covariance gives no `gps`: the DJI nodes never fill it.
+RADIO_STATUS is injected by the SiK radio with its own identity (sysid 51, compid 68): `MavlinkServer._vehicleOfRadio` gives
+it to the only vehicle on that route, and drops it when several share it. `rate_hz` on a ROS subscriber is rosbridge's
+`throttle_rate`; on MAVLink, the stream asked for.
+
 **Control authority and the vehicle's own mission (DJI PSDK).** Same rule, more vocabulary in `config/status.js`:
 `controlSource` (`CONTROL_SOURCE`: PILOT / MOBILE_APP / ONBOARD, from `control_mode.device_mode`) + `controlAuthority`
 (bool), and `missionExecState` (`MISSION_EXEC_STATE`, the WaypointV2 state push, the SDK enum 0-6, NOT the outdated

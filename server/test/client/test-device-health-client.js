@@ -8,6 +8,7 @@ import {
   batterySeverity,
   batteryVisualSeverity,
   batteryIconStep,
+  altitudeAlert,
   deviceHealthStatus,
   deviceWarningBadges,
   missionWpProgress,
@@ -59,6 +60,32 @@ describe('batteryIconStep', () => {
     assert.equal(batteryIconStep(24), '20');
     assert.equal(batteryIconStep(0), '20');
     assert.equal(batteryIconStep(null), null);
+  });
+});
+
+describe('altitudeAlert', () => {
+  const overHome = (height) => ({ altitude: 500 + height, attributes: { home: [37, -6, 500] } });
+
+  test('over home: only above 120 m', () => {
+    assert.equal(altitudeAlert(overHome(120)), null);
+    assert.equal(altitudeAlert(overHome(135)), 'Altitude 135 m over home (limit 120 m)');
+  });
+
+  test('without a home, the height of the local position', () => {
+    assert.match(altitudeAlert({ altitude: 900, attributes: { localposition: [0, 0, 130] } }), /130 m over takeoff/);
+  });
+
+  test('only AMSL, or no altitude: nothing to compare, no alert', () => {
+    assert.equal(altitudeAlert({ altitude: 900, attributes: {} }), null);
+    assert.equal(altitudeAlert(null), null);
+  });
+
+  test('turns the semaphore amber, never red, and only online', () => {
+    const position = { ...overHome(135), attributes: { ...overHome(135).attributes, batteryLevel: 80 } };
+    const health = deviceHealthStatus({ status: 'online', telemetry: {} }, position);
+    assert.equal(health.level, 'warning');
+    assert.match(health.reasons[0], /135 m over home/);
+    assert.deepEqual(deviceHealthStatus({ status: 'offline' }, position).reasons, ['Device offline']);
   });
 });
 

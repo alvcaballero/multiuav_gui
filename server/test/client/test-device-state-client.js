@@ -1,7 +1,23 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { reconcileDeviceState } from '../../../client/src/common/util/deviceState.js';
+import { freshReading, reconcileDeviceState } from '../../../client/src/common/util/deviceState.js';
 import { ARM_STATE, FLIGHT_MODE, FLIGHT_PHASE, MISSION_EXEC_STATE } from '../../config/status.js';
+
+describe('freshReading', () => {
+  const T = Date.parse('2026-01-01T00:00:00Z');
+  const position = (at, deviceTime) => ({ deviceTime, attributes: { radio: { rssi: 180, at } } });
+
+  test('gives the reading while it follows the rest of the telemetry', () => {
+    assert.equal(freshReading(position(T, new Date(T + 5000).toISOString()), 'radio').rssi, 180);
+    assert.equal(freshReading(position(T), 'radio').rssi, 180, 'no position yet');
+  });
+
+  test('null when it stopped and the device kept talking, or never came', () => {
+    assert.equal(freshReading(position(T, new Date(T + 20000).toISOString()), 'radio'), null);
+    assert.equal(freshReading(position(T), 'gps'), null);
+    assert.equal(freshReading(null, 'gps'), null);
+  });
+});
 
 describe('reconcileDeviceState', () => {
   const flying = (vtolState, vehicleType) =>

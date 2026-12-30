@@ -3,16 +3,18 @@ import { makeStyles } from 'tss-react/mui';
 import dayjs from 'dayjs';
 import {
   armLabel,
+  gpsFixLabel,
   isAbnormalStop,
+  isPoorGpsFix,
   missionEventLabel,
   modeLabel,
   phaseLabel,
   vtolLabel,
 } from '../../common/util/vehicleState';
-import { reconcileDeviceState } from '../../common/util/deviceState';
+import { freshReading, reconcileDeviceState } from '../../common/util/deviceState';
 import { effectiveTaskStyle } from '../../common/util/styles/missionStatus';
 import { homeVector } from '../../common/util/homeGeometry';
-import { batteryVisualSeverity } from '../../common/util/deviceHealth';
+import { altitudeAlert, batteryVisualSeverity } from '../../common/util/deviceHealth';
 
 const useStyles = makeStyles()((theme) => ({
   root: {
@@ -98,6 +100,41 @@ const batteryColor = (theme, level) => {
   return undefined;
 };
 
+const joined = (parts) => parts.filter(Boolean).join(' · ');
+
+const gpsCell = (gps, theme) => ({
+  label: 'GPS',
+  value: gpsFixLabel(gps?.fix) ?? (gps?.satellites != null ? `${gps.satellites} sats` : '—'),
+  color: isPoorGpsFix(gps?.fix) ? theme.palette.warning.main : undefined,
+  sub: joined([
+    gpsFixLabel(gps?.fix) && gps.satellites != null ? `${gps.satellites} sats` : null,
+    gps?.hdop != null ? `HDOP ${fixed(gps.hdop)}` : null,
+    gps?.hAcc != null ? `±${fixed(gps.hAcc)} m` : null,
+  ]),
+});
+
+// Two radios, one cell: the GCS's access point gives an SNR in dB (`device.link`); a telemetry radio (MAVLink
+// RADIO_STATUS) gives raw units of its own, so no dB is written on it.
+const radioCell = (link, radio) => {
+  const measured = Number.isFinite(link?.snr) && link.level !== 'lost' && link.level !== 'unknown';
+  if (measured || (link && !radio)) {
+    return {
+      label: 'Radio SNR',
+      value: measured ? String(link.snr) : '—',
+      unit: 'dB',
+      sub: link.level ?? '',
+    };
+  }
+  return {
+    label: 'Radio RSSI',
+    value: radio?.rssi != null ? String(radio.rssi) : '—',
+    sub: joined([
+      radio?.noise != null ? `noise ${radio.noise}` : null,
+      radio?.remoteRssi != null ? `on board ${radio.remoteRssi}` : null,
+    ]),
+  };
+};
+
 // Only what the GCS actually receives: cells for data the device doesn't publish show "—".
 const TelemetryGrid = ({ device, position, missionInfo, paused }) => {
   const { classes, theme } = useStyles();
@@ -107,6 +144,8 @@ const TelemetryGrid = ({ device, position, missionInfo, paused }) => {
   const relAltitude = home && position?.altitude != null ? position.altitude - home[2] : null;
   const toHome = homeVector(position, home);
   const gimbal = Array.isArray(a.gimbal) ? a.gimbal : null;
+  const tooHigh = reconciled.online ? altitudeAlert(position) : null;
+  const attitude = freshReading(position, 'attitude');
   const missionEvents = (a.missionEvents ?? []).slice(0, EVENTS_SHOWN);
 
   const flightCell = (() => {
@@ -193,6 +232,8 @@ const TelemetryGrid = ({ device, position, missionInfo, paused }) => {
       value: fixed(relAltitude ?? position?.altitude),
       unit: 'm',
       sub: relAltitude != null ? `AMSL ${fixed(position.altitude, 0)} m` : 'AMSL (no home set)',
+      color: tooHigh ? theme.palette.warning.main : undefined,
+      title: tooHigh,
     },
     { label: 'Ground speed', value: fixed(position?.speed), unit: 'm/s', sub: '' },
     {
@@ -223,6 +264,14 @@ const TelemetryGrid = ({ device, position, missionInfo, paused }) => {
       unit: '°',
       sub: gimbal ? `pitch · yaw ${fixed(gimbal[2], 0)}°` : '',
     },
+    {
+      label: 'Attitude',
+      value: attitude ? `${fixed(attitude.roll, 0)} / ${fixed(attitude.pitch, 0)}` : '—',
+      unit: '°',
+      sub: attitude ? 'roll / pitch' : '',
+    },
+    gpsCell(freshReading(position, 'gps'), theme),
+    radioCell(device?.link, freshReading(position, 'radio')),
     flightCell,
     missionCell,
   ];
@@ -238,8 +287,8 @@ const TelemetryGrid = ({ device, position, missionInfo, paused }) => {
         </Typography>
       </div>
       <div className={classes.grid}>
-        {cells.map(({ label, value, unit, sub, color }) => (
-          <div key={label} className={classes.cell}>
+        {cells.map(({ label, value, unit, sub, color, title }) => (
+          <div key={label} className={classes.cell} title={title || sub || undefined}>
             <div className={classes.label}>{label}</div>
             <div className={classes.value} style={{ color }}>
               {value}

@@ -30,6 +30,9 @@ const VOLATILE_HYDRATE_KEYS = [
   'wp_reached',
   'mission_state',
   'uav_state',
+  'gps',
+  'attitude',
+  'radio',
 ];
 
 const positions = {};

@@ -142,6 +142,45 @@ export const MISSION_STOP_REASON = Object.freeze({
   UNKNOWN: 'UNKNOWN',
 });
 
+// How good the satellite fix is (`attributes.gps.fix`). Mirror of GPS_FIX in server/config/status.js.
+export const GPS_FIX = Object.freeze({
+  NO_GPS: 'NO_GPS',
+  NO_FIX: 'NO_FIX',
+  DEAD_RECKONING: 'DEAD_RECKONING',
+  FIX_2D: 'FIX_2D',
+  FIX: 'FIX',
+  FIX_3D: 'FIX_3D',
+  DGPS: 'DGPS',
+  GBAS: 'GBAS',
+  RTK_FLOAT: 'RTK_FLOAT',
+  RTK_FIXED: 'RTK_FIXED',
+  PPP: 'PPP',
+  STATIC: 'STATIC',
+  UNKNOWN: 'UNKNOWN',
+});
+
+const GPS_FIX_LABEL = {
+  [GPS_FIX.NO_GPS]: 'No GPS',
+  [GPS_FIX.NO_FIX]: 'No fix',
+  [GPS_FIX.DEAD_RECKONING]: 'Dead reck.',
+  [GPS_FIX.FIX_2D]: '2D fix',
+  [GPS_FIX.FIX]: 'Fix',
+  [GPS_FIX.FIX_3D]: '3D fix',
+  [GPS_FIX.DGPS]: 'DGPS',
+  [GPS_FIX.GBAS]: 'GBAS',
+  [GPS_FIX.RTK_FLOAT]: 'RTK float',
+  [GPS_FIX.RTK_FIXED]: 'RTK fixed',
+  [GPS_FIX.PPP]: 'PPP',
+  [GPS_FIX.STATIC]: 'Static',
+};
+
+const GPS_FIX_POOR = new Set([
+  GPS_FIX.NO_GPS,
+  GPS_FIX.NO_FIX,
+  GPS_FIX.DEAD_RECKONING,
+  GPS_FIX.FIX_2D,
+]);
+
 const CONTROL_LABEL = {
   [CONTROL_SOURCE.PILOT]: 'RC',
   [CONTROL_SOURCE.MOBILE_APP]: 'App',
@@ -203,6 +242,9 @@ export const phaseLabel = (flightPhase) => PHASE_LABEL[flightPhase] ?? null;
 export const modeLabel = (flightMode) => MODE_LABEL[flightMode] ?? null;
 export const vtolLabel = (vtolState) => VTOL_LABEL[vtolState] ?? null;
 export const resultLabel = (result) => RESULT_LABEL[result] ?? null;
+export const gpsFixLabel = (fix) => GPS_FIX_LABEL[fix] ?? null;
+/** A fix that gives no usable 3D position. A fix nobody reports is not a poor one. */
+export const isPoorGpsFix = (fix) => GPS_FIX_POOR.has(fix);
 export const controlLabel = (controlSource) => CONTROL_LABEL[controlSource] ?? null;
 export const missionExecLabel = (state) => MISSION_EXEC_LABEL[state] ?? null;
 /** One entry of `attributes.missionEvents` ({kind, reason?, wp?}) as a line of text. */

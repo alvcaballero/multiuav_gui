@@ -42,7 +42,7 @@ import { CommandType } from '../../common/util/commandTypes';
 import { getStatusColor } from '../../common/util/formatter';
 import { flightHoldReason } from '../../common/util/vehicleState';
 import { batteryVisualSeverity } from '../../common/util/deviceHealth';
-import { reconcileDeviceState } from '../../common/util/deviceState';
+import { freshReading, reconcileDeviceState } from '../../common/util/deviceState';
 import { effectiveTaskStyle, TASK_ANOMALY_LABEL } from '../../common/util/styles/missionStatus';
 import { selectDeviceMission } from '../../pages/device/useDeviceCapabilities';
 import FlightStateMarks from './FlightStateMarks';
@@ -398,8 +398,32 @@ const LINK_STYLE = {
 const dbm = (value) => (Number.isFinite(value) ? `${value} dBm` : '–');
 const mbps = (value) => (Number.isFinite(value) ? `${value} Mbps` : '–');
 
-const LinkChip = ({ link, className }) => {
-  if (!link) return null;
+const raw = (value) => (Number.isFinite(value) ? value : '–');
+
+// Without an access point, the telemetry radio's own report (MAVLink RADIO_STATUS). Its units depend on the
+// radio, so it gets no level nor colour: a "good" here would be invented.
+const RadioStatusChip = ({ radio, className }) => {
+  const tooltip = [
+    `Telemetry radio, in its own units: noise ${raw(radio.noise)}`,
+    `on board RSSI ${raw(radio.remoteRssi)} / noise ${raw(radio.remoteNoise)}`,
+    `free tx buffer ${raw(radio.txBuffer)}%`,
+    `rx errors ${raw(radio.rxErrors)}`,
+  ].join(' · ');
+  return (
+    <Tooltip title={tooltip}>
+      <Chip
+        icon={<WifiIcon />}
+        size="small"
+        variant="outlined"
+        label={`Radio RSSI ${raw(radio.rssi)}`}
+        className={className}
+      />
+    </Tooltip>
+  );
+};
+
+const LinkChip = ({ link, radio, className }) => {
+  if (!link) return radio ? <RadioStatusChip radio={radio} className={className} /> : null;
   const style = LINK_STYLE[link.level] ?? LINK_STYLE.unknown;
   const measured = Number.isFinite(link.snr);
   const stale = link.level === 'lost' || link.level === 'unknown';
@@ -560,8 +584,10 @@ const StatusCard = ({ deviceId, position, onClose, desktopPadding = 0, is3d = fa
     [device, position, missionInfo],
   );
 
+  const radio = reconciled.online ? freshReading(position, 'radio') : null;
   const hasChips =
     reconciled.failsafe ||
+    Boolean(radio) ||
     Boolean(reconciled.missionSummary) ||
     Object.keys(device?.telemetry ?? {}).length > 0 ||
     Boolean(device?.link) ||
@@ -660,7 +686,7 @@ const StatusCard = ({ deviceId, position, onClose, desktopPadding = 0, is3d = fa
                 )}
                 {missionChip}
                 <TelemetryChip telemetry={device.telemetry} className={classes.chip} />
-                <LinkChip link={device.link} className={classes.chip} />
+                <LinkChip link={device.link} radio={radio} className={classes.chip} />
                 <LatencyChip latency={device.latency} className={classes.chip} />
               </div>
             )}

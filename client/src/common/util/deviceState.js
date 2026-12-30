@@ -77,6 +77,24 @@ function resolvePrimaryStatus({ online, linkLostInMission, failsafe, attributes 
   return { text: 'Online', color: 'success', pulse: false };
 }
 
+const READING_MAX_AGE_MS = 10000;
+const TIMED_READINGS = ['gps', 'attitude', 'radio'];
+
+/**
+ * A reading the server stamps with `at` (`attributes.gps`, `.attitude`, `.radio`), or null when it stopped while the
+ * device kept talking: a frozen one would read as live. Its age is taken against the newest data of the same
+ * device, all on the server's clock, so a browser with another time does not matter.
+ */
+export function freshReading(position, key, maxAgeMs = READING_MAX_AGE_MS) {
+  const attributes = position?.attributes ?? {};
+  const reading = attributes[key];
+  if (!reading) return null;
+  const times = TIMED_READINGS.map((name) => attributes[name]?.at);
+  times.push(Date.parse(position.deviceTime));
+  const newest = Math.max(...times.filter(Number.isFinite));
+  return newest - reading.at > maxAgeMs ? null : reading;
+}
+
 /**
  * Reconciles presence, vehicle telemetry, and GCS mission/task state for one device.
  *

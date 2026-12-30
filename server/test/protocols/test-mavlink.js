@@ -88,6 +88,9 @@ function setup({ devicesBySysid = { 1: [DEVICE] }, category = CATEGORY, links = 
   };
 }
 
+const radioStatus = (fields) =>
+  Object.assign(new common.RadioStatus(), { rssi: 180, remrssi: 170, txbuf: 98, noise: 60, remnoise: 55, rxerrors: 3, fixed: 2, ...fields });
+
 const tick = () => new Promise((r) => setImmediate(r));
 
 describe('mavlink links: spec', () => {
@@ -511,6 +514,40 @@ describe('mavlink decoders', () => {
     assert.deepEqual([gimbal.x, gimbal.y, gimbal.z].map((v) => Math.abs(Math.round(v))), [0, 0, 0]);
   });
 
+  const gpsRaw = (fields) => {
+    const m = new common.GpsRawInt();
+    Object.assign(m, { timeUsec: 1n, fixType: 3, lat: 0, lon: 0, alt: 0, eph: 121, epv: 200, vel: 0, cog: 0, satellitesVisible: 10, altEllipsoid: 0, hAcc: 1500, vAcc: 2500, velAcc: 0, hdgAcc: 0, yaw: 0, ...fields });
+    return decodeAs('gps', 'GPS_RAW_INT', m).gps;
+  };
+
+  test('GPS_RAW_INT: eph is HDOP x100, the accuracy is h_acc in mm', () => {
+    assert.deepEqual(gpsRaw(), { fix: 'FIX_3D', fixRaw: 3, satellites: 10, hdop: 1.21, hAcc: 1.5, vAcc: 2.5 });
+  });
+
+  test('GPS_RAW_INT: the unknown values of the spec, and the 0 of a MAVLink 1 sender, are absent', () => {
+    assert.deepEqual(gpsRaw({ fixType: 0, eph: 65535, satellitesVisible: 255, hAcc: 0, vAcc: 0 }), { fix: 'NO_GPS', fixRaw: 0 });
+  });
+
+  test('ATTITUDE: radians to degrees', () => {
+    const m = new common.Attitude();
+    Object.assign(m, { timeBootMs: 1, roll: Math.PI / 6, pitch: -Math.PI / 18, yaw: 1, rollspeed: 0, pitchspeed: 0, yawspeed: 0 });
+    const p = decodeAs('attitude', 'ATTITUDE', m);
+    assert.ok(Math.abs(p.attitude.roll - 30) < 1e-4);
+    assert.ok(Math.abs(p.attitude.pitch + 10) < 1e-4);
+    assert.equal('course' in p, false);
+  });
+
+  test('RADIO_STATUS: raw units, 255 is absent', () => {
+    assert.deepEqual(decodeAs('radio_status', 'RADIO_STATUS', radioStatus({ remrssi: 255 })).radio, {
+      rssi: 180,
+      noise: 60,
+      remoteNoise: 55,
+      txBuffer: 98,
+      rxErrors: 3,
+      corrected: 2,
+    });
+  });
+
   test('every stream of the real mavlink categories names a known MAVLink message', () => {
     for (const name of ['px4_mavlink', 'ardupilot_mavlink']) {
       const subs = categoryModel.getCategory(name)?.subscribers;
@@ -586,6 +623,39 @@ describe('MavlinkServer: telemetry and streams', () => {
     await tick();
     await tick();
     assert.equal(intervalsAsked(link).length, 0);
+  });
+});
+
+describe('MavlinkServer: whose radio a RADIO_STATUS comes from', () => {
+  const CAT = { subscribers: { radio_status: { messageType: 'mavlink/RADIO_STATUS', watchdog: false } } };
+  const DEVICE_2 = { ...DEVICE, id: 8, name: 'px4_2', attributes: { systemId: 2 } };
+  const devicesBySysid = { 1: [DEVICE], 2: [DEVICE_2] };
+  const OTHER_REMOTE = { address: '127.0.0.1', port: 53383 };
+  const SIK = { sysid: 51, compid: 68 }; // what the SiK firmware writes in the header
+
+  test('a SiK radio (sysid 51) belongs to the vehicle on its route', async () => {
+    const { feed, updates } = setup({ category: CAT, devicesBySysid });
+    feed(heartbeat(), 1);
+    feed(heartbeat(), 2, { remote: OTHER_REMOTE });
+    feed(radioStatus(), SIK.sysid, { compid: SIK.compid, remote: OTHER_REMOTE });
+    await tick();
+    assert.deepEqual(updates.map((u) => [u.deviceId, u.radio.rssi]), [[8, 180]]);
+  });
+
+  test('two vehicles behind one radio: nobody gets it, not even one whose sysid is 51', async () => {
+    const { feed, updates } = setup({ category: CAT, devicesBySysid: { ...devicesBySysid, 51: [DEVICE_2] } });
+    feed(heartbeat(), 1);
+    feed(heartbeat(), 51);
+    feed(radioStatus(), SIK.sysid, { compid: SIK.compid });
+    await tick();
+    assert.equal(updates.length, 0);
+  });
+
+  test('a RADIO_STATUS with no vehicle on that route is dropped', async () => {
+    const { feed, updates } = setup({ category: CAT, devicesBySysid });
+    feed(radioStatus(), SIK.sysid, { compid: SIK.compid });
+    await tick();
+    assert.equal(updates.length, 0);
   });
 });
 

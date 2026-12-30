@@ -62,6 +62,10 @@ export const SubscriberKey = Object.freeze({
   // The home the autopilot itself reports (MAVLink HOME_POSITION). PX4 and ArduPilot move it on
   // every arming, so a snapshot taken by the GCS (SetLocalOrigin) goes stale.
   HOME_POSITION: 'home_position',
+  // Quality of the satellite fix (type, satellites, HDOP, accuracy), apart from the position itself.
+  GPS: 'gps',
+  // The telemetry radio's own report (MAVLink RADIO_STATUS): the radio injects it, the autopilot does not send it.
+  RADIO_STATUS: 'radio_status',
   // A 3D lidar's point cloud. `on_demand` in the interface: it is opened for a viewer (models/lidar/),
   // never with the device.
   LIDAR_3D_POINTS: 'lidar_3d_points',
@@ -96,6 +100,8 @@ export const SUBSCRIBER_CATALOG = {
   [SubscriberKey.HUMIDITY]: { decoded: true },
   [SubscriberKey.THREAT]: { decoded: true },
   [SubscriberKey.HOME_POSITION]: { decoded: true },
+  [SubscriberKey.GPS]: { decoded: true },
+  [SubscriberKey.RADIO_STATUS]: { decoded: true },
   [SubscriberKey.LIDAR_3D_POINTS]: { decoded: false }, // ignore() en msgDecode.js: lo consume models/lidar, no el decode
   // Válidos/suscribibles pero sin decodificador (deshabilitados o de ciclo action).
   [SubscriberKey.HEIGHT_ABOVE_TAKEOFF]: { decoded: false }, // ignore() en msgDecode.js

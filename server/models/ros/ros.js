@@ -168,6 +168,7 @@ export class rosModel {
         slot,
         name: buildTelemetryName(name, cfg, attributes),
         messageType: cfg['messageType'],
+        throttleMs: cfg.rate_hz ? 1000 / cfg.rate_hz : undefined,
         onMessage: makeOnMessage(slot == 'camera' ? toCamera : toPosition, cfg),
       }));
 

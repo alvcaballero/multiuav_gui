@@ -27,6 +27,9 @@ import {
   mavlinkFlightMode,
   mavlinkMissionExecState,
   ardupilotRoverMode,
+  mavlinkGpsFix,
+  px4GpsFix,
+  djiGpsFix,
 } from '../../models/vehicleStates.js';
 
 const values = (o) => Object.values(o);
@@ -89,6 +92,22 @@ describe('PX4 adapters', () => {
     assert.equal(px4FlightPhase(3), FLIGHT_PHASE.TAKEOFF);
     assert.equal(px4FlightPhase(4), FLIGHT_PHASE.LANDING);
     assert.equal(px4FlightPhase(9), FLIGHT_PHASE.UNKNOWN);
+  });
+});
+
+describe('GPS fix type', () => {
+  test('0 and 8 do not mean the same in MAVLink and in the PX4 topics', () => {
+    assert.equal(mavlinkGpsFix(0), 'NO_GPS');
+    assert.equal(px4GpsFix(0), 'NO_FIX');
+    assert.equal(mavlinkGpsFix(8), 'PPP');
+    assert.equal(px4GpsFix(8), 'DEAD_RECKONING');
+    for (const code of [2, 3, 4, 5, 6]) assert.equal(mavlinkGpsFix(code), px4GpsFix(code), `code ${code}`);
+  });
+
+  test('DJI: a time-only fix is no position; an unknown code is UNKNOWN', () => {
+    assert.equal(djiGpsFix(3), 'FIX_3D');
+    assert.equal(djiGpsFix(5), 'NO_FIX');
+    for (const adapter of [mavlinkGpsFix, px4GpsFix, djiGpsFix]) assert.equal(adapter(99), 'UNKNOWN');
   });
 });
 

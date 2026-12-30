@@ -14,6 +14,10 @@ import {
   mavlinkArmState,
   mavlinkFlightMode,
   mavlinkVtolState,
+  mavlinkGpsFix,
+  px4GpsFix,
+  djiGpsFix,
+  navSatFix,
 } from './vehicleStates.js';
 
 // ROS message -> internal telemetry patch (`TelemetryPatch`, models/positions/positionReducers.js).
@@ -91,6 +95,49 @@ export function decodeMsg({ msg, deviceId, type, msgType, params = {} }) {
   return patch;
 }
 
+// ─── GPS quality and attitude: one shape for every source ─────────────────────
+
+const positive = (value) => (Number.isFinite(value) && value > 0 ? value : undefined);
+const defined = (obj) => Object.fromEntries(Object.entries(obj).filter(([, value]) => value != null));
+
+// `gps` patch: { fix, fixRaw, satellites, hdop, hAcc, vAcc }, metres. A key the message does not carry is
+// absent. An HDOP or an accuracy of 0 is a field nobody filled (neither can be 0), 0 satellites is a reading.
+const gpsQuality = ({ fix, fixRaw, satellites, hdop, hAcc, vAcc }) =>
+  defined({ fix, fixRaw, satellites, hdop: positive(hdop), hAcc: positive(hAcc), vAcc: positive(vAcc) });
+
+const COVARIANCE_UNKNOWN = 0;
+
+// NavSatFix has no satellites nor HDOP: the fix, and the accuracy when it gives a covariance (m², ENU, row-major).
+// `status` 0 is both STATUS_FIX and the default of a field nobody wrote (the DJI nodes publish it with no GPS
+// at all), so without a covariance it proves nothing and is left out.
+function gpsOfNavSatFix(msg) {
+  const status = msg.status?.status;
+  const hasCovariance = (msg.position_covariance_type ?? COVARIANCE_UNKNOWN) !== COVARIANCE_UNKNOWN;
+  const fix = status === 0 && !hasCovariance ? null : navSatFix(status);
+  const cov = hasCovariance ? (msg.position_covariance ?? []) : [];
+  const gps = gpsQuality({
+    fix,
+    fixRaw: fix ? status : undefined,
+    hAcc: Math.sqrt((cov[0] + cov[4]) / 2),
+    vAcc: Math.sqrt(cov[8]),
+  });
+  return Object.keys(gps).length > 0 ? { gps } : {};
+}
+
+// Roll right-side-down and pitch nose-up positive, degrees, whatever the frame of the source.
+// q: FRD body → NED (PX4). ROS (REP-103) is FLU body → ENU: same roll, opposite pitch.
+function rollPitch({ w, x, y, z }, { flu = false } = {}) {
+  const roll = toDeg(Math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)));
+  const pitch = toDeg(Math.asin(Math.max(-1, Math.min(1, 2 * (w * y - z * x)))));
+  return { roll, pitch: flu ? -pitch : pitch };
+}
+
+// A sensor_msgs/Imu with no orientation says so with -1 in its covariance; an all-zero quaternion is not a rotation.
+const hasOrientation = (msg) => {
+  const { w, x, y, z } = msg.orientation;
+  return msg.orientation_covariance?.[0] !== -1 && w * w + x * x + y * y + z * z > 0;
+};
+
 // ─── position ──────────────────────────────────────────────────────────────────
 
 register('position', 'sensor_msgs/NavSatFix', ({ msg, deviceId }) => ({
@@ -100,6 +147,7 @@ register('position', 'sensor_msgs/NavSatFix', ({ msg, deviceId }) => ({
   longitude: msg.longitude,
   altitude: round(msg.altitude, 1),
   deviceTime: getDatetime(), // "2023-03-09T22:12:44.000+00:00",
+  ...gpsOfNavSatFix(msg),
 }));
 
 // Second satellite source of the same device (DJI RTK); arbitrated against `position` by priority.
@@ -168,6 +216,36 @@ register('home_position', 'px4_msgs/msg/HomePosition', ({ msg, deviceId }) => {
   };
 });
 
+// ─── gps quality ───────────────────────────────────────────────────────────────
+
+const gpsOfPx4 = (gnss) =>
+  gpsQuality({
+    fix: px4GpsFix(gnss.fix_type),
+    fixRaw: gnss.fix_type,
+    satellites: gnss.satellites_used,
+    hdop: gnss.hdop,
+    hAcc: gnss.eph,
+    vAcc: gnss.epv,
+  });
+
+// PX4 1.18: the selected receiver's sensor_gnss sample travels inside vehicle_gnss.
+register('gps', 'px4_msgs/msg/VehicleGnss', ({ msg, deviceId }) => ({ deviceId, gps: gpsOfPx4(msg.receiver) }));
+// Older PX4 (/fmu/out/vehicle_gps_position): the same fields, flat. No interface of the repo uses it.
+register('gps', 'px4_msgs/msg/SensorGps', ({ msg, deviceId }) => ({ deviceId, gps: gpsOfPx4(msg) }));
+
+// HDOP in hundredths, accuracies in mm (GPSDetails.msg, dji_fc_subscription.h).
+register('gps', 'psdk_interfaces/msg/GPSDetails', ({ msg, deviceId }) => ({
+  deviceId,
+  gps: gpsQuality({
+    fix: djiGpsFix(msg.fix_state),
+    fixRaw: msg.fix_state,
+    satellites: msg.num_total_satellites_used,
+    hdop: msg.horizontal_dop / 100,
+    hAcc: msg.horizontal_accuracy / 1000,
+    vAcc: msg.vertical_accuracy / 1000,
+  }),
+}));
+
 // ─── px4 status ────────────────────────────────────────────────────────────────
 
 register('vehicle_status', 'px4_msgs/msg/VehicleStatus', ({ msg, deviceId }) => ({
@@ -194,7 +272,11 @@ register('imu', 'sensor_msgs/Imu', ({ msg, deviceId, params }) => {
   // https://stackoverflow.com/questions/5782658/extracting-yaw-from-a-quaternion
   const q = msg.orientation;
   const yaw = Math.atan2(2.0 * (q.z * q.w + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)) * -1;
-  return { deviceId, course: Math.round((params.heading_offset ?? 90) + yaw * 57.295) };
+  return {
+    deviceId,
+    course: Math.round((params.heading_offset ?? 90) + yaw * 57.295),
+    ...(hasOrientation(msg) ? { attitude: rollPitch(q, { flu: true }) } : {}),
+  };
 });
 
 register('heading', ['std_msgs/Float64', 'std_msgs/Float32'], ({ msg, deviceId }) => ({ deviceId, course: msg.data }));
@@ -206,7 +288,13 @@ register('attitude', 'geometry_msgs/msg/QuaternionStamped', ({ msg, deviceId }) 
   let yaw = 90 - toDeg(yawRad);
   if (yaw > 180) yaw -= 360;
   if (yaw < -180) yaw += 360;
-  return { deviceId, course: round(yaw, 1) };
+  return { deviceId, course: round(yaw, 1), attitude: rollPitch(q, { flu: true }) };
+});
+
+// No course: VehicleLocalPosition already gives the heading.
+register('attitude', 'px4_msgs/msg/VehicleAttitude', ({ msg, deviceId }) => {
+  const [w, x, y, z] = msg.q;
+  return { deviceId, attitude: rollPitch({ w, x, y, z }) };
 });
 
 // ─── speed ─────────────────────────────────────────────────────────────────────
@@ -438,6 +526,45 @@ register('position_global', mav('GLOBAL_POSITION_INT'), ({ msg, deviceId }) => {
     deviceTime: getDatetime(),
   };
 });
+
+const MAV_UINT16_UNKNOWN = 65535;
+const MAV_UINT8_UNKNOWN = 255;
+const known = (value, unknown) => (value === unknown ? undefined : value);
+
+// eph / epv are HDOP / VDOP in hundredths, NOT metres: the accuracy is h_acc / v_acc (mm), which a MAVLink 1
+// sender does not have (they read 0).
+register('gps', mav('GPS_RAW_INT'), ({ msg, deviceId }) => ({
+  deviceId,
+  gps: gpsQuality({
+    fix: mavlinkGpsFix(msg.fix_type),
+    fixRaw: msg.fix_type,
+    satellites: known(msg.satellites_visible, MAV_UINT8_UNKNOWN),
+    hdop: known(msg.eph, MAV_UINT16_UNKNOWN) / 100,
+    hAcc: msg.h_acc / 1000,
+    vAcc: msg.v_acc / 1000,
+  }),
+}));
+
+register('attitude', mav('ATTITUDE'), ({ msg, deviceId }) => ({
+  deviceId,
+  attitude: { roll: toDeg(msg.roll), pitch: toDeg(msg.pitch) },
+}));
+
+// Injected by the telemetry radio, not sent by the autopilot (MavlinkServer finds whose it is). `rssi` / `noise` are
+// the radio on the GCS's side, `rem*` the one on board. Device-dependent units (about 2 per dB on a SiK): kept as
+// they come, never called dBm.
+register('radio_status', mav('RADIO_STATUS'), ({ msg, deviceId }) => ({
+  deviceId,
+  radio: defined({
+    rssi: known(msg.rssi, MAV_UINT8_UNKNOWN),
+    noise: known(msg.noise, MAV_UINT8_UNKNOWN),
+    remoteRssi: known(msg.remrssi, MAV_UINT8_UNKNOWN),
+    remoteNoise: known(msg.remnoise, MAV_UINT8_UNKNOWN),
+    txBuffer: msg.txbuf,
+    rxErrors: msg.rxerrors,
+    corrected: msg.fixed,
+  }),
+}));
 
 // MAV_LANDED_STATE: the very enum PX4's landed_state uses, for both firmwares. vtol_state only for
 // a VTOL: any other vehicle sends UNDEFINED, and gets no vtolState at all.

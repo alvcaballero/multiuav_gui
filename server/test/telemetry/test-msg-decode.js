@@ -117,7 +117,8 @@ describe('decodeMsg: px4 status', () => {
 describe('decodeMsg: heading (imu / heading / attitude)', () => {
   test('imu generic: identity quaternion is course 90', () => {
     const r = dec({ type: 'imu', msgType: 'sensor_msgs/Imu', msg: { orientation: IDENTITY } });
-    assert.deepEqual(r, { deviceId: 7, course: 90 });
+    assert.equal(r.deviceId, 7);
+    assert.equal(r.course, 90);
   });
 
   test('imu generic: 90° yaw is course 0', () => {
@@ -128,7 +129,7 @@ describe('decodeMsg: heading (imu / heading / attitude)', () => {
   test('imu with params.heading_offset (sjtu: -90) shifts the course by that offset', () => {
     const params = { heading_offset: -90 };
     const r = dec({ type: 'imu', msgType: 'sensor_msgs/Imu', msg: { orientation: IDENTITY }, params });
-    assert.deepEqual(r, { deviceId: 7, course: -90 });
+    assert.equal(r.course, -90);
 
     const yawed = dec({ type: 'imu', msgType: 'sensor_msgs/Imu', msg: { orientation: YAW_90 }, params });
     assert.equal(yawed.course, -180);
@@ -146,6 +147,82 @@ describe('decodeMsg: heading (imu / heading / attitude)', () => {
     assert.equal(att(deg45).course, 45);
     const minus135 = { w: Math.cos((-3 * Math.PI) / 8), x: 0, y: 0, z: Math.sin((-3 * Math.PI) / 8) };
     assert.equal(att(minus135).course, -135);
+  });
+});
+
+describe('decodeMsg: roll and pitch (right side down and nose up are positive in every source)', () => {
+  const deg = (d) => (d * Math.PI) / 360; // half angle, in radians
+  const about = (axis, d) => ({ ...IDENTITY, w: Math.cos(deg(d)), [axis]: Math.sin(deg(d)) });
+  const psdk = (q) => dec({ type: 'attitude', msgType: 'geometry_msgs/msg/QuaternionStamped', msg: { quaternion: q } }).attitude;
+  const imu = (q, extra) => dec({ type: 'imu', msgType: 'sensor_msgs/Imu', msg: { orientation: q, ...extra } }).attitude;
+  const px4 = ({ w, x, y, z }) => dec({ type: 'attitude', msgType: 'px4_msgs/msg/VehicleAttitude', msg: { q: [w, x, y, z] } });
+
+  test('px4 VehicleAttitude (FRD body, NED): both angles as they are, and no course', () => {
+    near(px4(about('x', 10)).attitude.roll, 10);
+    near(px4(about('y', 20)).attitude.pitch, 20);
+    assert.equal('course' in px4(IDENTITY), false);
+  });
+
+  test('ROS (FLU body): a rotation about +y is nose DOWN', () => {
+    for (const read of [psdk, imu]) {
+      near(read(about('x', 10)).roll, 10);
+      near(read(about('y', 20)).pitch, -20);
+    }
+  });
+
+  test('the heading does not leak into roll or pitch', () => {
+    near(imu(YAW_90).roll, 0);
+    near(imu(YAW_90).pitch, 0);
+  });
+
+  test('an Imu that gives no orientation gives no attitude', () => {
+    assert.equal(imu(IDENTITY, { orientation_covariance: [-1, 0, 0, 0, 0, 0, 0, 0, 0] }), undefined);
+    assert.equal(imu({ w: 0, x: 0, y: 0, z: 0 }), undefined);
+  });
+});
+
+describe('decodeMsg: GPS quality', () => {
+  const navSat = (extra) =>
+    dec({ type: 'position', msgType: 'sensor_msgs/NavSatFix', msg: { header: {}, latitude: 37, longitude: -6, altitude: 10, ...extra } }).gps;
+
+  test('NavSatFix: fix and accuracy when the covariance is filled; no satellites nor HDOP', () => {
+    const cov = [4, 0, 0, 0, 4, 0, 0, 0, 9];
+    assert.deepEqual(navSat({ status: { status: 0 }, position_covariance: cov, position_covariance_type: 2 }), {
+      fix: 'FIX',
+      fixRaw: 0,
+      hAcc: 2,
+      vAcc: 3,
+    });
+    assert.equal(navSat({ status: { status: 2 }, position_covariance: cov, position_covariance_type: 2 }).fix, 'GBAS');
+  });
+
+  test('NavSatFix nobody filled (the DJI nodes): status 0 is a default, not a fix', () => {
+    const zeros = Array(9).fill(0);
+    assert.equal(navSat({ status: { status: 0 }, position_covariance: zeros, position_covariance_type: 0 }), undefined);
+    assert.equal(navSat({}), undefined);
+  });
+
+  test('NavSatFix: -1 is said on purpose, with or without covariance', () => {
+    assert.deepEqual(navSat({ status: { status: -1 } }), { fix: 'NO_FIX', fixRaw: -1 });
+  });
+
+  const receiver = { fix_type: 6, satellites_used: 17, hdop: 0.7, eph: 0.02, epv: 0.03 };
+  const expected = { fix: 'RTK_FIXED', fixRaw: 6, satellites: 17, hdop: 0.7, hAcc: 0.02, vAcc: 0.03 };
+
+  test('px4 VehicleGnss (inside `receiver`) and SensorGps (flat) say the same', () => {
+    assert.deepEqual(dec({ type: 'gps', msgType: 'px4_msgs/msg/VehicleGnss', msg: { receiver } }), { deviceId: 7, gps: expected });
+    assert.deepEqual(dec({ type: 'gps', msgType: 'px4_msgs/msg/SensorGps', msg: receiver }), { deviceId: 7, gps: expected });
+  });
+
+  test('0 satellites is a reading; an HDOP or accuracy of 0 or NaN (null in JSON) is not', () => {
+    const msg = { receiver: { fix_type: 0, satellites_used: 0, hdop: 0, eph: null, epv: NaN } };
+    assert.deepEqual(dec({ type: 'gps', msgType: 'px4_msgs/msg/VehicleGnss', msg }).gps, { fix: 'NO_FIX', fixRaw: 0, satellites: 0 });
+  });
+
+  test('psdk GPSDetails: HDOP in hundredths, accuracies in mm', () => {
+    const msg = { fix_state: 3, num_total_satellites_used: 21, horizontal_dop: 65, horizontal_accuracy: 850, vertical_accuracy: 1200 };
+    const { gps } = dec({ type: 'gps', msgType: 'psdk_interfaces/msg/GPSDetails', msg });
+    assert.deepEqual(gps, { fix: 'FIX_3D', fixRaw: 3, satellites: 21, hdop: 0.65, hAcc: 0.85, vAcc: 1.2 });
   });
 });
 

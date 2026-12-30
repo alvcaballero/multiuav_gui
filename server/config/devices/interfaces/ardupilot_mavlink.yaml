@@ -20,6 +20,15 @@ subscribers:
   vehicle_command_ack:
     messageType: 'mavlink/COMMAND_ACK'
     watchdog: false # only sent as the answer to a command
+  gps:
+    messageType: 'mavlink/GPS_RAW_INT'
+    rate_hz: 1
+  attitude:
+    messageType: 'mavlink/ATTITUDE'
+    rate_hz: 2
+  radio_status:
+    messageType: 'mavlink/RADIO_STATUS'
+    watchdog: false # injected by a SiK radio, not by the autopilot: no radio, no message
 publishers:
   # ArduCopter dialect: Takeoff altitude relative and only in GUIDED, reposition yaw ignored
   # (a CONDITION_YAW follows it). See models/commands/mavlinkCommand.js.

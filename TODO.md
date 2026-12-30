@@ -59,7 +59,8 @@ activos: `docs/plans/`.
 ## Client
 
 - [ ] **Replay de vuelos** (`ReplayPage` está vacía; los datos ya están en `/api/positions`)
-- [ ] **Device**: altura fuera de límites en el semáforo, RADIO_STATUS, satélites/fix/IMU en el detalle, toast de ACK con Gimbal
+- [ ] **Device**: toast de ACK con Gimbal; probar GPS, actitud (signos en DJI) y RADIO_STATUS con equipo real
+- [ ] **Altura con PX4 sin home**: `VehicleLocalPosition` se guarda en NED y `localposition` es ENU: la altura sale negativa y no hay alerta
 - [ ] **Mapa y 3D**: relieve en 2D, batimetría, marcador de waypoint de inspección, icono `rover`, GLB para los genéricos
 - [ ] **`markersbase` → `bases`** (contrato WS y YAML, en un commit)
 - [ ] **Reasignar `deviceModel`** al subir un modelo nuevo
@@ -73,6 +74,7 @@ activos: `docs/plans/`.
 - [ ] **Verificar los datos físicos** de los device models DJI (hoy copiados, iguales para todos)
 - [ ] **Interfaz `sjtu`** contra el simulador
 - [ ] **PX4: publicar la actitud del gimbal** (uXRCE-DDS y `mqtt_client`)
+- [ ] **`mqtt_client`: publicar los slots `gps` y `attitude`**: sin ellos el detalle de un PX4 por MQTT los muestra vacíos
 
 ## Pruebas en SITL / hardware
 

@@ -3,6 +3,8 @@
 // Visual battery indicator thresholds (`> 70` green, `30..70` yellow, `< 30` red) are kept separate so operators
 // see remaining charge at a glance while marking anything below the takeoff floor (< 30%) in red.
 // Pure module — tested from `server/test/client/test-device-health-client.js`.
+import { ALTITUDE_REFERENCE, heightOf } from './homeGeometry.js';
+import { MAX_ALTITUDE_AGL_M } from './elevationProfile.js';
 
 export const BATTERY_ERROR_PERCENT = 20;
 export const BATTERY_WARNING_PERCENT = 30;
@@ -60,8 +62,25 @@ export function batteryIconStep(level) {
 }
 
 /**
+ * Warning text when a vehicle flies over the height limit, else null. Information only: it commands nothing.
+ * Measured over home (or the takeoff point), which is NOT the ground under the vehicle: over a valley the real
+ * height is larger. With only an AMSL altitude there is nothing to compare, so it says nothing.
+ * @param {object|null|undefined} position
+ * @param {number} [limit] - meters
+ * @returns {string|null}
+ */
+export function altitudeAlert(position, limit = MAX_ALTITUDE_AGL_M) {
+  const height = heightOf(position);
+  if (!height || height.reference === ALTITUDE_REFERENCE.AMSL || !(height.value > limit)) {
+    return null;
+  }
+  const over = height.reference === ALTITUDE_REFERENCE.HOME ? 'home' : 'takeoff';
+  return `Altitude ${Math.round(height.value)} m over ${over} (limit ${limit} m)`;
+}
+
+/**
  * Unified green/amber/red health semaphore for a device: combines online state, failsafe/emergency,
- * battery level, and `telemetryWatchdog` stale/missing slots (`device.telemetry`).
+ * battery level, height over the limit, and `telemetryWatchdog` stale/missing slots (`device.telemetry`).
  * When offline, stale telemetry/battery readings are not mixed into the live semaphore.
  * @param {object|null|undefined} device
  * @param {object|null|undefined} position
@@ -98,6 +117,9 @@ export function deviceHealthStatus(device, position) {
   } else if (batt === 'warning') {
     raise('warning', `Battery warning (${Math.round(Number(batteryLevel))}%)`);
   }
+
+  const tooHigh = altitudeAlert(position);
+  if (tooHigh) raise('warning', tooHigh);
 
   const telemetryProblems = Object.entries(device?.telemetry ?? {});
   if (telemetryProblems.length > 0) {
