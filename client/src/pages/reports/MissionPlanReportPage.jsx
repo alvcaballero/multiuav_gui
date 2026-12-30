@@ -3,13 +3,9 @@ import { useDispatch } from 'react-redux';
 import { useAsyncTask } from '../../reactHelper';
 
 import {
-  Typography,
-  Container,
-  Paper,
-  AppBar,
-  Toolbar,
   IconButton,
   Table,
+  TableContainer,
   TableHead,
   TableRow,
   TableCell,
@@ -18,33 +14,19 @@ import {
   Tooltip,
 } from '@mui/material';
 
-import { makeStyles } from 'tss-react/mui';
-
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import MapIcon from '@mui/icons-material/Map';
 import ScheduleIcon from '@mui/icons-material/Schedule';
 import { useNavigate } from 'react-router-dom';
 import { formatTime } from '../../common/util/formatter';
 import { useShowSchedulePlan } from '../../components/schedule/useShowSchedulePlan';
 import { schedulesActions } from '../../store';
-
-const useStyles = makeStyles()((theme) => ({
-  root: {
-    height: '100%',
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  content: {
-    overflow: 'auto',
-    paddingTop: theme.spacing(2),
-    paddingBottom: theme.spacing(2),
-  },
-}));
+import PageLayout from '../../common/components/PageLayout';
+import TableShimmer from '../../common/components/TableShimmer';
+import ReportsMenu from './components/ReportsMenu';
 
 const COLUMNS_ARRAY = ['id', 'name', 'source', 'createdAt', 'tasks'];
 
 const MissionPlanReportPage = () => {
-  const { classes } = useStyles();
   const navigate = useNavigate();
   const dispatch = useDispatch();
 
@@ -99,55 +81,48 @@ const MissionPlanReportPage = () => {
   }, []);
 
   return (
-    <div className={classes.root}>
-      <AppBar position="sticky" color="inherit">
-        <Toolbar>
-          <IconButton color="inherit" edge="start" sx={{ mr: 2 }} onClick={() => navigate(-1)}>
-            <ArrowBackIcon />
-          </IconButton>
-          <Typography variant="h6">Plans</Typography>
-        </Toolbar>
-      </AppBar>
-      <div className={classes.content}>
-        <Container fixed>
-          <Paper>
-            <Table>
-              <TableHead>
-                <TableRow>
-                  {COLUMNS_ARRAY.map((key) => (
-                    <TableCell key={`${key}x`}>{key.toUpperCase()}</TableCell>
-                  ))}
-                  <TableCell key="loadx">Load</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {plans &&
-                  plans.map((item) => (
-                    <TableRow key={`${item.id}_`}>
-                      {COLUMNS_ARRAY.map((key) => (
-                        <TableCell key={key}>{formatValue(item, key)}</TableCell>
-                      ))}
-                      <TableCell>
-                        <Tooltip title="Load plan in map">
-                          <IconButton size="small" onClick={() => handleLoad(item.id)}>
-                            <MapIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-                        <Tooltip title="Schedule takeoff">
-                          <IconButton size="small" onClick={() => handleSchedule(item.id)}>
-                            <ScheduleIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-              </TableBody>
-            </Table>
-          </Paper>
-        </Container>
-      </div>
+    <>
+      <PageLayout menu={<ReportsMenu />} breadcrumbs={['Reports', 'Plans']}>
+        <TableContainer>
+          <Table>
+            <TableHead>
+              <TableRow>
+                {COLUMNS_ARRAY.map((key) => (
+                  <TableCell key={key}>{key.toUpperCase()}</TableCell>
+                ))}
+                <TableCell>Load</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {plans ? (
+                plans.map((item) => (
+                  <TableRow key={item.id} hover>
+                    {COLUMNS_ARRAY.map((key) => (
+                      <TableCell key={key}>{formatValue(item, key)}</TableCell>
+                    ))}
+                    <TableCell>
+                      <Tooltip title="Load plan in map">
+                        <IconButton size="small" onClick={() => handleLoad(item.id)}>
+                          <MapIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                      <Tooltip title="Schedule takeoff">
+                        <IconButton size="small" onClick={() => handleSchedule(item.id)}>
+                          <ScheduleIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                    </TableCell>
+                  </TableRow>
+                ))
+              ) : (
+                <TableShimmer columns={COLUMNS_ARRAY.length + 1} endAction />
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      </PageLayout>
       {discardDialog}
-    </div>
+    </>
   );
 };
 

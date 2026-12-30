@@ -1,16 +1,10 @@
-import { List, ListItemButton, ListItemIcon, ListItemText } from '@mui/material';
+import { List } from '@mui/material';
 import BuildIcon from '@mui/icons-material/Build';
 import SmartphoneIcon from '@mui/icons-material/Smartphone';
 import CategoryIcon from '@mui/icons-material/Category';
 import PrecisionManufacturingIcon from '@mui/icons-material/PrecisionManufacturing';
-import { Link, useLocation } from 'react-router-dom';
-
-const MenuItem = ({ title, link, icon, selected }) => (
-  <ListItemButton key={link} component={Link} to={link} selected={selected}>
-    <ListItemIcon>{icon}</ListItemIcon>
-    <ListItemText primary={title} />
-  </ListItemButton>
-);
+import { useLocation } from 'react-router-dom';
+import MenuItem from '../../common/components/MenuItem';
 
 const SettingsMenu = () => {
   const location = useLocation();

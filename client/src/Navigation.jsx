@@ -108,6 +108,7 @@ const Navigation = () => {
           </Route>
 
           <Route path="reports">
+            <Route index element={<Navigate to="mission" replace />} />
             <Route path="events" element={<EventsPage />} />
             <Route path="mission" element={<MissionReportPage />} />
             <Route path="mission/:id" element={<MissionDetailReportPage />} />
