@@ -372,9 +372,12 @@ describe('Smart-Flies adapter', () => {
     });
   });
 
-  test('poll: a failure the planner wrote as a string is a failed plan, not a timeout', async () => {
-    const outcome = await make(() => reply({ results: { 42: 'Planner failed: infeasibility' } })).adapter.poll(42);
-    assert.deepEqual(outcome, { status: 'failed', error: 'Planner failed: infeasibility' });
+  test('poll: a failure the planner wrote is a failed plan, not a timeout', async () => {
+    // What Smart-Flies answers: the file it wrote is keyed by the id too.
+    for (const written of [{ 42: 'Planner failed: infeasibility' }, 'Planner failed: infeasibility']) {
+      const outcome = await make(() => reply({ results: { 42: written } })).adapter.poll(42);
+      assert.deepEqual(outcome, { status: 'failed', error: 'Planner failed: infeasibility' });
+    }
   });
 
   test('poll never throws: an HTTP error or a dead connection is one more attempt', async () => {

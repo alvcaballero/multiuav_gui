@@ -56,8 +56,9 @@ export function createSmartFliesAdapter({ url, headers = {}, fetchFn = fetch, lo
       if (result && typeof result === 'object' && Object.hasOwn(result, 'route')) {
         return { status: 'done', plan: result };
       }
-      // On a failure the planner writes the reason as a bare string ("Planner failed: ...").
-      if (typeof result === 'string') return { status: 'failed', error: result };
+      // On a failure the planner writes `{ "<id>": "Planner failed: ..." }` as that mission's file.
+      const failure = typeof result === 'string' ? result : result?.[String(id)];
+      if (typeof failure === 'string') return { status: 'failed', error: failure };
       return { status: 'running' };
     },
   };
