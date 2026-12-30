@@ -199,7 +199,8 @@ describe('decodeMsg: DJI PSDK mission and control authority', () => {
     for (const state of [1, 2]) {
       const r = dec({ type: 'mission_state', msgType: PUSH, msg: { state, cur_waypoint_index: 0, velocity: 0 } });
       assert.equal(r.wp_reached, 0, `state ${state}`);
-      assert.equal(r.uav_state, 'ok');
+      assert.equal(r.uav_state, undefined);
+      assert.equal(r.mission_state, undefined);
     }
     assert.equal(dec({ type: 'mission_state', msgType: PUSH, msg: { state: 3, velocity: 0 } }).wp_reached, undefined);
   });
@@ -394,33 +395,12 @@ describe('decodeMsg: camera, flight status, state machine', () => {
     });
   });
 
-  test('state_machine / std_msgs/String is CATEC: the text becomes a phase and is kept raw', () => {
-    assert.deepEqual(dec({ type: 'state_machine', msgType: 'std_msgs/String', msg: { data: 'HOVER' } }), {
-      deviceId: 7,
-      mission_state: '0',
-      wp_reached: '0',
-      uav_state: 'ok',
-      flightPhase: 'IN_AIR',
-      flightPhaseRaw: 'HOVER',
-    });
-  });
-
-  test('state_machine / UAVState reads the landed_state by its airframe_type', () => {
-    const msg = { mission_state: '1', wp_reached: '2', uav_state: 'ok' };
-    const mission = { deviceId: 7, mission_state: '1', wp_reached: '2', uav_state: 'ok' };
-    const px4 = dec({ type: 'state_machine', msgType: 'muav_state_machine/UAVState', msg: { ...msg, airframe_type: 'px4', landed_state: 3 } });
-    assert.deepEqual(px4, { ...mission, flightPhase: 'TAKEOFF', flightPhaseRaw: 3 });
-    const dji = dec({ type: 'state_machine', msgType: 'muav_state_machine/UAVState', msg: { ...msg, airframe_type: 'dji', landed_state: 1 } });
-    assert.deepEqual(dji, { ...mission, armState: 'ARMED', flightPhase: 'ON_GROUND', flightPhaseRaw: 1 });
-  });
-
-  test('state_machine / UAVState without landed_state says nothing about the phase', () => {
-    const r = dec({
-      type: 'state_machine',
-      msgType: 'muav_state_machine/UAVState',
-      msg: { airframe_type: 'px4', mission_state: '1', wp_reached: '2', uav_state: 'ok' },
-    });
-    assert.deepEqual(r, { deviceId: 7, mission_state: '1', wp_reached: '2', uav_state: 'ok' });
+  test('legacy state_machine / muav_state_machine decoders are removed', () => {
+    assert.equal(dec({ type: 'state_machine', msgType: 'std_msgs/String', msg: { data: 'HOVER' } }), null);
+    assert.equal(
+      dec({ type: 'state_machine', msgType: 'muav_state_machine/UAVState', msg: { airframe_type: 'px4', landed_state: 3 } }),
+      null
+    );
   });
 });
 

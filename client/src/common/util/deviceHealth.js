@@ -24,8 +24,9 @@ export function batterySeverity(
 }
 
 /**
- * Unified green/amber/red health semaphore for a device: combines online state, battery level,
- * and `telemetryWatchdog` stale/missing slots (`device.telemetry`).
+ * Unified green/amber/red health semaphore for a device: combines online state, failsafe/emergency,
+ * battery level, and `telemetryWatchdog` stale/missing slots (`device.telemetry`).
+ * When offline, stale telemetry/battery readings are not mixed into the live semaphore.
  * @param {object|null|undefined} device
  * @param {object|null|undefined} position
  * @returns {{ level: 'error'|'warning'|'success', reasons: string[] }}
@@ -43,9 +44,18 @@ export function deviceHealthStatus(device, position) {
 
   if (device?.status === 'offline') {
     raise('error', 'Device offline');
+    return { level, reasons };
   }
 
-  const batteryLevel = position?.attributes?.batteryLevel;
+  const attributes = position?.attributes ?? {};
+  if (attributes.failsafe === true) {
+    raise('error', 'Failsafe active');
+  }
+  if (attributes.flightMode === 'EMERGENCY') {
+    raise('error', 'Emergency mode');
+  }
+
+  const batteryLevel = attributes.batteryLevel;
   const batt = batterySeverity(batteryLevel);
   if (batt === 'error') {
     raise('error', `Battery low (${Math.round(Number(batteryLevel))}%)`);

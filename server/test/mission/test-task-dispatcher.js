@@ -172,15 +172,13 @@ describe('taskDispatcher', () => {
     assert.ok(await until(async () => (await missionModel.getMissionValue(mission.id)).status === M.COMPLETED_WITH_ERRORS));
   });
 
-  test('a device that loses its link: its task is ERROR, the tasks that depend on it are blocked (not skipped)', async () => {
-    const [usv, uav, uav2] = d;
+  test('a device that loses its link mid-mission keeps its task alive by default so BVLOS flights reconnect', async () => {
+    const [usv, uav] = d;
     const { mission, t } = await graph(M.RUNNING, [
       ['T1', usv],
       ['T2', uav, ['T1']],
-      ['T3', usv, ['T2']],
-      ['T4', uav2],
     ]);
-    assert.deepEqual((await taskDispatcher.dispatchReady(mission.id)).sort(), ['T1', 'T4']);
+    assert.deepEqual(await taskDispatcher.dispatchReady(mission.id), ['T1']);
 
     eventBus.emitSafe(EVENTS.EVENT_CREATED, {
       type: 'connection_lost',
@@ -188,21 +186,62 @@ describe('taskDispatcher', () => {
       attributes: { message: 'usv_1: connection lost' },
     });
 
-    assert.ok(await until(async () => (await status(t.T1)) === T.ERROR));
-    assert.match((await missionModel.getTask(t.T1.id)).errorMessage, /connection_lost/);
-    assert.ok(await until(async () => /Bloqueada/.test((await missionModel.getTask(t.T2.id)).errorMessage ?? '')));
-    assert.match((await missionModel.getTask(t.T2.id)).errorMessage, /T1/);
-    assert.equal(await status(t.T2), T.INIT, 'blocked, not skipped: a person may still resume it');
-    assert.equal(await status(t.T3), T.INIT, 'transitively');
-    assert.ok(!actors.has(t.T2.id), 'a blocked task is not dispatched');
-    assert.ok(actors.has(t.T4.id), 'the task of another device is untouched');
-    assert.equal(await status(t.T4), T.INIT, 'and not closed');
-    assert.equal((await missionModel.getMissionValue(mission.id)).status, M.RUNNING, 'the mission stays open');
+    await new Promise((r) => setTimeout(r, 40));
+    assert.ok(actors.has(t.T1.id), 'running actor stays alive awaiting reconnect');
+    assert.equal(await status(t.T1), T.INIT);
+    assert.equal((await missionModel.getTask(t.T2.id)).errorMessage, null);
 
-    // Cancelling it closes what was blocked (the restart/cancel path), so no later test sees these tasks.
-    await missionModel.editTask({ id: t.T4.id, status: T.COMPLETED });
-    release(t.T4.id);
-    for (const key of ['T2', 'T3']) await missionModel.editTask({ id: t[key].id, status: T.SKIPPED });
+    // Reconnecting and completing T1 dispatches T2 as normal
+    eventBus.emitSafe(EVENTS.EVENT_CREATED, { type: 'connection_restored', deviceId: usv });
+    await finish(t.T1);
+    assert.ok(await until(() => actors.has(t.T2.id)));
+    await finish(t.T2);
+  });
+
+  test('with a linkLossTimeoutMs > 0, connection_restored cancels containment; expiring contains and blocks dependents', async () => {
+    const prevTimeout = taskDispatcher.linkLossTimeoutMs;
+    taskDispatcher.linkLossTimeoutMs = 40;
+    try {
+      const [usv, uav, uav2] = d;
+      const { mission, t } = await graph(M.RUNNING, [
+        ['T1', usv],
+        ['T2', uav, ['T1']],
+        ['T3', usv, ['T2']],
+        ['T4', uav2],
+      ]);
+      assert.deepEqual((await taskDispatcher.dispatchReady(mission.id)).sort(), ['T1', 'T4']);
+
+      // Brief dropout cancelled by connection_restored does not kill T1
+      eventBus.emitSafe(EVENTS.EVENT_CREATED, { type: 'connection_lost', deviceId: usv, attributes: { message: 'brief' } });
+      await new Promise((r) => setTimeout(r, 15));
+      eventBus.emitSafe(EVENTS.EVENT_CREATED, { type: 'connection_restored', deviceId: usv });
+      await new Promise((r) => setTimeout(r, 45));
+      assert.ok(actors.has(t.T1.id), 'reconnected before grace period expired');
+
+      // Sustained dropout past grace period contains T1 and blocks dependents
+      eventBus.emitSafe(EVENTS.EVENT_CREATED, {
+        type: 'connection_lost',
+        deviceId: usv,
+        attributes: { message: 'usv_1: connection lost' },
+      });
+
+      assert.ok(await until(async () => (await status(t.T1)) === T.ERROR));
+      assert.match((await missionModel.getTask(t.T1.id)).errorMessage, /connection_lost/);
+      assert.ok(await until(async () => /Bloqueada/.test((await missionModel.getTask(t.T2.id)).errorMessage ?? '')));
+      assert.match((await missionModel.getTask(t.T2.id)).errorMessage, /T1/);
+      assert.equal(await status(t.T2), T.INIT, 'blocked, not skipped: a person may still resume it');
+      assert.equal(await status(t.T3), T.INIT, 'transitively');
+      assert.ok(!actors.has(t.T2.id), 'a blocked task is not dispatched');
+      assert.ok(actors.has(t.T4.id), 'the task of another device is untouched');
+      assert.equal(await status(t.T4), T.INIT, 'and not closed');
+      assert.equal((await missionModel.getMissionValue(mission.id)).status, M.RUNNING, 'the mission stays open');
+
+      await missionModel.editTask({ id: t.T4.id, status: T.COMPLETED });
+      release(t.T4.id);
+      for (const key of ['T2', 'T3']) await missionModel.editTask({ id: t[key].id, status: T.SKIPPED });
+    } finally {
+      taskDispatcher.linkLossTimeoutMs = prevTimeout;
+    }
   });
 
   test('battery_low closes the task in the air the same way', async () => {

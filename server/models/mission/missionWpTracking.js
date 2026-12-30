@@ -51,12 +51,29 @@ export class missionWpTracking {
   static async init() {
     eventBus.onSafe(EVENTS.TASK_UPDATED, (task) => this._onTaskUpdated(task));
     eventBus.onSafe(EVENTS.POSITION_RECEIVED, (position) => this.checkProgress(position.deviceId, position));
+    eventBus.onSafe(EVENTS.EVENT_CREATED, (event) => this._onDeviceEvent(event));
 
     const tasks = await missionModel.getTrackableTasks();
     for (const task of tasks) {
       await this._track(task.get({ plain: true }));
     }
     logger.info(`missionWpTracking: bootstrap tracked ${tasks.length} active task(s)`);
+  }
+
+  // Keeps the UI aware when a vehicle loses/regains radio link mid-mission without killing the task.
+  static _onDeviceEvent(event) {
+    if (event?.deviceId == null) return;
+    if (event.type !== 'connection_lost' && event.type !== 'connection_restored') return;
+    const tracked = _tracked.get(event.deviceId);
+    if (!tracked) return;
+    const nextLost = event.type === 'connection_lost';
+    if (tracked.linkLost === nextLost) return;
+    tracked.linkLost = nextLost;
+    const { taskId, missionId, deviceId, status, currentWp, totalWp } = tracked;
+    missionModel.emitTaskSignals(
+      { id: taskId, missionId, deviceId, status, currentWp, totalWp },
+      { anomalies: nextLost ? ['LINK_LOST'] : [], wpEstimate: null, confidence: null }
+    );
   }
 
   // A device can own several tasks of one mission, so an update for one of its OTHER
@@ -131,6 +148,9 @@ export class missionWpTracking {
     const tracked = _tracked.get(deviceId);
     if (!tracked) return;
 
+    const wasLinkLost = Boolean(tracked.linkLost);
+    if (wasLinkLost) tracked.linkLost = false;
+
     const { waypoints, params, currentWp, totalWp, initTime, taskId, missionId, status, acceptanceM } = tracked;
     if (currentWp >= waypoints.length) return;
 
@@ -190,12 +210,12 @@ export class missionWpTracking {
 
     // No WP advance — nothing persisted changes, so emit straight from the cached
     // registry entry (no DB round-trip), throttled so a sustained anomaly/estimate
-    // doesn't broadcast at GPS-feed rate.
-    const hasNewInfo = anomalies.length > 0 || (wpEstimate !== null && wpEstimate !== currentWp);
+    // doesn't broadcast at GPS-feed rate. Clearing a prior LINK_LOST emits right away.
+    const hasNewInfo = wasLinkLost || anomalies.length > 0 || (wpEstimate !== null && wpEstimate !== currentWp);
     if (!hasNewInfo) return;
 
     const lastEmit = _lastSignalEmit.get(deviceId) ?? 0;
-    if (Date.now() - lastEmit < SIGNAL_EMIT_MIN_INTERVAL_MS) return;
+    if (!wasLinkLost && Date.now() - lastEmit < SIGNAL_EMIT_MIN_INTERVAL_MS) return;
     _lastSignalEmit.set(deviceId, Date.now());
 
     missionModel.emitTaskSignals(

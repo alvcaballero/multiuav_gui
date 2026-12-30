@@ -57,7 +57,6 @@ export const SubscriberKey = Object.freeze({
   ATTITUDE: 'attitude',
   HUMIDITY: 'humidity',
   THREAT: 'threat',
-  STATE_MACHINE: 'state_machine',
   HEIGHT_ABOVE_TAKEOFF: 'height_above_takeoff',
   VO_POSITION: 'vo_position',
   // The home the autopilot itself reports (MAVLink HOME_POSITION). PX4 and ArduPilot move it on
@@ -96,7 +95,6 @@ export const SUBSCRIBER_CATALOG = {
   [SubscriberKey.ATTITUDE]: { decoded: true },
   [SubscriberKey.HUMIDITY]: { decoded: true },
   [SubscriberKey.THREAT]: { decoded: true },
-  [SubscriberKey.STATE_MACHINE]: { decoded: true },
   [SubscriberKey.HOME_POSITION]: { decoded: true },
   [SubscriberKey.LIDAR_3D_POINTS]: { decoded: false }, // ignore() en msgDecode.js: lo consume models/lidar, no el decode
   // Válidos/suscribibles pero sin decodificador (deshabilitados o de ciclo action).

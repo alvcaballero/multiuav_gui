@@ -1,7 +1,9 @@
 import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import sequelize from '../../common/sequelize.js';
+import sequelize, { Op } from '../../common/sequelize.js';
 import { deviceHealthMonitor } from '../../models/devices.js';
+import { telemetryWatchdog } from '../../models/inspect/telemetryWatchdog.js';
+import { positionsController } from '../../controllers/positions.js';
 import { eventsController } from '../../controllers/events.js';
 import { DEVICE_STATUS } from '../../config/status.js';
 
@@ -22,6 +24,10 @@ let updates;
 const fakeDevice = {
   async findAll({ where }) {
     // Copies, like Sequelize's instances: a later `update` must not change what was already read.
+    if (where.id) {
+      const ids = Array.isArray(where.id) ? where.id : (where.id[Op.in] ?? [where.id]);
+      return rows.filter((r) => ids.includes(r.id) && where.deletedAt === null).map((r) => ({ ...r }));
+    }
     return rows
       .filter((r) => r.status !== DEVICE_STATUS.OFFLINE && r.timedOut && where.deletedAt === null)
       .map((r) => ({ ...r }));
@@ -108,5 +114,27 @@ describe('connection_lost', () => {
       emitted.map((e) => e.deviceId),
       [11]
     );
+  });
+
+  test('non-GPS telemetry activity marks a lost device ONLINE again and emits connection_restored', async () => {
+    rows = [{ id: 25, name: 'uav_bvlos', status: DEVICE_STATUS.ONLINE, timedOut: true }];
+    await deviceHealthMonitor.setPresence(25, false, Date.now() - 1000);
+    assert.equal(rows[0].status, DEVICE_STATUS.OFFLINE);
+    assert.equal(emitted.at(-1).type, 'connection_lost');
+
+    const origPositions = positionsController.getLastPositions;
+    const origTx = sequelize.transaction;
+    positionsController.getLastPositions = async () => [];
+    sequelize.transaction = async () => ({ commit: async () => {}, rollback: async () => {} });
+    try {
+      telemetryWatchdog.record(25, 'vehicle_status', Date.now());
+      await deviceHealthMonitor._updateDeviceTime();
+      assert.equal(rows[0].status, DEVICE_STATUS.ONLINE);
+      assert.equal(emitted.at(-1).type, 'connection_restored');
+      assert.equal(emitted.at(-1).deviceId, 25);
+    } finally {
+      positionsController.getLastPositions = origPositions;
+      sequelize.transaction = origTx;
+    }
   });
 });

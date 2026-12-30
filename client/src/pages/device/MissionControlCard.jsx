@@ -1,7 +1,7 @@
 import { Button, LinearProgress, Paper, Typography } from '@mui/material';
-import { alpha } from '@mui/material/styles';
 import { makeStyles } from 'tss-react/mui';
 import dayjs from 'dayjs';
+import { effectiveTaskStyle, TASK_ANOMALY_LABEL } from '../../common/util/styles/missionStatus';
 
 const useStyles = makeStyles()((theme) => ({
   root: {
@@ -21,6 +21,7 @@ const useStyles = makeStyles()((theme) => ({
     fontSize: 11,
     fontWeight: 600,
     padding: '2px 8px',
+    borderRadius: 4,
   },
   progress: {
     height: 6,
@@ -33,24 +34,18 @@ const useStyles = makeStyles()((theme) => ({
   },
 }));
 
-// Task status (server TASK_STATUS) → label + palette key. "Paused" is not a task status: it comes from
-// the vehicle (or from this page having sent the pause), see useMissionActions.
-const STATUS = {
-  paused: ['Paused', 'warning'],
-  running: ['Running', 'success'],
-  commanded: ['Starting', 'success'],
-  loaded: ['Loaded', 'info'],
-  init: ['Waiting', 'info'],
-};
-
-const MissionControlCard = ({ mission, task, paused, actions }) => {
-  const { classes, theme } = useStyles();
-  const [label, paletteKey] = STATUS[paused ? 'paused' : task.status] ?? [task.status, 'info'];
-  const color = theme.palette[paletteKey].main;
+const MissionControlCard = ({ mission, task, paused, linkLost = false, actions }) => {
+  const { classes } = useStyles();
+  const isLinkLost = linkLost || Boolean(task.anomalies?.includes('LINK_LOST'));
+  const style = effectiveTaskStyle(task, { paused, linkLost: isLinkLost });
   const total = task.totalWp ?? 0;
   const current = Math.min(task.currentWp ?? 0, total);
   const percent = total ? Math.round((current / total) * 100) : 0;
-  const active = task.status === 'running' || paused;
+  const active = (task.status === 'running' || paused) && !isLinkLost;
+  const anomalyMessages = [
+    ...(isLinkLost && !task.anomalies?.includes('LINK_LOST') ? ['LINK_LOST'] : []),
+    ...(task.anomalies ?? []),
+  ].map((code) => TASK_ANOMALY_LABEL[code] ?? code);
 
   return (
     <Paper variant="outlined" square className={classes.root}>
@@ -58,8 +53,8 @@ const MissionControlCard = ({ mission, task, paused, actions }) => {
         <Typography variant="overline" color="primary" sx={{ lineHeight: 1.2 }}>
           Mission
         </Typography>
-        <span className={classes.tag} style={{ color, background: alpha(color, 0.13) }}>
-          {label}
+        <span className={classes.tag} style={style.sx}>
+          {style.label}
         </span>
       </div>
       <div>
@@ -76,6 +71,11 @@ const MissionControlCard = ({ mission, task, paused, actions }) => {
             .join(' · ')}
         </Typography>
       </div>
+      {anomalyMessages.length > 0 && (
+        <Typography variant="caption" color="warning.main">
+          {anomalyMessages.join(' · ')}
+        </Typography>
+      )}
       <div>
         <div className={classes.row}>
           <Typography variant="body2">
@@ -83,7 +83,12 @@ const MissionControlCard = ({ mission, task, paused, actions }) => {
           </Typography>
           <Typography variant="body2" color="textSecondary">{`${percent}%`}</Typography>
         </div>
-        <LinearProgress variant="determinate" value={percent} className={classes.progress} />
+        <LinearProgress
+          variant="determinate"
+          value={percent}
+          color={anomalyMessages.length > 0 ? 'warning' : 'primary'}
+          className={classes.progress}
+        />
       </div>
       <div className={classes.buttons}>
         <Button

@@ -256,6 +256,9 @@ const zeroOr = (name, fallback) => {
   const value = raw ? Number(raw) : NaN;
   return Number.isFinite(value) && value >= 0 ? value : fallback;
 };
+// How long a running task tolerates a link loss (`connection_lost`) before the dispatcher closes it as ERROR.
+// 0 (default) = never auto-close on link loss, so long-range / BVLOS missions reconnect and resume automatically.
+export const MISSION_LINK_LOSS_TIMEOUT_MS = zeroOr('MISSION_LINK_LOSS_TIMEOUT_MS', 0);
 // How far (m) a device may be from the first waypoint of its first task for a mission to be loaded or commanded
 // (models/mission/preflight.js). 0 = not checked.
 export const PREFLIGHT_MAX_DISTANCE_M = zeroOr('PREFLIGHT_MAX_DISTANCE_M', 50);

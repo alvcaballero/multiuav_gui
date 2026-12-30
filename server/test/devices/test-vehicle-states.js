@@ -25,6 +25,7 @@ import {
   djiWaypointV2Event,
   djiWaypointV2StopReason,
   mavlinkFlightMode,
+  mavlinkMissionExecState,
   ardupilotRoverMode,
 } from '../../models/vehicleStates.js';
 
@@ -185,5 +186,17 @@ describe('ArduRover / ArduBoat modes', () => {
       assert.equal(mavlinkFlightMode({ autopilot: 3, type, customMode: 99 }), FLIGHT_MODE.OTHER);
     }
     assert.equal(ardupilotRoverMode(3), FLIGHT_MODE.ASSISTED);
+  });
+});
+
+describe('MAVLink MISSION_CURRENT.mission_state', () => {
+  test('maps MAV_MISSION_STATE codes into canonical MISSION_EXEC_STATE', () => {
+    assert.equal(mavlinkMissionExecState(0), MISSION_EXEC_STATE.UNKNOWN);
+    assert.equal(mavlinkMissionExecState(1), MISSION_EXEC_STATE.IDLE);
+    assert.equal(mavlinkMissionExecState(2), MISSION_EXEC_STATE.PREPARED);
+    assert.equal(mavlinkMissionExecState(3), MISSION_EXEC_STATE.RUNNING);
+    assert.equal(mavlinkMissionExecState(4), MISSION_EXEC_STATE.PAUSED);
+    assert.equal(mavlinkMissionExecState(5), MISSION_EXEC_STATE.IDLE);
+    assert.equal(mavlinkMissionExecState(99), MISSION_EXEC_STATE.UNKNOWN);
   });
 });

@@ -1,22 +1,11 @@
 import { Box, Chip, LinearProgress, Tooltip, Typography } from '@mui/material';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
-import { statusStyle, taskStyle } from '../../common/util/styles/missionStatus';
-import { STATUS } from '../../common/theme/palette';
-
-// Anomaly overrides the task's own status color — an anomalous task is worth
-// flagging regardless of where it is in its lifecycle.
-const ANOMALY_STYLE = statusStyle({ color: STATUS.attention, label: 'Anomaly' });
-// Tasks held by the dispatcher stay `init` with a prefixed errorMessage: distinguish them from normal waiting.
-const BLOCKED_STYLE = statusStyle({ color: STATUS.attention, label: 'Blocked' });
-const BATTERY_WAIT_STYLE = statusStyle({ color: STATUS.attention, label: 'Waiting battery' });
-
-const ANOMALY_LABEL = {
-  DEVIATION: 'Deviating from route',
-  RTH_SUSPECTED: 'Return to home suspected',
-  ON_GROUND: 'UAV on ground',
-  DISARMED: 'UAV disarmed',
-  TELEMETRY_GAP: 'Telemetry gap — WP estimate may be ahead',
-};
+import {
+  effectiveTaskStyle,
+  isTaskBlocked,
+  isTaskWaitingBattery,
+  TASK_ANOMALY_LABEL,
+} from '../../common/util/styles/missionStatus';
 
 // Tasks converted from a legacy route carry this generic action: not worth showing.
 const LEGACY_ACTION = 'ROUTE';
@@ -29,21 +18,19 @@ const TaskTrackingRow = ({ task, devicesMap }) => {
   const deviceName = device?.name ?? (task.deviceId != null ? `UAV ${task.deviceId}` : 'no device');
   const title = task.taskKey ? `${task.taskKey} · ${deviceName}` : deviceName;
   const pct = task.totalWp > 0 ? Math.round((task.currentWp / task.totalWp) * 100) : 0;
-  const hasAnomaly = task.anomalies?.length > 0;
-  const anomalyText = task.anomalies?.map((a) => ANOMALY_LABEL[a] ?? a).join(' · ') ?? '';
+  const isLinkLost = device?.status === 'offline' && ['commanded', 'running'].includes(task.status);
+  const anomalies = [
+    ...(isLinkLost && !task.anomalies?.includes('LINK_LOST') ? ['LINK_LOST'] : []),
+    ...(task.anomalies ?? []),
+  ];
+  const hasAnomaly = anomalies.length > 0;
+  const anomalyText = anomalies.map((a) => TASK_ANOMALY_LABEL[a] ?? a).join(' · ');
   const showEstimate =
     task.wpEstimate !== null && task.wpEstimate !== undefined && task.wpEstimate !== task.currentWp;
-  const isBlocked = task.status === 'init' && Boolean(task.errorMessage?.startsWith('Bloqueada:'));
-  const isWaitingBattery =
-    task.status === 'init' && Boolean(task.errorMessage?.startsWith('Esperando batería'));
+  const isBlocked = isTaskBlocked(task);
+  const isWaitingBattery = isTaskWaitingBattery(task);
   const waitingFor = task.status === 'init' && !isBlocked ? (task.dependsOn ?? []) : [];
-  const style = hasAnomaly
-    ? ANOMALY_STYLE
-    : isBlocked
-      ? BLOCKED_STYLE
-      : isWaitingBattery
-        ? BATTERY_WAIT_STYLE
-        : taskStyle(task.status);
+  const style = effectiveTaskStyle(task, { linkLost: isLinkLost });
 
   return (
     <Box sx={{ px: 2, py: 0.5 }}>

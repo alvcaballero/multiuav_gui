@@ -122,6 +122,18 @@ class TelemetryWatchdog {
     return track ? Object.fromEntries(track.health) : {};
   }
 
+  /** Last ms any telemetry slot arrived for `deviceId`, or null if silent/unseen. */
+  lastActivityOf(deviceId) {
+    return this._devices.get(deviceId)?.lastAny ?? null;
+  }
+
+  /** Map of deviceId -> lastAny ms for every device currently sending telemetry on any slot. */
+  lastActivities() {
+    const out = new Map();
+    for (const [deviceId, track] of this._devices) out.set(deviceId, track.lastAny);
+    return out;
+  }
+
   /**
    * Every slot seen or flagged for a device: `{ slot: { health, hz, ageMs } }`. `hz` is the
    * smoothed rate at the last check (null until one ran), `ageMs` the time since the last message

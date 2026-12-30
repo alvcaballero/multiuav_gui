@@ -197,10 +197,16 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     - **Fallar por defecto, nunca encolar en silencio**: si una tarea normal no tiene batería suficiente para volar,
       debe fallar/rechazarse con error explícito (no quedarse esperando una recarga que quizá nunca ocurra).
     - **Espera en `"Esperando batería"` solo opt-in explícito** para misiones multi-vuelo con cambio/recarga de batería
-      entre tareas. Mantener `depends_on: string[]` como grafo puro de tareas (DAG) para no romper colisiones 4D, DB,
-      MCP ni editores, y evaluar renombrar/agrupar `min_battery` bajo una precondición de disparo explícita (p. ej.
-      `wait_for: { battery: 80 }` o `wait_for_battery`) para no confundirlo con el mínimo de seguridad calculado por
-      la GCS.
+      entre tareas.
+    - **Formato (decidido, sin implementar):** `depends_on: string[]` queda como está (grafo puro de tareas, DAG) y
+      `min_battery: 80` pasa a `wait_for: { battery: 80 }`, para no confundirlo con el mínimo de seguridad que calcula
+      la GCS. Descartado `depends_on: { tasks, battery }`: la batería no es una arista y cambiaba el tipo en todos los
+      que leen el grafo. Toca la GCS y `gcs_eevee_assistant`; los planes v4 guardados con `min_battery` se siguen
+      aceptando.
+    - **Editor web (decidido, sin implementar):** las dos cosas se ven como **una sola**, en el campo que hoy es
+      "Depends on" (`RouteRouteList.jsx`): las tareas y `Battery ≥ 80 %` son chips del mismo campo, y el resumen de la
+      tarea plegada muestra ambos. Sin campos ni paneles nuevos: compacto y fácil de usar. El editor separa los chips
+      en `depends_on` y `wait_for` al guardar. Hoy `min_battery` no se ve en el editor.
 
 - [ ] **Reservas espacio-tiempo entre UAVs (desconflicto 4D)** (Server)
   - Hoy `findInterRouteCollisions` solo detecta cruces con tiempos estimados a velocidad nominal y `detourGenerator`
@@ -208,7 +214,7 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
   - Depende de "Colisiones respetando el grafo de tareas": los tiempos tienen que contar `depends_on`
 
 - [ ] **`battery_low` y `connection_lost`: lo que quedó** (Server + Client)
-  - Sin evento de vuelta (`connection_restored`) ni por `failsafe` de telemetría (`msgDecode.js:159,424`)
+  - Sin evento por `failsafe` de telemetría (`msgDecode.js:159,424`) (`connection_restored` ya está implementado)
   - Ningún device model declara todavía `low_battery` (todos usan el default `BATTERY_LOW_PERCENT`, 20 %)
 
 - [ ] **El dispatcher contiene un UAV caído o con batería baja: lo que quedó** (Server + Client)
@@ -427,14 +433,6 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
     telemetría del instante (altura, velocidad, batería) y eventos del período
   - Con varios devices a la vez hay que pedir uno por uno y alinear por tiempo
   - Referencia: `llm_planner_gcs/docs/referencias-gcs/traccar-web/`
-
-- [ ] **Conciliar los estados de los drones con la GCS y mostrarlos correctamente** (Server + Client)
-  - Alinear el estado reportado por cada vehículo (`armState`, `flightPhase`, `flightMode`, `missionExecState`,
-    `uav_state`/`mission_state`, presencia `online`/`offline` en `server/models/vehicleStates.js` y
-    `positionReducers.js`) con el estado de dispositivo/misión/tarea que mantiene la GCS (`Device.status`,
-    `taskDispatcher`)
-  - Mostrar ese estado conciliado de forma consistente en toda la UI (`DeviceRow`, `StatusCard`, `DeviceHeader`,
-    `TelemetryGrid`) sin contradicciones ni estados legacy desfasados
 
 - [ ] **Semáforo de estado por device** (Client + Server)
   - Batería unificada y `telemetryWatchdog` (stale/missing) ya están en `deviceHealth.js` (`DeviceRow`); falta incluir

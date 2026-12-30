@@ -232,7 +232,8 @@ const DevicePage = () => {
         device={device}
         position={position}
         capabilities={capabilities}
-        inMission={Boolean(missionInfo)}
+        missionInfo={missionInfo}
+        paused={mission.paused}
         onBack={() => navigate('/')}
         onSendCommand={() => setCommandOpen(true)}
         onOpenMessages={() => navigate(`/device/${id}/messages`)}
@@ -270,12 +271,18 @@ const DevicePage = () => {
               mission={missionInfo.mission}
               task={missionInfo.task}
               paused={mission.paused}
+              linkLost={device?.status === 'offline'}
               actions={mission.actions}
             />
           </div>
         )}
         <div className={classes.area} style={{ gridArea: 'telem' }}>
-          <TelemetryGrid position={position} />
+          <TelemetryGrid
+            device={device}
+            position={position}
+            missionInfo={missionInfo}
+            paused={mission.paused}
+          />
         </div>
         <div className={classes.area} style={{ gridArea: 'raw' }}>
           <TelemetryLogPanel position={position} stream={stream} />

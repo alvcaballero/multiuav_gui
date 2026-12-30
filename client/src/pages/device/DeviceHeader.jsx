@@ -4,14 +4,14 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import dayjs from 'dayjs';
 import {
   CONTROL_SOURCE,
-  FLIGHT_MODE,
-  FLIGHT_PHASE,
   armLabel,
   controlLabel,
   modeLabel,
   phaseLabel,
   vtolLabel,
 } from '../../common/util/vehicleState';
+import { reconcileDeviceState } from '../../common/util/deviceState';
+import { effectiveTaskStyle } from '../../common/util/styles/missionStatus';
 import { blink } from './animations';
 import { batterySeverity } from '../../common/util/deviceHealth';
 
@@ -51,6 +51,8 @@ const useStyles = makeStyles()((theme) => ({
     width: 7,
     height: 7,
     borderRadius: '50%',
+  },
+  dotPulse: {
     animation: `${blink} 1.6s infinite`,
   },
   status: {
@@ -89,15 +91,6 @@ const useStyles = makeStyles()((theme) => ({
   },
 }));
 
-// Status shown in the pill, from the flight mode / phase when there is one.
-const deviceStatus = (device, attributes = {}) => {
-  if (attributes.flightMode === FLIGHT_MODE.RTL) return { text: 'Returning', color: 'error' };
-  if (attributes.flightPhase === FLIGHT_PHASE.IN_AIR)
-    return { text: 'In flight', color: 'success' };
-  if (device?.status === 'online') return { text: 'Online', color: 'success' };
-  return { text: device?.status ?? 'Unknown', color: 'neutral' };
-};
-
 const batteryColor = (level) => {
   const severity = batterySeverity(level);
   return severity === 'error' || severity === 'warning' ? severity : null;
@@ -107,18 +100,22 @@ const DeviceHeader = ({
   device,
   position,
   capabilities,
-  inMission,
+  missionInfo,
+  paused,
   onBack,
   onSendCommand,
   onOpenMessages,
 }) => {
   const { classes, theme } = useStyles();
   const attributes = position?.attributes ?? {};
-  const status = deviceStatus(device, attributes);
+  const reconciled = reconcileDeviceState(device, position, missionInfo);
+  const status = reconciled.primaryStatus;
   const statusColor = theme.palette[status.color]?.main ?? theme.palette.text.disabled;
+  const staleDim = reconciled.linkLostInMission ? theme.palette.text.secondary : undefined;
+  const showLastKnown = reconciled.online || reconciled.linkLostInMission;
   const battery = attributes.batteryLevel;
-  const battColor = battery != null ? batteryColor(battery) : null;
-  const control = controlLabel(attributes.controlSource);
+  const battColor = reconciled.online && battery != null ? batteryColor(battery) : null;
+  const control = reconciled.online ? controlLabel(attributes.controlSource) : null;
   // Only the onboard computer holding the authority executes what the GCS sends.
   const gcsHasControl =
     attributes.controlSource === CONTROL_SOURCE.ONBOARD && attributes.controlAuthority === true;
@@ -127,15 +124,27 @@ const DeviceHeader = ({
     {
       label: 'Battery',
       value: battery != null ? `${battery}%` : '—',
-      color: battColor ? theme.palette[battColor].main : undefined,
+      color: battColor
+        ? theme.palette[battColor].main
+        : !reconciled.online
+          ? theme.palette.text.secondary
+          : undefined,
     },
-    { label: 'Armed', value: armLabel(attributes.armState) ?? '—' },
-    { label: 'Phase', value: phaseLabel(attributes.flightPhase) ?? '—' },
+    {
+      label: reconciled.linkLostInMission ? 'Armed (last)' : 'Armed',
+      value: showLastKnown ? (armLabel(attributes.armState) ?? '—') : '—',
+      color: staleDim,
+    },
+    {
+      label: reconciled.linkLostInMission ? 'Phase (last)' : 'Phase',
+      value: showLastKnown ? (phaseLabel(attributes.flightPhase) ?? '—') : '—',
+      color: staleDim,
+    },
     // Only a VTOL reports it (MC / FW / transitioning): no stat at all for any other vehicle.
-    ...(vtolLabel(attributes.vtolState)
-      ? [{ label: 'VTOL', value: vtolLabel(attributes.vtolState) }]
+    ...(showLastKnown && vtolLabel(attributes.vtolState)
+      ? [{ label: 'VTOL', value: vtolLabel(attributes.vtolState), color: staleDim }]
       : []),
-    // Only a vehicle that reports who holds the control authority (DJI control_mode).
+    // Only a vehicle that reports who holds the control authority (DJI control_mode) while online.
     ...(control
       ? [
           {
@@ -147,7 +156,7 @@ const DeviceHeader = ({
       : []),
     {
       label: 'Last update',
-      value: position?.deviceTime ? dayjs(position.deviceTime).format('HH:mm:ss') : '—',
+      value: reconciled.lastUpdate ? dayjs(reconciled.lastUpdate).format('HH:mm:ss') : '—',
     },
   ];
 
@@ -156,8 +165,33 @@ const DeviceHeader = ({
     ['Gimbal', capabilities.gimbal],
     ['Collision', capabilities.obstacle],
     ['Control', capabilities.control],
-    ['Mission', inMission],
   ];
+
+  const missionTagStyle = (() => {
+    const m = reconciled.missionSummary;
+    if (!m) return null;
+    if (m.source === 'gcs') {
+      const style = effectiveTaskStyle(m.task, {
+        paused: paused ?? m.paused,
+        linkLost: m.linkLost,
+      });
+      return {
+        label: `Mission · ${style.label}`,
+        style: {
+          background: style.sx.backgroundColor,
+          borderColor: style.color,
+          color: style.textColor,
+        },
+      };
+    }
+    return {
+      label: `Onboard · ${m.vehicleExecLabel}`,
+      style: {
+        borderColor: theme.palette.warning.main,
+        color: theme.palette.warning.main,
+      },
+    };
+  })();
 
   return (
     <header className={classes.root}>
@@ -174,11 +208,14 @@ const DeviceHeader = ({
         </Typography>
       </div>
       <div className={classes.pill} style={{ borderColor: statusColor }}>
-        <span className={classes.dot} style={{ background: statusColor }} />
+        <span
+          className={status.pulse ? `${classes.dot} ${classes.dotPulse}` : classes.dot}
+          style={{ background: statusColor }}
+        />
         <span className={classes.status} style={{ color: statusColor }}>
           {status.text}
         </span>
-        {modeLabel(attributes.flightMode) && (
+        {reconciled.online && modeLabel(attributes.flightMode) && (
           <Typography variant="caption" color="textSecondary">
             {modeLabel(attributes.flightMode)}
           </Typography>
@@ -213,6 +250,18 @@ const DeviceHeader = ({
             {label}
           </span>
         ))}
+        {missionTagStyle ? (
+          <span className={classes.tag} style={missionTagStyle.style}>
+            {missionTagStyle.label}
+          </span>
+        ) : (
+          <span
+            className={classes.tag}
+            style={{ borderColor: theme.palette.divider, color: theme.palette.text.disabled }}
+          >
+            Mission
+          </span>
+        )}
       </div>
       <Button variant="outlined" onClick={onOpenMessages}>
         Messages

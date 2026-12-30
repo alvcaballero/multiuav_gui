@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { useDispatch, useSelector, shallowEqual } from 'react-redux';
 import {
   IconButton,
   Tooltip,
@@ -25,7 +25,9 @@ import {
   formatPercentage,
   getStatusColor,
 } from '../../common/util/formatter';
-import { armLabel, phaseLabel, vtolLabel } from '../../common/util/vehicleState';
+import { reconcileDeviceState } from '../../common/util/deviceState';
+import { effectiveTaskStyle } from '../../common/util/styles/missionStatus';
+import { selectDeviceMission } from '../../pages/device/useDeviceCapabilities';
 import {
   ALTITUDE_REFERENCE,
   formatDistance,
@@ -180,41 +182,99 @@ const DeviceRow = ({ devices, index, style }) => {
 
   const item = devices[index];
   const position = useSelector((state) => state.session.positions[item.id]);
+  const missionSelector = useMemo(() => selectDeviceMission(item.id), [item.id]);
+  const missionInfo = useSelector(missionSelector, shallowEqual);
 
   const devicePrimary = item['name'];
 
-  const status = item.status === 'online' ? item.status : dayjs(item.lastUpdate).fromNow();
-
-  const armState = position?.attributes?.armState;
-  const flightPhase = position?.attributes?.flightPhase;
-  const vtolState = position?.attributes?.vtolState;
   const height = useMemo(() => heightOf(position), [position]);
   const toHome = useMemo(() => homeVector(position, position?.attributes?.home), [position]);
   const health = useMemo(() => deviceHealthStatus(item, position), [item, position]);
+  const reconciled = useMemo(
+    () => reconcileDeviceState(item, position, missionInfo),
+    [item, position, missionInfo],
+  );
 
   const secondaryText = useMemo(() => {
-    const vehicleState = [armLabel(armState), phaseLabel(flightPhase), vtolLabel(vtolState)]
-      .filter(Boolean)
-      .join(' · ');
-    const uavStatus = vehicleState ? (
-      <Typography component="span" variant="body2" sx={{ display: 'block', fontSize: 10 }}>
-        {vehicleState}
-      </Typography>
-    ) : null;
+    const lastSeen = reconciled.lastUpdate ? dayjs(reconciled.lastUpdate).fromNow() : 'offline';
+    const topLine = reconciled.online
+      ? reconciled.failsafe
+        ? [reconciled.primaryStatus.text, reconciled.vehicleSummary].filter(Boolean).join(' · ')
+        : reconciled.vehicleSummary
+      : reconciled.lastKnownSummary
+        ? `Last: ${reconciled.lastKnownSummary}`
+        : null;
+
+    const missionChip = (() => {
+      const m = reconciled.missionSummary;
+      if (!m) return null;
+      if (m.source === 'gcs') {
+        const style = effectiveTaskStyle(m.task, { paused: m.paused, linkLost: m.linkLost });
+        const wpText =
+          m.task.totalWp > 0
+            ? ` ${Math.min(m.task.currentWp ?? 0, m.task.totalWp)}/${m.task.totalWp}`
+            : '';
+        return (
+          <Typography
+            component="span"
+            sx={{
+              ml: 0.75,
+              px: 0.6,
+              py: 0.1,
+              borderRadius: 0.75,
+              fontSize: 10,
+              fontWeight: 600,
+              ...style.sx,
+            }}
+          >
+            {`${style.label}${wpText}`}
+          </Typography>
+        );
+      }
+      return (
+        <Typography
+          component="span"
+          className={classes.warning}
+          sx={{ ml: 0.75, fontSize: 10, fontWeight: 600 }}
+        >
+          {`Onboard · ${m.vehicleExecLabel}`}
+        </Typography>
+      );
+    })();
+
+    const presenceLabel = reconciled.online
+      ? 'online'
+      : reconciled.linkLostInMission
+        ? `Signal lost · ${lastSeen}`
+        : `offline · ${lastSeen}`;
+    const presenceClass = reconciled.linkLostInMission
+      ? classes.warning
+      : classes[getStatusColor(item.status)];
 
     return (
       <>
-        {uavStatus}
-        <Typography
-          component="span"
-          style={{ fontSize: 12 }}
-          className={classes[getStatusColor(item.status)]}
-        >
-          {status}
+        {topLine && (
+          <Typography
+            component="span"
+            variant="body2"
+            className={reconciled.failsafe ? classes.error : undefined}
+            sx={{
+              display: 'block',
+              fontSize: 10,
+              fontWeight: reconciled.failsafe ? 600 : undefined,
+              opacity: reconciled.online ? 1 : 0.7,
+            }}
+          >
+            {topLine}
+          </Typography>
+        )}
+        <Typography component="span" style={{ fontSize: 12 }} className={presenceClass}>
+          {presenceLabel}
         </Typography>
+        {missionChip}
       </>
     );
-  }, [armState, flightPhase, vtolState, classes, item.status, status]);
+  }, [reconciled, classes, item.status]);
 
   return (
     <div style={style}>

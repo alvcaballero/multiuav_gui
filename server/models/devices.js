@@ -61,6 +61,7 @@ class DeviceHealthMonitor {
   constructor() {
     this._startedAt = Date.now();
     this._offlineSince = new Map(); // deviceId -> ms: the transport said it is gone (setPresence)
+    this._lostDevices = new Set(); // deviceIds that went offline during this session (for connection_restored)
     this._updateTimer = setInterval(() => this._updateDeviceTime(), DEVICE_UPDATE_INTERVAL_MS).unref();
     this._checkTimer = setInterval(() => this._checkDeviceOnline(), DEVICE_CHECK_INTERVAL_MS).unref();
     logger.info('DeviceHealthMonitor started');
@@ -77,18 +78,56 @@ class DeviceHealthMonitor {
     logger.info('DeviceHealthMonitor stopped');
   }
 
+  async _broadcastDevices(ids) {
+    if (!ids?.length) return;
+    try {
+      const devices = await DevicesModel.getAll(ids);
+      if (devices.length > 0) eventBus.emitSafe(EVENTS.DEVICE_UPDATED, devices);
+    } catch (error) {
+      logger.debug(`DeviceHealthMonitor: broadcast skipped for [${ids.join(',')}]: ${error.message}`);
+    }
+  }
+
   async _updateDeviceTime() {
-    const limitDate = new Date(Date.now() - DEVICE_TIMEOUT_MS);
+    const limitMs = Date.now() - DEVICE_TIMEOUT_MS;
     try {
       const updates = await positionsController.getLastPositions();
-      const validUpdates = updates.filter((update) => {
-        if (!(new Date(update.deviceTime) > limitDate)) return false;
-        if (!mayMarkOnline(update, this._offlineSince.get(update.deviceId))) return false;
-        this._offlineSince.delete(update.deviceId); // it spoke after the last will: it is back
-        return true;
-      });
+      // Combine position fixes (deviceTime) with any live telemetry slot (heartbeat, status, battery)
+      // so a connected vehicle without a GPS fix yet is still recognised as ONLINE.
+      const latestByDevice = new Map();
+      for (const update of updates) {
+        if (update?.deviceId == null || !update.deviceTime) continue;
+        const ms = new Date(update.deviceTime).getTime();
+        if (Number.isFinite(ms)) latestByDevice.set(update.deviceId, ms);
+      }
+      for (const [deviceId, ms] of telemetryWatchdog.lastActivities()) {
+        if (!Number.isFinite(ms)) continue;
+        const prev = latestByDevice.get(deviceId);
+        if (prev === undefined || ms > prev) latestByDevice.set(deviceId, ms);
+      }
+
+      const validUpdates = [];
+      for (const [deviceId, ms] of latestByDevice) {
+        if (!(ms > limitMs)) continue;
+        const deviceTime = new Date(ms).toISOString();
+        if (!mayMarkOnline({ deviceTime }, this._offlineSince.get(deviceId))) continue;
+        this._offlineSince.delete(deviceId); // it spoke after the last will: it is back
+        validUpdates.push({ deviceId, deviceTime });
+      }
 
       if (validUpdates.length > 0) {
+        const ids = validUpdates.map((u) => u.deviceId);
+        let previouslyOffline = [];
+        try {
+          const existing = await sequelize.models.Device.findAll({
+            attributes: ['id', 'name', 'status'],
+            where: { id: { [Op.in]: ids }, deletedAt: null },
+          });
+          previouslyOffline = existing.filter((d) => d.status !== DEVICE_STATUS.ONLINE);
+        } catch {
+          // Minimal mocks in tests may not support Op.in queries; proceed with the update.
+        }
+
         const transaction = await sequelize.transaction();
         try {
           await Promise.all(
@@ -103,6 +142,16 @@ class DeviceHealthMonitor {
         } catch (error) {
           await transaction.rollback();
           logger.error('Error al actualizar dispositivos:', error);
+          return;
+        }
+
+        if (previouslyOffline.length > 0) {
+          for (const device of previouslyOffline) {
+            if (this._lostDevices.delete(device.id)) {
+              this._reportConnectionRestored(device);
+            }
+          }
+          await this._broadcastDevices(previouslyOffline.map((d) => d.id));
         }
       }
     } catch (error) {
@@ -113,8 +162,8 @@ class DeviceHealthMonitor {
   /**
    * What a transport knows about a device that its position timeout does not: MQTT's retained
    * `status` (the broker publishes the last will the moment the bridge's connection dies, instead of
-   * DEVICE_TIMEOUT_MS later). `online: false` marks it OFFLINE at once and re-broadcasts it;
-   * `online: true` only lifts the hold, ONLINE still comes with its next position.
+   * DEVICE_TIMEOUT_MS later) and MAVLink's 5 s heartbeat presence. `online: false` marks it OFFLINE
+   * at once and re-broadcasts it; `online: true` only lifts the hold, ONLINE comes with live telemetry.
    * @param {number} deviceId
    * @param {boolean} online
    */
@@ -128,20 +177,31 @@ class DeviceHealthMonitor {
       const device = await sequelize.models.Device.findOne({ where: { id: deviceId, deletedAt: null } });
       await sequelize.models.Device.update({ status: DEVICE_STATUS.OFFLINE }, { where: { id: deviceId, deletedAt: null } });
       if (device && device.status !== DEVICE_STATUS.OFFLINE) this._reportConnectionLost(device, 'its transport reported it offline');
-      eventBus.emitSafe(EVENTS.DEVICE_UPDATED, await DevicesModel.getAll(deviceId));
+      await this._broadcastDevices([deviceId]);
     } catch (error) {
       logger.error(`Error al marcar el dispositivo ${deviceId} offline:`, error);
     }
   }
 
-  // The Event the operator sees (snackbar + DB row) and the one the task dispatcher will react to.
+  // The Event the operator sees (snackbar + DB row) and the one mission tracking / dispatcher react to.
   _reportConnectionLost(device, reason) {
+    this._lostDevices.add(device.id);
     const message = `${device.name}: connection lost (${reason})`;
     logger.warn(`DeviceHealthMonitor: ${message}`);
     eventsController.addEvent({
       type: 'connection_lost',
       deviceId: device.id,
       attributes: { action: 'ConnectionLost', message },
+    });
+  }
+
+  _reportConnectionRestored(device) {
+    const message = `${device.name}: connection restored`;
+    logger.info(`DeviceHealthMonitor: ${message}`);
+    eventsController.addEvent({
+      type: 'connection_restored',
+      deviceId: device.id,
+      attributes: { action: 'ConnectionRestored', message },
     });
   }
 
@@ -153,10 +213,8 @@ class DeviceHealthMonitor {
         where: { lastUpdate: { [Op.lte]: cutoffTime }, status: { [Op.ne]: DEVICE_STATUS.OFFLINE }, deletedAt: null },
       });
       if (lost.length === 0) return;
-      await sequelize.models.Device.update(
-        { status: DEVICE_STATUS.OFFLINE },
-        { where: { id: lost.map((d) => d.id) } }
-      );
+      const lostIds = lost.map((d) => d.id);
+      await sequelize.models.Device.update({ status: DEVICE_STATUS.OFFLINE }, { where: { id: lostIds } });
       for (const device of lost) {
         // A device left ONLINE in the DB from before this process started did not lose its link now:
         // mark it OFFLINE silently instead of raising a stale `connection_lost` after every restart.
@@ -167,6 +225,7 @@ class DeviceHealthMonitor {
         }
         this._reportConnectionLost(device, `no telemetry for more than ${DEVICE_TIMEOUT_MS / 1000}s`);
       }
+      await this._broadcastDevices(lostIds);
     } catch (error) {
       logger.error('Error en checkDeviceOnline:', error);
     }

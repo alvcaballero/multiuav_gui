@@ -11,8 +11,6 @@ import {
   djiWaypointV2State,
   djiWaypointV2Event,
   djiWaypointV2StopReason,
-  catecFlightState,
-  landedStateOf,
   mavlinkArmState,
   mavlinkFlightMode,
   mavlinkVtolState,
@@ -242,7 +240,7 @@ register('mission_state', 'psdk_interfaces/msg/WaypointV2MissionStatePush', ({ m
     missionExecStateRaw: msg.state,
     missionExecWp: msg.cur_waypoint_index,
     missionExecSpeed: round(msg.velocity * 0.01, 1),
-    ...(MISSION_STARTING.has(missionExecState) ? { uav_state: 'ok', mission_state: 'loaded', wp_reached: 0 } : {}),
+    ...(MISSION_STARTING.has(missionExecState) ? { wp_reached: 0 } : {}),
   };
 });
 
@@ -264,9 +262,7 @@ register('mission_event', 'psdk_interfaces/msg/WaypointV2MissionEventPush', ({ m
     missionEvent,
     // wp_reached counts reached waypoints (missionSignals jumps the task to it). ⚠ ASSUMED: waypoint_index is
     // 0-based, as the waypoints of the mission MissionToPsdkV2 uploads (one per task wp).
-    ...(kind === MISSION_EVENT.WP_REACHED
-      ? { uav_state: 'ok', mission_state: 'running', wp_reached: msg.waypoint_index + 1 }
-      : {}),
+    ...(kind === MISSION_EVENT.WP_REACHED ? { wp_reached: msg.waypoint_index + 1 } : {}),
   };
 });
 
@@ -405,24 +401,6 @@ register('control_mode', 'psdk_interfaces/msg/ControlMode', ({ msg, deviceId }) 
   deviceId,
   ...djiControlMode(msg.device_mode, msg.control_auth),
   controlSourceRaw: msg.device_mode,
-}));
-
-register('state_machine', 'std_msgs/String',({ msg, deviceId }) => ({
-  deviceId,
-  mission_state: '0',
-  wp_reached: '0',
-  uav_state: 'ok',
-  ...catecFlightState(msg.data),
-  flightPhaseRaw: msg.data,
-}));
-
-register('state_machine', 'muav_state_machine/UAVState', ({ msg, deviceId }) => ({
-  deviceId,
-  mission_state: msg.mission_state,
-  wp_reached: msg.wp_reached,
-  uav_state: msg.uav_state,
-  // A message without landed_state says nothing about the phase: it must not wipe the cached one.
-  ...(msg.landed_state == null ? {} : { ...landedStateOf(msg.airframe_type, msg.landed_state), flightPhaseRaw: msg.landed_state }),
 }));
 
 // ─── MAVLink (PX4 and ArduPilot) ───────────────────────────────────────────────

@@ -4,7 +4,7 @@ import sequelize from '../../common/sequelize.js';
 import { positionsModel } from '../../models/positions/positions.js';
 import { eventsModel } from '../../models/events.js';
 import { signalFlightState, signalAutopilotFeedback, signalTimeEstimate } from '../../models/mission/missionSignals.js';
-import { ARM_STATE, FLIGHT_MODE, FLIGHT_PHASE } from '../../config/status.js';
+import { ARM_STATE, FLIGHT_MODE, FLIGHT_PHASE, MISSION_EXEC_STATE } from '../../config/status.js';
 
 // These callers read the cached position WITHOUT awaiting it. While positionsModel.getByDeviceId
 // was `async` they got a Promise: the anomalies, wp_reached and the event position never worked,
@@ -23,9 +23,23 @@ describe('missionSignals read the cached position', () => {
     assert.deepEqual(anomaly?.split(',').sort(), ['DISARMED', 'ON_GROUND', 'RTH_SUSPECTED']);
   });
 
+  test('signalFlightState reports failsafe, emergency and vehicle-paused mission', async () => {
+    const deviceId = 90003;
+    await positionsModel.updatePosition({
+      deviceId,
+      armState: ARM_STATE.ARMED,
+      flightMode: FLIGHT_MODE.MISSION,
+      flightPhase: FLIGHT_PHASE.IN_AIR,
+      failsafe: true,
+      missionExecState: MISSION_EXEC_STATE.PAUSED,
+    });
+    const { anomaly } = signalFlightState(deviceId);
+    assert.deepEqual(anomaly?.split(',').sort(), ['FAILSAFE', 'MISSION_PAUSED']);
+  });
+
   test('signalAutopilotFeedback reads the waypoint the autopilot reached', async () => {
     const deviceId = 90002;
-    await positionsModel.updatePosition({ deviceId, uav_state: 'ok', mission_state: '1', wp_reached: 3 });
+    await positionsModel.updatePosition({ deviceId, wp_reached: 3 });
     assert.deepEqual(signalAutopilotFeedback(deviceId, 5), { wpEstimate: 3, confidence: 'high', anomaly: null });
   });
 

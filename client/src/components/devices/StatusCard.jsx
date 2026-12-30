@@ -1,5 +1,5 @@
-import React, { useState, useCallback } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import React, { useState, useCallback, useMemo } from 'react';
+import { useDispatch, useSelector, shallowEqual } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import {
   Box,
@@ -29,6 +29,9 @@ import GpsNotFixedIcon from '@mui/icons-material/GpsNotFixed';
 import SensorsOffIcon from '@mui/icons-material/SensorsOff';
 import WifiIcon from '@mui/icons-material/Wifi';
 import NetworkPingIcon from '@mui/icons-material/NetworkPing';
+import WarningAmberIcon from '@mui/icons-material/WarningAmber';
+import dayjs from 'dayjs';
+import relativeTime from 'dayjs/plugin/relativeTime';
 
 import PositionValue from '../../common/components/PositionValue';
 import RemoveDialog from '../../common/components/RemoveDialog';
@@ -37,8 +40,13 @@ import { devicesActions } from '../../store';
 import CommandCard from '../commands/CommandCard';
 import { CommandType } from '../../common/util/commandTypes';
 import { getStatusColor } from '../../common/util/formatter';
-import { armLabel, flightHoldReason, phaseLabel, vtolLabel } from '../../common/util/vehicleState';
+import { flightHoldReason } from '../../common/util/vehicleState';
 import { batterySeverity } from '../../common/util/deviceHealth';
+import { reconcileDeviceState } from '../../common/util/deviceState';
+import { effectiveTaskStyle, TASK_ANOMALY_LABEL } from '../../common/util/styles/missionStatus';
+import { selectDeviceMission } from '../../pages/device/useDeviceCapabilities';
+
+dayjs.extend(relativeTime);
 
 const ATTRIBUTE_LABELS = {
   speed: 'Speed',
@@ -466,6 +474,8 @@ const StatusCard = ({ deviceId, position, onClose, desktopPadding = 0, is3d = fa
 
   const device = useSelector((state) => state.devices.items[deviceId]);
   const mapFollowstats = useSelector((state) => state.devices.follow);
+  const missionSelector = useMemo(() => selectDeviceMission(deviceId), [deviceId]);
+  const missionInfo = useSelector(missionSelector, shallowEqual);
 
   const positionItems =
     'speed,course,batteryLevel,gimbal,localposition,MIC_1,MIC_2,MIC_3,Metano,Alcohol,CO';
@@ -531,18 +541,81 @@ const StatusCard = ({ deviceId, position, onClose, desktopPadding = 0, is3d = fa
   const quickStatKeys = QUICK_STAT_KEYS.filter((key) => allKeys.includes(key));
   const detailKeys = allKeys.filter((key) => !QUICK_STAT_KEYS.includes(key));
 
+  const reconciled = useMemo(
+    () => reconcileDeviceState(device, position, missionInfo),
+    [device, position, missionInfo],
+  );
+
   const hasChips =
+    reconciled.failsafe ||
+    Boolean(reconciled.missionSummary) ||
     Object.keys(device?.telemetry ?? {}).length > 0 ||
     Boolean(device?.link) ||
     Boolean(device?.latency);
 
-  const vehicleSubtitle = [
-    armLabel(position?.attributes?.armState),
-    phaseLabel(position?.attributes?.flightPhase),
-    vtolLabel(position?.attributes?.vtolState),
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const lastSeen = reconciled.lastUpdate ? dayjs(reconciled.lastUpdate).fromNow() : null;
+  const vehicleSubtitle = reconciled.online
+    ? reconciled.vehicleSummary
+    : reconciled.linkLostInMission
+      ? [
+          lastSeen ? `Signal lost · ${lastSeen}` : 'Signal lost',
+          reconciled.lastKnownSummary ? `Last: ${reconciled.lastKnownSummary}` : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : lastSeen
+        ? `Offline · ${lastSeen}`
+        : 'Offline';
+
+  const headerStatusColor = reconciled.failsafe
+    ? 'error'
+    : reconciled.linkLostInMission
+      ? 'warning'
+      : getStatusColor(device?.status);
+
+  const missionChip = (() => {
+    const m = reconciled.missionSummary;
+    if (!m) return null;
+    if (m.source === 'gcs') {
+      const style = effectiveTaskStyle(m.task, { paused: m.paused, linkLost: m.linkLost });
+      const wp =
+        m.task.totalWp > 0
+          ? ` · WP ${Math.min(m.task.currentWp ?? 0, m.task.totalWp)}/${m.task.totalWp}`
+          : '';
+      const anomalyText = (m.task.anomalies ?? [])
+        .map((a) => TASK_ANOMALY_LABEL[a] ?? a)
+        .join(' · ');
+      const tooltip = [
+        m.mission?.name || (m.mission?.id != null ? `Mission #${m.mission.id}` : 'Mission'),
+        m.discrepancy,
+        anomalyText,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      return (
+        <Tooltip title={tooltip}>
+          <Chip
+            size="small"
+            label={`Mission: ${style.label}${wp}`}
+            className={classes.chip}
+            sx={style.sx}
+          />
+        </Tooltip>
+      );
+    }
+    return (
+      <Tooltip title="Vehicle is executing an onboard mission not managed by the GCS">
+        <Chip
+          icon={<WarningAmberIcon />}
+          color="warning"
+          size="small"
+          variant="outlined"
+          label={`Onboard: ${m.vehicleExecLabel}`}
+          className={classes.chip}
+        />
+      </Tooltip>
+    );
+  })();
 
   return (
     <>
@@ -552,7 +625,7 @@ const StatusCard = ({ deviceId, position, onClose, desktopPadding = 0, is3d = fa
             <MemoCardHeader
               classes={classes}
               deviceName={deviceName}
-              statusColor={getStatusColor(device.status)}
+              statusColor={headerStatusColor}
               vehicleSubtitle={vehicleSubtitle}
               onClose={onClose}
               changeMapFollow={changeMapFollow}
@@ -560,6 +633,16 @@ const StatusCard = ({ deviceId, position, onClose, desktopPadding = 0, is3d = fa
             />
             {hasChips && (
               <div className={classes.chipsRow}>
+                {reconciled.failsafe && (
+                  <Chip
+                    icon={<WarningAmberIcon />}
+                    color="error"
+                    size="small"
+                    label={reconciled.primaryStatus.text}
+                    className={classes.chip}
+                  />
+                )}
+                {missionChip}
                 <TelemetryChip telemetry={device.telemetry} className={classes.chip} />
                 <LinkChip link={device.link} className={classes.chip} />
                 <LatencyChip latency={device.latency} className={classes.chip} />

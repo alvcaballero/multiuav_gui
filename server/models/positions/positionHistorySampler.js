@@ -29,9 +29,8 @@ const SPEED_THRESHOLD_MS = 0.3;
 
 // Atributos cuyo cambio (por valor) fuerza un guardado.
 const KEY_ATTRIBUTES = [
-  'mission_state',
   'wp_reached',
-  'uav_state',
+  'missionExecState',
   'alarm',
   'armState',
   'flightMode',

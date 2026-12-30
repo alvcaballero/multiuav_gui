@@ -19,7 +19,7 @@ import { positionsModel } from '../positions/positions.js';
 import { missionLogger as logger } from '../../common/logger.js';
 import { haversineMeters } from '../../common/geo.js';
 import { usesWaypointSpeed } from './missionSymbols.js';
-import { ARM_STATE, FLIGHT_MODE, FLIGHT_PHASE } from '../../config/status.js';
+import { ARM_STATE, FLIGHT_MODE, FLIGHT_PHASE, MISSION_EXEC_STATE } from '../../config/status.js';
 
 // ---------------------------------------------------------------------------
 // Signal 1 — UAV flight state (armed / in-air / nav mode)
@@ -46,6 +46,14 @@ export function signalFlightState(deviceId) {
     anomalies.push('ON_GROUND');
   }
 
+  if (attr.failsafe === true || attr.flightMode === FLIGHT_MODE.EMERGENCY) {
+    anomalies.push('FAILSAFE');
+  }
+
+  if (attr.missionExecState === MISSION_EXEC_STATE.PAUSED) {
+    anomalies.push('MISSION_PAUSED');
+  }
+
   return {
     wpEstimate: null,
     confidence: null,
@@ -54,8 +62,7 @@ export function signalFlightState(deviceId) {
 }
 
 // ---------------------------------------------------------------------------
-// Signal 2 — Autopilot feedback (wp_reached / mission_state from drone itself)
-// Template: only available for CATEC state_machine and some DJI configs.
+// Signal 2 — Autopilot feedback (`wp_reached` from MAVLink / DJI PSDK)
 // Most reliable when present — confidence HIGH.
 // ---------------------------------------------------------------------------
 export function signalAutopilotFeedback(deviceId, totalWp) {
@@ -64,7 +71,7 @@ export function signalAutopilotFeedback(deviceId, totalWp) {
 
   const attr = pos.attributes ?? {};
 
-  // CATEC: wp_reached is the WP index the autopilot confirmed
+  // Autopilot-confirmed reached waypoint count (MAVLink MISSION_ITEM_REACHED / MISSION_CURRENT, DJI PSDK WP_REACHED)
   if (attr.wp_reached !== undefined && attr.wp_reached !== null && attr.wp_reached !== 0) {
     const wpReached = Number(attr.wp_reached);
     if (!Number.isNaN(wpReached) && wpReached >= 0 && wpReached <= totalWp) {
@@ -72,7 +79,6 @@ export function signalAutopilotFeedback(deviceId, totalWp) {
     }
   }
 
-  // Future: DJI waypointV2 mission_state could map here
   return { wpEstimate: null, confidence: null, anomaly: null };
 }
 

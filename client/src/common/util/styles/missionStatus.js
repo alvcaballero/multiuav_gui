@@ -53,3 +53,40 @@ export const statusStyle = ({ outlined, ...style }) => {
 
 export const missionStyle = (s) => statusStyle(MISSION_STATUS_STYLE[s] ?? FALLBACK(s));
 export const taskStyle = (s) => statusStyle(TASK_STATUS_STYLE[s] ?? FALLBACK(s));
+
+const LINK_LOST_STYLE = statusStyle({ color: STATUS.attention, label: 'Signal lost' });
+const ANOMALY_STYLE = statusStyle({ color: STATUS.attention, label: 'Anomaly' });
+const PAUSED_STYLE = statusStyle({ color: STATUS.attention, label: 'Paused' });
+const BLOCKED_STYLE = statusStyle({ color: STATUS.attention, label: 'Blocked' });
+const BATTERY_WAIT_STYLE = statusStyle({ color: STATUS.attention, label: 'Waiting battery' });
+
+export const TASK_ANOMALY_LABEL = Object.freeze({
+  LINK_LOST: 'Radio link lost — waiting for reconnect',
+  FAILSAFE: 'Failsafe / emergency active',
+  MISSION_PAUSED: 'Mission paused on vehicle',
+  DEVIATION: 'Deviating from route',
+  RTH_SUSPECTED: 'Return to home suspected',
+  ON_GROUND: 'UAV on ground',
+  DISARMED: 'UAV disarmed',
+  TELEMETRY_GAP: 'Telemetry gap — WP estimate may be ahead',
+});
+
+export const isTaskBlocked = (task) =>
+  task?.status === 'init' && Boolean(task?.errorMessage?.startsWith('Bloqueada:'));
+
+export const isTaskWaitingBattery = (task) =>
+  task?.status === 'init' && Boolean(task?.errorMessage?.startsWith('Esperando batería'));
+
+/**
+ * Single visual status resolver for a GCS task across all views (TaskTrackingRow,
+ * MissionControlCard, DeviceRow, StatusCard, DeviceHeader, TelemetryGrid).
+ */
+export const effectiveTaskStyle = (task, { paused = false, linkLost = false } = {}) => {
+  const anomalies = task?.anomalies ?? [];
+  if (linkLost || anomalies.includes('LINK_LOST')) return LINK_LOST_STYLE;
+  if (anomalies.length > 0) return ANOMALY_STYLE;
+  if (paused) return PAUSED_STYLE;
+  if (isTaskBlocked(task)) return BLOCKED_STYLE;
+  if (isTaskWaitingBattery(task)) return BATTERY_WAIT_STYLE;
+  return taskStyle(task?.status);
+};

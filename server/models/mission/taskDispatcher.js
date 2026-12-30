@@ -7,6 +7,7 @@ import {
   TASK_TERMINAL_STATUS,
   TASK_FAILED_STATUS,
 } from '../../config/status.js';
+import { MISSION_LINK_LOSS_TIMEOUT_MS } from '../../config/config.js';
 import { missionModel } from './mission.js';
 import { missionSMModel } from './missionSM.js';
 import { readyTasks, descendants } from './taskGraph.js';
@@ -20,8 +21,14 @@ const DEPENDENCY_DONE = [TASK_STATUS.COMPLETED, TASK_STATUS.END];
 // child as pending and dispatch it twice.
 const _queues = new Map();
 
-// Events about a DEVICE (not a task) that make the GCS stop counting on the task it flies.
-const CONTAIN_EVENTS = ['connection_lost', 'battery_low'];
+// Events about a DEVICE (not a task) that immediately contain the task it flies.
+// `connection_lost` is handled separately: long-range / BVLOS missions routinely lose radio link
+// temporarily and reconnect when re-entering range, so running tasks stay alive unless
+// `MISSION_LINK_LOSS_TIMEOUT_MS > 0` expires without `connection_restored`.
+const IMMEDIATE_CONTAIN_EVENTS = ['battery_low'];
+
+// Pending link-loss containment timers keyed by deviceId (only used when linkLossTimeoutMs > 0).
+const _linkLossTimers = new Map();
 
 // Tasks the dispatcher itself closed because of such an event. Their dependents are BLOCKED (left in `init`
 // with the reason) instead of skipped: a person may still decide what to do with the mission. In memory on
@@ -36,12 +43,33 @@ const BATTERY_WAIT_PREFIX = 'Esperando batería';
 const toGraph = (tasks) => tasks.map((t) => ({ task_id: t.taskKey, depends_on: t.dependsOn ?? [], device: t.deviceId }));
 
 export class taskDispatcher {
+  static linkLossTimeoutMs = MISSION_LINK_LOSS_TIMEOUT_MS;
+
   /** Call once at server startup (see server.js). */
   static init() {
     eventBus.onSafe(EVENTS.TASK_UPDATED, (task) => this._onTaskUpdated(task));
     eventBus.onSafe(EVENTS.TASK_DEVICE_RELEASED, ({ deviceId }) => this._onDeviceReleased(deviceId));
     eventBus.onSafe(EVENTS.EVENT_CREATED, (event) => this._onDeviceEvent(event));
     eventBus.onSafe(EVENTS.POSITION_UPDATED, (positions) => this._onPositions(positions));
+  }
+
+  static _clearLinkLossTimer(deviceId) {
+    const timer = _linkLossTimers.get(deviceId);
+    if (timer) {
+      clearTimeout(timer);
+      _linkLossTimers.delete(deviceId);
+    }
+  }
+
+  static _containDeviceTask(deviceId, event) {
+    const reason = event.attributes?.message ?? event.type;
+    const message = `Tarea detenida por ${event.type}: ${reason}`;
+    const taskId = missionSMModel.holdDeviceTask({ deviceId, message });
+    // Marked right after `holdDeviceTask` and before any await: the task's ERROR (TASK_UPDATED) comes later.
+    if (taskId != null) {
+      _contained.add(taskId);
+      logger.warn(`Dispatcher: ${message} (task id=${taskId}, device ${deviceId})`);
+    }
   }
 
   // A device with a task held for its battery reported again (a new battery, or charging): look again.
@@ -67,19 +95,35 @@ export class taskDispatcher {
   }
 
   /**
-   * Contain and tell, never re-plan: a device that lost its link or its battery gets the task it flies closed
-   * as ERROR with the reason, and the tasks that depend on it wait (blocked). Other devices' tasks are not touched.
-   * Deciding what happens next is a person's (or the LLM's) call.
+   * Contain and tell, never re-plan:
+   * - `battery_low`: closes the task in flight as ERROR immediately and blocks its dependents.
+   * - `connection_lost`: keeps the running task alive by default (`linkLossTimeoutMs === 0`) so
+   *   long-range missions reconnect seamlessly on `connection_restored`; when `linkLossTimeoutMs > 0`,
+   *   contains after that grace period unless `connection_restored` cancels the timer first.
    */
   static _onDeviceEvent(event) {
-    if (!CONTAIN_EVENTS.includes(event?.type) || event.deviceId == null) return;
-    const reason = event.attributes?.message ?? event.type;
-    const message = `Tarea detenida por ${event.type}: ${reason}`;
-    const taskId = missionSMModel.holdDeviceTask({ deviceId: event.deviceId, message });
-    // Marked right after `holdDeviceTask` and before any await: the task's ERROR (TASK_UPDATED) comes later.
-    if (taskId != null) {
-      _contained.add(taskId);
-      logger.warn(`Dispatcher: ${message} (task id=${taskId}, device ${event.deviceId})`);
+    if (event?.deviceId == null) return;
+    if (IMMEDIATE_CONTAIN_EVENTS.includes(event.type)) {
+      this._containDeviceTask(event.deviceId, event);
+      return;
+    }
+    if (event.type === 'connection_restored') {
+      this._clearLinkLossTimer(event.deviceId);
+      return;
+    }
+    if (event.type === 'connection_lost') {
+      this._clearLinkLossTimer(event.deviceId);
+      if (!(this.linkLossTimeoutMs > 0)) {
+        if (missionSMModel.deviceHasActorInFlight(event.deviceId)) {
+          logger.info(`Dispatcher: link lost for device ${event.deviceId} mid-mission; keeping task alive for reconnect`);
+        }
+        return;
+      }
+      const timer = setTimeout(() => {
+        _linkLossTimers.delete(event.deviceId);
+        this._containDeviceTask(event.deviceId, event);
+      }, this.linkLossTimeoutMs).unref();
+      _linkLossTimers.set(event.deviceId, timer);
     }
   }
 
@@ -109,6 +153,7 @@ export class taskDispatcher {
 
   // A device freed by one mission may be what another task (of any mission) waits for.
   static async _onDeviceReleased(deviceId) {
+    this._clearLinkLossTimer(deviceId);
     const waiting = await missionModel.getTasks({ deviceId, status: TASK_STATUS.INIT });
     const missionIds = [...new Set(waiting.map((t) => t.missionId))];
     await Promise.all(missionIds.map((id) => this.dispatchReady(id)));

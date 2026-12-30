@@ -63,7 +63,7 @@ export function flightHoldReason(attributes) {
 export const px4ArmState = (code) => PX4_ARM[code] ?? ARM_STATE.UNKNOWN;
 export const px4FlightMode = (code) => PX4_MODE[code] ?? FLIGHT_MODE.OTHER;
 
-// ─── PX4 muav_state_machine/UAVState.landed_state (MAV_LANDED_STATE) ───────────
+// ─── MAV_LANDED_STATE (MAVLink EXTENDED_SYS_STATE.landed_state) ───────────────
 
 const PX4_PHASE = [
   FLIGHT_PHASE.UNKNOWN,
@@ -74,6 +74,19 @@ const PX4_PHASE = [
 ];
 
 export const px4FlightPhase = (code) => PX4_PHASE[code] ?? FLIGHT_PHASE.UNKNOWN;
+
+// ─── MAV_MISSION_STATE (MAVLink MISSION_CURRENT.mission_state) ────────────────
+// 0 UNKNOWN, 1 NO_MISSION, 2 NOT_STARTED, 3 ACTIVE, 4 PAUSED, 5 COMPLETE.
+// COMPLETE maps to IDLE: the onboard mission finished and is no longer executing.
+const MAV_MISSION_EXEC_STATE = {
+  1: MISSION_EXEC_STATE.IDLE,
+  2: MISSION_EXEC_STATE.PREPARED,
+  3: MISSION_EXEC_STATE.RUNNING,
+  4: MISSION_EXEC_STATE.PAUSED,
+  5: MISSION_EXEC_STATE.IDLE,
+};
+
+export const mavlinkMissionExecState = (code) => MAV_MISSION_EXEC_STATE[code] ?? MISSION_EXEC_STATE.UNKNOWN;
 
 // ─── PX4 px4_msgs/msg/VehicleCommandAck.result (MAV_RESULT) ────────────────────
 
@@ -307,30 +320,3 @@ const DJI_WPV2_STOP_REASON = {
 };
 
 export const djiWaypointV2StopReason = (code) => DJI_WPV2_STOP_REASON[code] ?? MISSION_STOP_REASON.UNKNOWN;
-
-// ─── CATEC state_machine (std_msgs/String) ─────────────────────────────────────
-// Free text from the CATEC state machine. Only the phase is known: it says nothing about arming.
-
-const CATEC_PHASE = {
-  STOPED: FLIGHT_PHASE.ON_GROUND,
-  'ON GROUND': FLIGHT_PHASE.ON_GROUND,
-  TAKEOFF: FLIGHT_PHASE.TAKEOFF,
-  HOVER: FLIGHT_PHASE.IN_AIR,
-  'IN AIR': FLIGHT_PHASE.IN_AIR,
-  LANDING: FLIGHT_PHASE.LANDING,
-};
-
-export const catecFlightState = (text) => ({
-  flightPhase: CATEC_PHASE[String(text ?? '').toUpperCase()] ?? FLIGHT_PHASE.UNKNOWN,
-});
-
-// ─── muav_state_machine/UAVState.landed_state ──────────────────────────────────
-// The code means whatever the airframe it comes from means; `airframe_type` is data in the
-// message, not a category name.
-
-/** @returns {{armState?: string, flightPhase: string}} */
-export function landedStateOf(airframe, code) {
-  if (airframe === 'dji') return djiFlightStatus(code);
-  if (airframe === 'catec') return catecFlightState(code);
-  return { flightPhase: px4FlightPhase(code) };
-}

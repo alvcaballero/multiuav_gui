@@ -2,7 +2,35 @@ import { eventsController } from '../../controllers/events.js';
 import { logger } from '../../common/logger.js';
 import { eventBus, EVENTS } from '../../common/eventBus.js';
 import { deviceModelsModel } from '../deviceModels/deviceModels.js';
+import { ARM_STATE, FLIGHT_MODE, FLIGHT_PHASE } from '../../config/status.js';
 import { applyPatch, createDefaultPosition } from './positionReducers.js';
+
+// Session-volatile flight and mission attributes that must NOT be resurrected from PositionHistory on startup:
+// a powered-off device hydrated from yesterday's flight must keep its map position without looking IN_AIR / ARMED.
+const VOLATILE_HYDRATE_KEYS = [
+  'localOrigin',
+  'armState',
+  'flightMode',
+  'flightModeRaw',
+  'flightPhase',
+  'flightPhaseRaw',
+  'vtolState',
+  'vtolStateRaw',
+  'failsafe',
+  'flightCheck',
+  'controlSource',
+  'controlSourceRaw',
+  'controlAuthority',
+  'missionExecState',
+  'missionExecStateRaw',
+  'missionExecWp',
+  'missionExecSpeed',
+  'missionEvents',
+  'commandAcks',
+  'wp_reached',
+  'mission_state',
+  'uav_state',
+];
 
 const positions = {};
 const camera = {};
@@ -99,8 +127,14 @@ export class positionsModel {
     for (const row of rows) {
       if (!row || row.deviceId === undefined || row.deviceId === null) continue;
       if (positions[row.deviceId] !== undefined) continue; // ya hay dato vivo
-      // El origen del EKF es de la sesión anterior del device: solo vale el que él reporte.
-      const { localOrigin: _stale, ...attributes } = row.attributes || {};
+      // Session-volatile flight/mission states (and EKF localOrigin) belong to the previous session:
+      // restore the last map position cleanly while resetting live vehicle state to UNKNOWN.
+      const attributes = { ...(row.attributes || {}) };
+      for (const key of VOLATILE_HYDRATE_KEYS) delete attributes[key];
+      attributes.armState = ARM_STATE.UNKNOWN;
+      attributes.flightMode = FLIGHT_MODE.UNKNOWN;
+      attributes.flightPhase = FLIGHT_PHASE.UNKNOWN;
+      attributes.wp_reached = null;
       positions[row.deviceId] = {
         deviceId: row.deviceId,
         latitude: row.latitude ?? undefined,

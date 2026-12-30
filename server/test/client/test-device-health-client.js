@@ -43,7 +43,7 @@ describe('deviceHealthStatus', () => {
     assert.match(slotWarn.reasons[0], /battery: stale/);
   });
 
-  test('red on offline or low battery and preserves all reasons', () => {
+  test('red on offline, failsafe, emergency, or low battery', () => {
     const low = deviceHealthStatus(
       { status: 'online', telemetry: { position: 'stale' } },
       { attributes: { batteryLevel: 12 } }
@@ -51,9 +51,19 @@ describe('deviceHealthStatus', () => {
     assert.equal(low.level, 'error');
     assert.equal(low.reasons.length, 2);
 
-    const offline = deviceHealthStatus({ status: 'offline', telemetry: {} }, null);
+    const failsafe = deviceHealthStatus(
+      { status: 'online', telemetry: {} },
+      { attributes: { batteryLevel: 85, failsafe: true, flightMode: 'EMERGENCY' } }
+    );
+    assert.equal(failsafe.level, 'error');
+    assert.deepEqual(failsafe.reasons, ['Failsafe active', 'Emergency mode']);
+
+    const offline = deviceHealthStatus(
+      { status: 'offline', telemetry: { position: 'stale' } },
+      { attributes: { batteryLevel: 10, failsafe: true } }
+    );
     assert.equal(offline.level, 'error');
-    assert.match(offline.reasons[0], /offline/i);
+    assert.deepEqual(offline.reasons, ['Device offline']);
   });
 });
 

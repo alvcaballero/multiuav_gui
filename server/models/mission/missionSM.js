@@ -4,6 +4,7 @@ import { missionController } from '../../controllers/mission.js';
 import { missionLogger as logger } from '../../common/logger.js';
 import { eventBus, EVENTS } from '../../common/eventBus.js';
 import { MISSION_STOP_REASON } from '../../config/status.js';
+import { positionsModel } from '../positions/positions.js';
 
 const listSM = {}; // state-machine actors keyed by taskId (a device can run several tasks per mission)
 
@@ -25,6 +26,7 @@ export class missionSMModel {
       // END lingers a few seconds before the actor is deleted; the device is free from here.
       if (state.value === 'END' && !released) {
         released = true;
+        positionsModel.updatePosition({ deviceId: uavId, wp_reached: null }).catch(() => {});
         eventBus.emitSafe(EVENTS.TASK_DEVICE_RELEASED, { deviceId: uavId, missionId, taskId });
       }
     });

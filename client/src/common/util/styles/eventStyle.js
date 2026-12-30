@@ -14,6 +14,7 @@ const EVENT_COLORS = {
 const TYPE_SEVERITY = {
   battery_low: 'warning',
   connection_lost: 'error',
+  connection_restored: 'success',
 };
 
 /** The severity (error | warning | info | success) of an event type. */

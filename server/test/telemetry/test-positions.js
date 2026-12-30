@@ -56,9 +56,7 @@ describe('updatePosition: entry and defaults', () => {
         gimbal: null,
         obstacle_info: [100, 100, 100, 100, 100, 100],
         takeoff_height: 400,
-        mission_state: 'Ready',
         wp_reached: null,
-        uav_state: 'OK',
         armState: 'UNKNOWN',
         flightMode: 'UNKNOWN',
         flightPhase: 'UNKNOWN',
@@ -332,32 +330,73 @@ describe('command ACK queue (attributes.commandAcks)', () => {
   });
 });
 
-describe('updatePosition: mission block and flight phase are independent', () => {
-  test('uav_state writes the whole mission block', async () => {
-    const pos = await update(newId(), { uav_state: 'ok', mission_state: '1', wp_reached: '3' });
-    assert.equal(pos.attributes.mission_state, '1');
-    assert.equal(pos.attributes.wp_reached, '3');
-    assert.equal(pos.attributes.uav_state, 'ok');
+describe('updatePosition: wp_reached and flight phase are independent', () => {
+  test('wp_reached writes independently without legacy uav_state/mission_state', async () => {
+    const pos = await update(newId(), { wp_reached: 3 });
+    assert.equal(pos.attributes.wp_reached, 3);
+    assert.equal(pos.attributes.mission_state, undefined);
+    assert.equal(pos.attributes.uav_state, undefined);
   });
 
-  test('a mission block without flightPhase keeps the phase it already had', async () => {
+  test('wp_reached without flightPhase keeps the phase it already had', async () => {
     const id = newId();
-    assert.equal((await update(id, { uav_state: 'ok', mission_state: '0', wp_reached: '0' })).attributes.flightPhase, FLIGHT_PHASE.UNKNOWN);
+    assert.equal((await update(id, { wp_reached: 0 })).attributes.flightPhase, FLIGHT_PHASE.UNKNOWN);
 
     await update(id, { flightPhase: FLIGHT_PHASE.IN_AIR });
-    const pos = await update(id, { uav_state: 'ok', mission_state: '1', wp_reached: '4' });
+    const pos = await update(id, { wp_reached: 4 });
     assert.equal(pos.attributes.flightPhase, FLIGHT_PHASE.IN_AIR);
-    assert.equal(pos.attributes.mission_state, '1');
-    assert.equal(pos.attributes.wp_reached, '4');
+    assert.equal(pos.attributes.wp_reached, 4);
   });
 
-  test('flightPhase alone leaves the mission block (and uav_state) alone', async () => {
+  test('flightPhase alone leaves wp_reached alone', async () => {
     const pos = await update(newId(), { flightPhase: FLIGHT_PHASE.IN_AIR, flightPhaseRaw: 2 });
     assert.equal(pos.attributes.flightPhase, FLIGHT_PHASE.IN_AIR);
     assert.equal(pos.attributes.flightPhaseRaw, 2);
-    assert.equal(pos.attributes.uav_state, 'OK');
-    assert.equal(pos.attributes.mission_state, 'Ready');
     assert.equal(pos.attributes.wp_reached, null);
+  });
+
+  test('hydrate restores map position but resets volatile flight and mission states', () => {
+    const id = newId();
+    const count = positionsModel.hydrate([
+      {
+        deviceId: id,
+        latitude: 37.2,
+        longitude: -6.7,
+        altitude: 42,
+        course: 90,
+        speed: 5,
+        deviceTime: '2026-01-01T10:00:00.000Z',
+        attributes: {
+          batteryLevel: 72,
+          home: [37.2, -6.7, 10],
+          localOrigin: [37.2, -6.7, 10],
+          armState: 'ARMED',
+          flightPhase: 'IN_AIR',
+          flightMode: 'RTL',
+          vtolState: 'FW',
+          failsafe: true,
+          missionExecState: 'RUNNING',
+          wp_reached: 4,
+          mission_state: 'running',
+          uav_state: 'ok',
+        },
+      },
+    ]);
+    assert.equal(count, 1);
+    const pos = positionsModel.getByDeviceId(id);
+    assert.equal(pos.latitude, 37.2);
+    assert.equal(pos.attributes.batteryLevel, 72);
+    assert.deepEqual(pos.attributes.home, [37.2, -6.7, 10]);
+    assert.equal(pos.attributes.localOrigin, undefined);
+    assert.equal(pos.attributes.armState, 'UNKNOWN');
+    assert.equal(pos.attributes.flightPhase, 'UNKNOWN');
+    assert.equal(pos.attributes.flightMode, 'UNKNOWN');
+    assert.equal(pos.attributes.vtolState, undefined);
+    assert.equal(pos.attributes.failsafe, undefined);
+    assert.equal(pos.attributes.missionExecState, undefined);
+    assert.equal(pos.attributes.wp_reached, null);
+    assert.equal(pos.attributes.mission_state, undefined);
+    assert.equal(pos.attributes.uav_state, undefined);
   });
 });
 

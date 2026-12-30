@@ -32,7 +32,7 @@ import { rawTap } from './models/inspect/rawTap.js';
 import { telemetryWatchdog } from './models/inspect/telemetryWatchdog.js';
 import { radioLinkMonitor } from './models/radio/radioLinkMonitor.js';
 import { hostPingMonitor } from './models/radio/hostPingMonitor.js';
-import { DevicesModel } from './models/devices.js';
+import { DevicesModel, deviceHealthMonitor } from './models/devices.js';
 import { eventsController } from './controllers/events.js';
 import { initWebsocketController } from './controllers/websocket.js';
 import { setupRoutes } from './routes/index.js';
@@ -244,7 +244,19 @@ if (MqttEnable) {
 }
 if (MavlinkEnable) {
   try {
-    initMavlinkServer(MavlinkLinks);
+    const mavlink = initMavlinkServer(MavlinkLinks);
+    // Sync MAVLink 5 s heartbeat presence directly into DeviceHealthMonitor (same role as MQTT LWT).
+    const syncMavlinkPresence = async (vehicle, online) => {
+      try {
+        const matches = (await DevicesModel.getBySystemId(vehicle.sysid)) ?? [];
+        if (matches.length !== 1) return;
+        await deviceHealthMonitor.setPresence(matches[0].id, online);
+      } catch (err) {
+        logger.error(`MAVLink presence sync sysid ${vehicle.sysid}: ${err.message}`);
+      }
+    };
+    mavlink.on('offline', (v) => syncMavlinkPresence(v, false));
+    mavlink.on('online', (v) => syncMavlinkPresence(v, true));
   } catch (err) {
     // A bad MAVLINK_LINKS must not take the whole GCS down.
     logger.error(`MAVLink disabled: ${err.message}`);

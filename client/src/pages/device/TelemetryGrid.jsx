@@ -5,9 +5,12 @@ import {
   armLabel,
   isAbnormalStop,
   missionEventLabel,
-  missionExecLabel,
+  modeLabel,
   phaseLabel,
+  vtolLabel,
 } from '../../common/util/vehicleState';
+import { reconcileDeviceState } from '../../common/util/deviceState';
+import { effectiveTaskStyle } from '../../common/util/styles/missionStatus';
 import { homeVector } from '../../common/util/homeGeometry';
 import { batterySeverity } from '../../common/util/deviceHealth';
 
@@ -96,17 +99,93 @@ const batteryColor = (theme, level) => {
 };
 
 // Only what the GCS actually receives: cells for data the device doesn't publish show "—".
-const TelemetryGrid = ({ position }) => {
+const TelemetryGrid = ({ device, position, missionInfo, paused }) => {
   const { classes, theme } = useStyles();
   const a = position?.attributes ?? {};
+  const reconciled = reconcileDeviceState(device, position, missionInfo);
   const home = a.home;
   const relAltitude = home && position?.altitude != null ? position.altitude - home[2] : null;
   const toHome = homeVector(position, home);
   const gimbal = Array.isArray(a.gimbal) ? a.gimbal : null;
-  // What the vehicle says about the mission it holds (DJI WaypointV2), when it says it: it wins over
-  // the GCS-side mission_state, which a PSDK vehicle never reports.
-  const missionExec = missionExecLabel(a.missionExecState);
   const missionEvents = (a.missionEvents ?? []).slice(0, EVENTS_SHOWN);
+
+  const flightCell = (() => {
+    if (reconciled.online) {
+      const phase = phaseLabel(a.flightPhase);
+      const arm = armLabel(a.armState);
+      const mode = modeLabel(a.flightMode);
+      const vtol = vtolLabel(a.vtolState);
+      return {
+        label: 'Flight',
+        value: reconciled.failsafe ? reconciled.primaryStatus.text : (phase ?? arm ?? '—'),
+        color: reconciled.failsafe ? theme.palette.error.main : undefined,
+        sub: [
+          reconciled.failsafe ? phase : null,
+          phase || reconciled.failsafe ? arm : null,
+          mode,
+          vtol,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      };
+    }
+    if (reconciled.linkLostInMission) {
+      return {
+        label: 'Flight',
+        value: 'Signal lost',
+        color: theme.palette.warning.main,
+        sub: reconciled.lastKnownSummary
+          ? `Last: ${reconciled.lastKnownSummary}`
+          : 'Waiting reconnect',
+      };
+    }
+    return {
+      label: 'Flight',
+      value: 'Offline',
+      color: theme.palette.error.main,
+      sub: '',
+    };
+  })();
+
+  const missionCell = (() => {
+    const m = reconciled.missionSummary;
+    if (m?.source === 'gcs') {
+      const style = effectiveTaskStyle(m.task, {
+        paused: paused ?? m.paused,
+        linkLost: m.linkLost,
+      });
+      const wpSub =
+        m.task.totalWp > 0
+          ? `WP ${Math.min(m.task.currentWp ?? 0, m.task.totalWp)}/${m.task.totalWp}`
+          : null;
+      const vehicleSub = m.discrepancy
+        ? m.discrepancy
+        : m.vehicleExecLabel
+          ? `vehicle: ${m.vehicleExecLabel}`
+          : null;
+      return {
+        label: 'Mission',
+        value: style.label,
+        color: style.color,
+        sub: [wpSub, vehicleSub].filter(Boolean).join(' · '),
+      };
+    }
+    if (m?.source === 'onboard') {
+      return {
+        label: 'Mission',
+        value: m.vehicleExecLabel,
+        color: theme.palette.warning.main,
+        sub: [
+          'Onboard',
+          a.missionExecWp != null ? `wp ${a.missionExecWp}` : null,
+          a.missionExecSpeed != null ? `${fixed(a.missionExecSpeed)} m/s` : null,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      };
+    }
+    return { label: 'Mission', value: '—', sub: '' };
+  })();
 
   const cells = [
     {
@@ -127,7 +206,10 @@ const TelemetryGrid = ({ position }) => {
       value: fixed(a.batteryLevel, 0),
       unit: '%',
       sub: '',
-      color: a.batteryLevel != null ? batteryColor(theme, a.batteryLevel) : undefined,
+      color:
+        reconciled.online && a.batteryLevel != null
+          ? batteryColor(theme, a.batteryLevel)
+          : undefined,
     },
     {
       label: 'To home',
@@ -141,18 +223,8 @@ const TelemetryGrid = ({ position }) => {
       unit: '°',
       sub: gimbal ? `pitch · yaw ${fixed(gimbal[2], 0)}°` : '',
     },
-    { label: 'Flight', value: phaseLabel(a.flightPhase) ?? '—', sub: armLabel(a.armState) ?? '' },
-    missionExec
-      ? {
-          label: 'Mission',
-          value: missionExec,
-          sub: `wp ${a.missionExecWp ?? '—'} · ${fixed(a.missionExecSpeed)} m/s`,
-        }
-      : {
-          label: 'Mission',
-          value: a.mission_state ?? '—',
-          sub: a.wp_reached != null ? `wp ${a.wp_reached}` : '',
-        },
+    flightCell,
+    missionCell,
   ];
 
   return (
@@ -162,7 +234,7 @@ const TelemetryGrid = ({ position }) => {
           Telemetry
         </Typography>
         <Typography variant="caption" color="textSecondary">
-          {position?.deviceTime ? dayjs(position.deviceTime).format('HH:mm:ss') : '—'}
+          {reconciled.lastUpdate ? dayjs(reconciled.lastUpdate).format('HH:mm:ss') : '—'}
         </Typography>
       </div>
       <div className={classes.grid}>

@@ -7,6 +7,7 @@ export const EVENT_TYPE = z.enum([
   'emergency',
   'battery_low',
   'connection_lost',
+  'connection_restored',
   'mission_start',
   'mission_end',
   'error',

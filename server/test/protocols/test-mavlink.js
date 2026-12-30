@@ -1118,7 +1118,33 @@ describe('MavlinkServer: mission upload and progress', () => {
   test('loading a mission resets wp_reached, so the previous mission cannot advance the new task', async () => {
     const { upload, updates } = vehicle();
     await upload();
-    assert.deepEqual(updates.at(-1), { deviceId: 7, uav_state: 'ok', mission_state: 'loaded', wp_reached: 0 });
+    assert.deepEqual(updates.at(-1), { deviceId: 7, wp_reached: 0 });
+  });
+
+  test('MISSION_CURRENT updates canonical missionExecState and recovers missed wp_reached after reconnect', async () => {
+    const { upload, feed, updates } = vehicle();
+    await upload();
+    updates.length = 0;
+
+    // Simulate reconnecting after flying past wp 0 (seq 0) and wp 1 (seq 3), now heading to wp 2 (seq 7)
+    const mc = new common.MissionCurrent();
+    mc.seq = 7;
+    mc.missionState = common.MissionState.ACTIVE;
+    feed(mc, 1);
+
+    const last = updates.at(-1);
+    assert.equal(last.deviceId, 7);
+    assert.equal(last.missionExecState, 'RUNNING');
+    assert.equal(last.missionExecStateRaw, common.MissionState.ACTIVE);
+    assert.equal(last.missionExecWp, 7);
+    assert.equal(last.wp_reached, 2);
+
+    // Pausing on the autopilot surfaces as PAUSED
+    const paused = new common.MissionCurrent();
+    paused.seq = 7;
+    paused.missionState = common.MissionState.PAUSED;
+    feed(paused, 1);
+    assert.equal(updates.at(-1).missionExecState, 'PAUSED');
   });
 
   test('MISSION_ITEM_REACHED becomes wp_reached (count of waypoints), extra items do not', async () => {
@@ -1145,6 +1171,7 @@ describe('MavlinkServer: mission upload and progress', () => {
     assert.deepEqual(updates.map((u) => u.wp_reached), [1, 2, 3]);
     feed(heartbeat({ baseMode: 29 }), 1);
     assert.equal(finished.length, 1);
+    assert.equal(updates.at(-1).wp_reached, null, 'finished mission clears wp_reached');
   });
 
   test('land at the end: finished only once the vehicle is down and disarmed', async () => {

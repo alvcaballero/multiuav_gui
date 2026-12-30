@@ -1,11 +1,17 @@
 import { z } from 'zod';
-import { ARM_STATE as ARM, FLIGHT_PHASE as PHASE, FLIGHT_MODE as MODE } from '../../config/status.js';
+import {
+  ARM_STATE as ARM,
+  FLIGHT_PHASE as PHASE,
+  FLIGHT_MODE as MODE,
+  VTOL_STATE as VTOL,
+  MISSION_EXEC_STATE as MISSION_EXEC,
+} from '../../config/status.js';
 
-export const UAV_STATE = z.enum(['OK', 'WARNING', 'ERROR', 'CRITICAL']);
 export const ARM_STATE = z.enum(Object.values(ARM));
 export const FLIGHT_PHASE = z.enum(Object.values(PHASE));
 export const FLIGHT_MODE = z.enum(Object.values(MODE));
-export const MISSION_STATE = z.enum(['Ready', 'Running', 'Paused', 'Completed', 'Error']);
+export const VTOL_STATE = z.enum(Object.values(VTOL));
+export const MISSION_EXEC_STATE = z.enum(Object.values(MISSION_EXEC));
 export const ALARM_STATE = z.enum(['None', 'threat', 'confirm', 'UNDEFINED']);
 
 export const GimbalSchema = z.object({
@@ -24,16 +30,17 @@ export const ObstacleInfoSchema = z.object({
 });
 
 export const PositionAttributesSchema = z.object({
-  batteryLevel: z.number().default(0),
-  gimbal: z.array(z.number()).default([0, 0, 0]),
-  obstacle_info: z.array(z.number()).default([0, 0, 0, 0, 0, 0]),
+  batteryLevel: z.number().nullable().default(null),
+  gimbal: z.array(z.number().nullable()).nullable().default(null),
+  obstacle_info: z.array(z.number()).default([100, 100, 100, 100, 100, 100]),
   takeoff_height: z.number().default(400),
-  mission_state: MISSION_STATE.default('Ready'),
-  wp_reached: z.number().default(0),
-  uav_state: UAV_STATE.default('OK'),
+  wp_reached: z.number().nullable().default(null),
   armState: ARM_STATE.default(ARM.UNKNOWN),
   flightPhase: FLIGHT_PHASE.default(PHASE.UNKNOWN),
   flightMode: FLIGHT_MODE.default(MODE.UNKNOWN),
+  vtolState: VTOL_STATE.optional(),
+  failsafe: z.boolean().optional(),
+  missionExecState: MISSION_EXEC_STATE.optional(),
   alarm: ALARM_STATE.default('UNDEFINED'),
   home: z.array(z.number()).optional(),
   localOrigin: z.array(z.number()).optional(),

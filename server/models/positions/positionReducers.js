@@ -57,9 +57,7 @@ import { BATTERY_LOW_PERCENT, BATTERY_LOW_RESET_MARGIN } from '../../config/conf
  * @property {number} [missionExecSpeed] - m/s, the mission's own speed
  * @property {{kind:string, raw:number, stamp:number, reason?:string, reasonRaw?:number, wp?:number, allDone?:boolean}} [missionEvent]
  *   - MISSION_EVENT; a repeat of the last ones (same raw + stamp) is dropped
- * @property {string} [uav_state] - with `mission_state`, `wp_reached`
- * @property {string} [mission_state]
- * @property {string} [wp_reached]
+ * @property {number|null} [wp_reached] - reached waypoint count reported by the autopilot/protocol
  * @property {ArrayLike<number>} [sensors_humidity] - six channels, see HUMIDITY_CHANNELS
  * @property {number|boolean} [threat] - 2 = threat, 3 = confirmed, anything else clears
  */
@@ -88,9 +86,7 @@ export function createDefaultPosition(deviceId) {
       gimbal: null,
       obstacle_info: [100, 100, 100, 100, 100, 100],
       takeoff_height: 400,
-      mission_state: 'Ready',
       wp_reached: null,
-      uav_state: 'OK',
       armState: ARM_STATE.UNKNOWN,
       flightMode: FLIGHT_MODE.UNKNOWN,
       flightPhase: FLIGHT_PHASE.UNKNOWN,
@@ -378,11 +374,9 @@ export const REDUCERS = [
     },
   },
   {
-    when: (p) => has(p, 'uav_state'),
+    when: (p) => has(p, 'wp_reached'),
     apply: (pos, p) => {
-      pos.attributes.mission_state = p.mission_state;
       pos.attributes.wp_reached = p.wp_reached;
-      pos.attributes.uav_state = p.uav_state;
     },
   },
   {

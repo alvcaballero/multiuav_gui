@@ -3,7 +3,7 @@ import { devicesController } from '../../controllers/devices.js';
 import { positionsController } from '../../controllers/positions.js';
 import { categoryModel } from '../category.js';
 import { deviceModelsModel } from '../deviceModels/deviceModels.js';
-import { vehicleTypeOfMavType } from '../vehicleStates.js';
+import { mavlinkMissionExecState, vehicleTypeOfMavType } from '../vehicleStates.js';
 import { decodeMsg } from '../msgDecode.js';
 import { rawTap } from '../inspect/rawTap.js';
 import { telemetryWatchdog } from '../inspect/telemetryWatchdog.js';
@@ -351,7 +351,7 @@ export class MavlinkServer extends EventEmitter {
           logger.info(`MAVLink: mission of ${items.length} items (${descriptor.wpSeqs.length} waypoints) loaded on sysid ${v.sysid}`);
           // The previous mission's wp_reached is still cached: with a longer new route
           // missionSignals would jump the new task to it before it flew. 0 = nothing reached.
-          this.positions.updatePosition({ deviceId: device.id, uav_state: 'ok', mission_state: 'loaded', wp_reached: 0 });
+          this.positions.updatePosition({ deviceId: device.id, wp_reached: 0 });
           return up.finish({ state: 'success', msg: `mission loaded: ${items.length} items` });
         }
         clearTimeout(up.timer);
@@ -414,7 +414,7 @@ export class MavlinkServer extends EventEmitter {
     if (index !== m.reachedIndex) {
       m.reachedIndex = index;
       // wp_reached counts reached waypoints (missionSignals jumps the task to it): index + 1.
-      this.positions.updatePosition({ deviceId: m.deviceId, uav_state: 'ok', mission_state: 'running', wp_reached: index + 1 });
+      this.positions.updatePosition({ deviceId: m.deviceId, wp_reached: index + 1 });
     }
     if (index === m.wpSeqs.length - 1 && !m.reachedLast) {
       m.reachedLast = true;
@@ -439,10 +439,47 @@ export class MavlinkServer extends EventEmitter {
   _finishMission(v) {
     const m = v.mission;
     v.mission = null;
+    this.positions.updatePosition({ deviceId: m.deviceId, wp_reached: null });
     logger.info(`MAVLink: ${m.deviceName} (sysid ${v.sysid}) finished its mission`);
     Promise.resolve((this._missions ?? missionController).deviceFinishMission({ name: m.deviceName, id: m.deviceId })).catch((err) =>
       logger.error(`MAVLink: finishing the mission of ${m.deviceName}: ${err.message}`)
     );
+  }
+
+  // Translates MAV_MISSION_STATE into the canonical `missionExecState` (same vocabulary as DJI PSDK)
+  // and recovers waypoint progress if MISSION_ITEM_REACHED packets were missed during a link loss:
+  // `seq` is the item the vehicle is heading to, so any waypoint strictly before `seq` is already passed.
+  _onMissionCurrent(v, msg) {
+    const state = msg.missionState;
+    const prev = v.missionCurrent;
+    v.missionCurrent = { state, seq: msg.seq, at: this.now() };
+
+    const patch = {};
+    if (state != null && state !== MISSION_STATE.UNKNOWN && (prev?.state !== state || prev?.seq !== msg.seq)) {
+      patch.missionExecState = mavlinkMissionExecState(state);
+      patch.missionExecStateRaw = state;
+      if (msg.seq != null) patch.missionExecWp = msg.seq;
+    }
+
+    const m = v.mission;
+    if (m && msg.seq != null) {
+      const passedIndex = m.wpSeqs.findLastIndex((wpSeq) => wpSeq < msg.seq);
+      if (passedIndex > (m.reachedIndex ?? -1)) {
+        m.reachedIndex = passedIndex;
+        patch.wp_reached = passedIndex + 1;
+      }
+    }
+
+    if (Object.keys(patch).length === 0) return;
+    if (m?.deviceId != null) {
+      this.positions.updatePosition({ deviceId: m.deviceId, ...patch });
+      return;
+    }
+    this._deviceFor(v.sysid)
+      .then((device) => {
+        if (device) this.positions.updatePosition({ deviceId: device.id, ...patch });
+      })
+      .catch((err) => logger.error(`MAVLink missionCurrent sysid ${v.sysid}: ${err.message}`));
   }
 
   // ── Commands ──────────────────────────────────────────────────────────────
@@ -558,7 +595,7 @@ export class MavlinkServer extends EventEmitter {
     if (clazz.MSG_NAME === 'STATUSTEXT') this._onStatusText(v, (data ??= decode(packet)));
     if (MISSION_PROTOCOL.has(clazz.MSG_NAME)) this._onMissionMessage(v, clazz.MSG_NAME, (data ??= decode(packet)));
     if (clazz.MSG_NAME === 'MISSION_ITEM_REACHED') this._onItemReached(v, (data ??= decode(packet)).seq);
-    if (clazz.MSG_NAME === 'MISSION_CURRENT') v.missionCurrent = { state: (data ??= decode(packet)).missionState, at: this.now() };
+    if (clazz.MSG_NAME === 'MISSION_CURRENT') this._onMissionCurrent(v, (data ??= decode(packet)));
     if (clazz.MSG_NAME === 'HEARTBEAT') this._checkMissionLanded(v, data);
 
     this._ingest(sysid, clazz, packet, data).catch((err) => logger.error(`MAVLink ingest sysid ${sysid}: ${err.message}`));
