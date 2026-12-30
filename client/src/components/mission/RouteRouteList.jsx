@@ -23,6 +23,7 @@ import {
 } from '@mui/material';
 
 import ExpandMore from '@mui/icons-material/ExpandMore';
+import BatteryChargingFullIcon from '@mui/icons-material/BatteryChargingFull';
 import SelectField from '../../common/components/SelectField';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -38,6 +39,18 @@ import { applyUavTypeDefaults } from '../../store/mission';
 import { useAsyncTask } from '../../reactHelper';
 import { TASK_ACTION_SUGGESTIONS, missionCatalogUrl } from './missionDefaults';
 import { routeMaxSpeed, speedViolation } from '../../common/util/speedProfile';
+import {
+  DEFAULT_BATTERY_PRESETS,
+  batteryChipOf,
+  batteryPercentOfChip,
+  chipsFromRoute,
+  formatBatteryChip,
+  isBatteryChip,
+  parseBatteryInput,
+  routeWaitSummary,
+  splitWaitChips,
+  waitForBatteryOfRoute,
+} from '../../common/util/taskWaitChips';
 import { isSurfaceVehicleType } from '../devices/deviceIdentity';
 
 const useStyles = makeStyles()((theme) => ({
@@ -160,13 +173,31 @@ const AttributeField = ({
 };
 
 // Task-graph fields + route metadata in a compact 2-column grid:
-// Row 1: Route Name + Action, Row 2: Device Name + Interface, Row 3: Depends on.
+// Row 1: Route Name + Action, Row 2: Device Name + Interface, Row 3: Depends on (tasks + optional battery wait).
 // Graph rules (cycles, two unordered tasks on one device) are validated by the server on
 // load; here the UI only offers the OTHER routes, so a task can't depend on itself.
 const RouteFields = ({ route, taskOptions, deviceNames, onChange, disabled }) => {
   const { classes } = useStyles();
   const others = taskOptions.filter((o) => o.id !== route.task_id);
-  const labelOf = (id) => others.find((o) => o.id === id)?.label ?? id;
+  const allowedIds = others.map((o) => o.id);
+  const currentBattery = waitForBatteryOfRoute(route);
+  const batteryOptions = DEFAULT_BATTERY_PRESETS.filter((p) => p !== currentBattery).map(
+    batteryChipOf,
+  );
+  const chipOptions = [...allowedIds, ...batteryOptions];
+  const chipValues = chipsFromRoute(route);
+
+  const labelOf = (token) => {
+    const bat = batteryPercentOfChip(token);
+    if (bat != null) return formatBatteryChip(bat);
+    return others.find((o) => o.id === token)?.label ?? token;
+  };
+
+  const handleWaitChange = (_, nextValues) => {
+    const { depends_on, wait_for } = splitWaitChips(nextValues, allowedIds);
+    onChange('depends_on', depends_on);
+    onChange('wait_for', wait_for);
+  };
 
   return (
     <Box className={classes.routeGrid}>
@@ -223,12 +254,44 @@ const RouteFields = ({ route, taskOptions, deviceNames, onChange, disabled }) =>
       />
       <Autocomplete
         multiple
+        freeSolo
         size="small"
         disabled={disabled}
-        options={others.map((o) => o.id)}
-        value={route.depends_on ?? []}
+        options={chipOptions}
+        value={chipValues}
         getOptionLabel={labelOf}
-        onChange={(_, value) => onChange('depends_on', value)}
+        filterOptions={(options, { inputValue }) => {
+          const query = inputValue.trim().toLowerCase();
+          const filtered = query
+            ? options.filter((opt) => labelOf(opt).toLowerCase().includes(query))
+            : options;
+          const typedBattery = parseBatteryInput(inputValue);
+          if (typedBattery != null) {
+            const custom = batteryChipOf(typedBattery);
+            if (!filtered.includes(custom) && !chipValues.includes(custom)) {
+              return [custom, ...filtered];
+            }
+          }
+          return filtered;
+        }}
+        renderValue={(values, getItemProps) =>
+          values.map((option, i) => {
+            const { key, ...chipProps } = getItemProps({ index: i });
+            const batteryChip = isBatteryChip(option);
+            return (
+              <Chip
+                key={key}
+                size="small"
+                label={labelOf(option)}
+                icon={batteryChip ? <BatteryChargingFullIcon /> : undefined}
+                color={batteryChip ? 'warning' : 'default'}
+                variant={batteryChip ? 'outlined' : 'filled'}
+                {...chipProps}
+              />
+            );
+          })
+        }
+        onChange={handleWaitChange}
         sx={{ gridColumn: '1 / -1' }}
         renderInput={(params) => (
           <TextField
@@ -236,7 +299,7 @@ const RouteFields = ({ route, taskOptions, deviceNames, onChange, disabled }) =>
             label="Depends on"
             variant="outlined"
             size="small"
-            placeholder="Tasks that must finish first"
+            placeholder="Tasks or battery % (e.g. 80%)"
           />
         )}
       />
@@ -508,6 +571,7 @@ const RouteRoutesList = ({
   };
 
   const routeSubtitle = [route.name, route.uav].filter(Boolean).join(' · ');
+  const waitSummary = routeWaitSummary(route);
   const wpCount = route.wp?.length ?? 0;
   const color = routeColor(routeColorKey(route, index));
   const taskHasError = taskProblems.some((p) => p.level === 'error');
@@ -537,7 +601,7 @@ const RouteRoutesList = ({
         </Typography>
         <Typography variant="caption" noWrap sx={{ color: 'text.secondary', minWidth: 0, flex: 1 }}>
           {routeSubtitle}
-          {route.depends_on?.length > 0 && ` ← ${route.depends_on.join(', ')}`}
+          {waitSummary && ` ← ${waitSummary}`}
         </Typography>
         {taskProblems.length > 0 && (
           <Tooltip title={taskProblemSummary}>

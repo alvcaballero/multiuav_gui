@@ -4,11 +4,12 @@ import { Button } from '@mui/material';
 
 import SwipeConfirm from '../../common/components/SwipeConfirm';
 import { isPlanBlock } from '../../common/util/commandRule';
-import { confirmSchedule } from '../../common/util/missionApi';
+import { confirmSchedule, withPreflightOverrides } from '../../common/util/missionApi';
 import { confirmBlock, confirmSnapshot, isApproval } from '../../common/util/scheduleRules';
 import { useNow } from '../../common/util/useNow';
 import { errorsActions, schedulesActions } from '../../store';
 import ProblemsDialog from '../mission/ProblemsDialog';
+import { usePreflightOverrides } from '../mission/usePreflightOverrides';
 import { useShowSchedulePlan } from './useShowSchedulePlan';
 
 const describe = (row, now) => {
@@ -22,7 +23,7 @@ const describe = (row, now) => {
 
 // Mounted while the card is open. It shows the schedule's plan first (the operator confirms what is on screen), and
 // confirms the row as it was when it opened.
-const ScheduleSwipe = ({ id, onClose, onRefused }) => {
+const ScheduleSwipe = ({ id, onClose, onRefused, confirmReplace, confirmLowBattery }) => {
   const dispatch = useDispatch();
   const store = useStore();
   const now = useNow();
@@ -53,7 +54,11 @@ const ScheduleSwipe = ({ id, onClose, onRefused }) => {
       return;
     }
     try {
-      dispatch(schedulesActions.upsertSchedule(await confirmSchedule(id, expected.planId)));
+      const updated = await withPreflightOverrides(
+        (options) => confirmSchedule(id, expected.planId, options),
+        { confirmReplace, confirmLowBattery },
+      );
+      if (updated != null) dispatch(schedulesActions.upsertSchedule(updated));
     } catch (error) {
       if (error.problems?.length) onRefused(error.problems);
       else dispatch(errorsActions.push(error.message));
@@ -86,10 +91,23 @@ const ScheduleSwipe = ({ id, onClose, onRefused }) => {
 
 const ScheduleConfirm = ({ id, onClose }) => {
   const [refused, setRefused] = useState([]);
+  const { confirmLowBattery, confirmReplace, overrideDialogs } = usePreflightOverrides({
+    replaceConfirmLabel: 'Cancel it and confirm',
+  });
 
   return (
     <>
-      {id != null && <ScheduleSwipe key={id} id={id} onClose={onClose} onRefused={setRefused} />}
+      {id != null && (
+        <ScheduleSwipe
+          key={id}
+          id={id}
+          onClose={onClose}
+          onRefused={setRefused}
+          confirmReplace={confirmReplace}
+          confirmLowBattery={confirmLowBattery}
+        />
+      )}
+      {overrideDialogs}
       <ProblemsDialog title="Not confirmed" problems={refused} onClose={() => setRefused([])} />
     </>
   );

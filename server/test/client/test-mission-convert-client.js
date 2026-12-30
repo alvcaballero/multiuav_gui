@@ -65,16 +65,21 @@ describe('client missionConvert: altitude_ref round trip', () => {
     assert.ok(!('notes' in out.wp[1]));
   });
 
-  test('a v4 plan keeps its min_battery through the editor', () => {
+  test('a v4 plan keeps wait_for.battery and normalizes legacy min_battery through the editor', () => {
     const plan = {
       version: '4',
       tasks: [
         { task_id: 'T1', device: 'uav_1', depends_on: [], params: {}, wp },
-        { task_id: 'T2', device: 'uav_1', depends_on: ['T1'], min_battery: 80, params: {}, wp },
+        { task_id: 'T2', device: 'uav_1', depends_on: ['T1'], wait_for: { battery: 80 }, params: {}, wp },
+        { task_id: 'T3', device: 'uav_1', depends_on: ['T2'], min_battery: 75, params: {}, wp },
       ],
     };
-    const [first, second] = routesToTasks(RuteConvert(plan));
+    const [first, second, third] = routesToTasks(RuteConvert(plan));
+    assert.ok(!('wait_for' in first));
     assert.ok(!('min_battery' in first));
-    assert.equal(second.min_battery, 80);
+    assert.deepEqual(second.wait_for, { battery: 80 });
+    assert.ok(!('min_battery' in second));
+    assert.deepEqual(third.wait_for, { battery: 75 });
+    assert.ok(!('min_battery' in third));
   });
 });

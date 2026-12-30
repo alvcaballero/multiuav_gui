@@ -272,7 +272,12 @@ class missionController {
       const schedule = parseSchedule(body);
       const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : undefined;
       if (!schedule) {
-        return missionScheduler.launchNow(planId, { name, replaceLoaded: body.replaceLoaded === true });
+        // `?allowLowBattery=true`: the operator's confirmation in the UI, query only (never from the JSON body).
+        return missionScheduler.launchNow(planId, {
+          name,
+          replaceLoaded: body.replaceLoaded === true,
+          allowLowBattery: req.query?.allowLowBattery === 'true',
+        });
       }
       const row = await missionScheduler.schedulePlan(planId, schedule, { name });
       res.status(201);
@@ -291,9 +296,15 @@ class missionController {
   static patchSchedule = (req, res) =>
     answer(res, 'patchSchedule', req.params.id, (id) => missionScheduler.patch(id, req.body ?? {}));
 
-  // `confirm` takes an optional `{ planId }`: the plan the operator was looking at.
+  // `confirm` takes optional `{ planId, replaceLoaded }` in body and `?allowLowBattery=true` in query (operator only).
   static confirmSchedule = (req, res) =>
-    answer(res, 'confirmSchedule', req.params.id, (id) => missionScheduler.confirm(id, { planId: req.body?.planId }));
+    answer(res, 'confirmSchedule', req.params.id, (id) =>
+      missionScheduler.confirm(id, {
+        planId: req.body?.planId,
+        replaceLoaded: req.body?.replaceLoaded === true,
+        allowLowBattery: req.query?.allowLowBattery === 'true',
+      })
+    );
 
   static cancelSchedule = (req, res) => answer(res, 'cancelSchedule', req.params.id, (id) => missionScheduler.cancel(id));
 

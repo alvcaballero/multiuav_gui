@@ -38,6 +38,49 @@ const send = async (fetchFn, url, { method = 'POST', body } = {}) => {
 };
 
 const post = (fetchFn, url, body) => send(fetchFn, url, { body });
+const withLowBatteryQuery = (url, allowLowBattery) =>
+  allowLowBattery ? `${url}?allowLowBattery=true` : url;
+
+/**
+ * When every ERROR in a preflight refusal is something the operator may explicitly override (`loaded` to cancel a
+ * waiting mission, `battery` to take off anyway), returns `{ loaded, battery }`; otherwise null (another error such
+ * as `offline`, `busy`, or `far` blocks takeoff regardless).
+ */
+export const overridablePreflightOf = (problems) => {
+  const errors = (problems ?? []).filter((p) => p && p.level !== 'warning');
+  if (errors.length === 0) return null;
+  if (!errors.every((p) => p.code === 'loaded' || p.code === 'battery')) return null;
+  return {
+    loaded: errors.filter((p) => p.code === 'loaded'),
+    battery: errors.filter((p) => p.code === 'battery'),
+  };
+};
+
+/**
+ * Runs a launch or schedule-confirm action; if the server refuses ONLY due to a loaded mission and/or low battery,
+ * asks the operator via `confirmReplace` / `confirmLowBattery` and retries once with the confirmed flags. Returns
+ * null when the operator declines, or rethrows the refusal when a non-overridable error blocks it.
+ */
+export const withPreflightOverrides = async (action, { confirmReplace, confirmLowBattery }) => {
+  try {
+    return await action({ replaceLoaded: false, allowLowBattery: false });
+  } catch (error) {
+    const overridable =
+      error instanceof MissionRefusal ? overridablePreflightOf(error.problems) : null;
+    if (!overridable) throw error;
+    let replaceLoaded = false;
+    let allowLowBattery = false;
+    if (overridable.loaded.length > 0) {
+      if (!confirmReplace || !(await confirmReplace(overridable.loaded))) return null;
+      replaceLoaded = true;
+    }
+    if (overridable.battery.length > 0) {
+      if (!confirmLowBattery || !(await confirmLowBattery(overridable.battery))) return null;
+      allowLowBattery = true;
+    }
+    return await action({ replaceLoaded, allowLowBattery });
+  }
+};
 
 /**
  * The id of the stored plan that is the editor's: its own if it is stored and not edited, else it is stored now.
@@ -114,8 +157,16 @@ const requireDate = (body) => {
 };
 
 /** Loads the stored plan AND takes off now. */
-export const launchPlanNow = (planId, fetchFn = fetch) =>
-  post(fetchFn, `/api/missions/plans/${planId}/launch`, {});
+export const launchPlanNow = (planId, optionsOrFetch, maybeFetch) => {
+  const isFetch = typeof optionsOrFetch === 'function';
+  const { replaceLoaded = false, allowLowBattery = false } = isFetch ? {} : (optionsOrFetch ?? {});
+  const fetchFn = isFetch ? optionsOrFetch : (maybeFetch ?? fetch);
+  return post(
+    fetchFn,
+    withLowBatteryQuery(`/api/missions/plans/${planId}/launch`, allowLowBattery),
+    replaceLoaded ? { replaceLoaded: true } : {},
+  );
+};
 
 /** `body`: `{ scheduledAt, toleranceS, autoLaunch }` (`scheduleBody`). Answers `{ scheduleId, schedule }`. */
 export const schedulePlan = async (planId, body, fetchFn = fetch) =>
@@ -138,8 +189,16 @@ const onSchedule =
     post(fetchFn, `/api/missions/schedules/${id}/${action}`);
 
 // `planId`: the plan the operator looked at. The server refuses (`PLAN_CHANGED`) if the row has another one by then.
-export const confirmSchedule = (id, planId, fetchFn = fetch) =>
-  post(fetchFn, `/api/missions/schedules/${id}/confirm`, { planId });
+export const confirmSchedule = (id, planId, optionsOrFetch, maybeFetch) => {
+  const isFetch = typeof optionsOrFetch === 'function';
+  const { replaceLoaded = false, allowLowBattery = false } = isFetch ? {} : (optionsOrFetch ?? {});
+  const fetchFn = isFetch ? optionsOrFetch : (maybeFetch ?? fetch);
+  return post(
+    fetchFn,
+    withLowBatteryQuery(`/api/missions/schedules/${id}/confirm`, allowLowBattery),
+    { planId, ...(replaceLoaded ? { replaceLoaded: true } : {}) },
+  );
+};
 export const cancelSchedule = onSchedule('cancel');
 export const replanSchedule = onSchedule('replan');
 export const extendSchedule = onSchedule('extend');

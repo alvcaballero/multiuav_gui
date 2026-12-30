@@ -10,6 +10,15 @@ export const ALTITUDE_REF = Object.freeze({
   AMSL: 'amsl',
 });
 
+/**
+ * Opt-in battery wait threshold (%) of a task: `wait_for.battery` (current v4 format) or legacy `min_battery`
+ * (kept so stored v4 plans still work). Null when the task does not opt in to waiting for a battery change.
+ */
+export function waitForBatteryOf(task) {
+  const value = task?.wait_for?.battery ?? task?.min_battery;
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
 export class TaskGraphError extends Error {
   constructor(errors) {
     super(`Invalid task graph: ${errors.join('; ')}`);
@@ -109,14 +118,39 @@ export function validateTaskGraph(tasks) {
     if (task?.altitude_ref !== undefined && !Object.values(ALTITUDE_REF).includes(task.altitude_ref)) {
       errors.push(`${label}: altitude_ref must be one of ${Object.values(ALTITUDE_REF).join(', ')}`);
     }
-    // %: the battery this task needs to take off (a second flight of the same device, after a battery change).
-    // The dispatcher WAITS for it instead of dispatching; the launch rule refuses below it.
+    // Opt-in wait for a battery change/recharge between flights (`wait_for: { battery: 80 }`; legacy `min_battery`
+    // is still accepted for stored v4 plans). Separated from the safety gate (`missionValidator.batteryProblems`),
+    // which always estimates route consumption and fails by default instead of waiting silently.
+    if (task?.wait_for !== undefined && task.wait_for !== null) {
+      if (typeof task.wait_for !== 'object' || Array.isArray(task.wait_for)) {
+        errors.push(`${label}: wait_for must be an object`);
+      } else {
+        for (const key of Object.keys(task.wait_for)) {
+          if (key !== 'battery') errors.push(`${label}: wait_for has unknown condition '${key}'`);
+        }
+        const bat = task.wait_for.battery;
+        if (
+          bat !== undefined &&
+          bat !== null &&
+          !(typeof bat === 'number' && Number.isFinite(bat) && bat >= 0 && bat <= 100)
+        ) {
+          errors.push(`${label}: wait_for.battery must be a percentage between 0 and 100`);
+        }
+      }
+    }
     if (
       task?.min_battery !== undefined &&
       task.min_battery !== null &&
-      !(typeof task.min_battery === 'number' && task.min_battery >= 0 && task.min_battery <= 100)
+      !(typeof task.min_battery === 'number' && Number.isFinite(task.min_battery) && task.min_battery >= 0 && task.min_battery <= 100)
     ) {
       errors.push(`${label}: min_battery must be a percentage between 0 and 100`);
+    }
+    if (
+      typeof task?.wait_for?.battery === 'number' &&
+      typeof task?.min_battery === 'number' &&
+      task.wait_for.battery !== task.min_battery
+    ) {
+      errors.push(`${label}: wait_for.battery and min_battery cannot have different values`);
     }
   }
   if (errors.length > 0) return errors;

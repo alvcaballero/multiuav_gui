@@ -140,6 +140,35 @@ describe('taskDispatcher', () => {
     await finish(t3);
   });
 
+  test('normal tasks without wait_for never queue silently; allowLowBattery skips wait only on roots', async () => {
+    const [, uav] = d;
+    await positionsModel.updatePosition({ deviceId: uav, batteryLevel: 15 });
+
+    // Without minBattery (no opt-in wait_for), dispatcher dispatches right away so the safety gate fails it explicitly.
+    const { mission: normal, t: nt } = await graph(M.RUNNING, [['T1', uav]]);
+    assert.deepEqual(await taskDispatcher.dispatchReady(normal.id), ['T1']);
+    await finish(nt.T1);
+
+    // With mission.allowLowBattery, a root task with minBattery is NOT held, but a dependent task still waits.
+    const plan = await missionPlanModel.create({
+      tasks: [{ task_id: 'T1', device: 'any', depends_on: [], params: {}, wp: [{ type: 'takeoff', pos: [0, 0, 10] }] }],
+    });
+    const forced = await missionModel.createMission({
+      name: 'forced', planId: plan.id, trigger: 'manual', status: M.RUNNING, allowLowBattery: true,
+    });
+    const root = await missionModel.createTask({
+      missionId: forced.id, deviceId: uav, taskKey: 'T1', dependsOn: [], minBattery: 80, status: T.INIT,
+    });
+    const dep = await missionModel.createTask({
+      missionId: forced.id, deviceId: uav, taskKey: 'T2', dependsOn: ['T1'], minBattery: 80, status: T.INIT,
+    });
+    assert.deepEqual(await taskDispatcher.dispatchReady(forced.id), ['T1']);
+    await finish(root);
+    assert.ok(await until(async () => (await missionModel.getTask(dep.id)).errorMessage?.startsWith('Esperando batería')));
+    assert.ok(!actors.has(dep.id), 'allowLowBattery never covers dependent tasks');
+    await missionModel.editTask({ id: dep.id, status: T.SKIPPED });
+  });
+
   test('nothing is dispatched until the mission is RUNNING', async () => {
     const [usv] = d;
     const { mission, t } = await graph(M.INIT, [['T1', usv]]);

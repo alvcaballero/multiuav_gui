@@ -10,8 +10,9 @@
 // (mission_schema.yaml `vehicleTypes`), or that its interface does not encode, is an ERROR and the load
 // is refused, with where (task, waypoint, field) and why. A device that does not exist is a WARNING:
 // the load goes on and that task fails, so its dependents are skipped (the flows' existing rule).
-import { normalizeMission, TaskGraphError, ALTITUDE_REF } from './taskGraph.js';
+import { normalizeMission, TaskGraphError, ALTITUDE_REF, waitForBatteryOf } from './taskGraph.js';
 import { separationProblems, terrainProblems, terrainClearanceOf, isAerialVehicleType } from './missionSafety.js';
+import { taskEnergyBudget, RESERVE } from './flightBudget.js';
 import { VEHICLE_TYPE, FLIGHT_PHASE } from '../../config/status.js';
 import { BATTERY_MIN_TAKEOFF_PERCENT } from '../../config/config.js';
 import { categoryModel } from '../category.js';
@@ -293,17 +294,27 @@ export function taskProblems(task, device) {
   return problems;
 }
 
+const fmtMin = (m) => (m >= 9.95 ? String(Math.round(m)) : m.toFixed(1));
+
 /**
- * Whether the device has enough battery to take this task off. It is a LAUNCH rule, not a plan rule: the battery
+ * Whether the device has enough battery to fly this task. It is a LAUNCH rule, not a plan rule: the battery
  * of now says nothing about a task that starts hours later in a chain, so `missionProblems` (planning, Validate,
- * preview) turns it into a warning and only `commandsModel.sendToDevice`, when the task is loaded on the device, refuses.
+ * preview) turns it into a warning and only `commandsModel.sendToDevice` (and `preflight` for roots) refuses.
+ *
+ * Two safety checks run on every task:
+ *   1. Minimum takeoff battery: device model `min_takeoff_battery`, else `BATTERY_MIN_TAKEOFF_PERCENT` (30%).
+ *   2. Estimated route energy consumption + return reserve (`flightBudget.taskEnergyBudget`): flight legs + dwell +
+ *      return leg (when `mode_landing` returns home / to first WP) against usable flight time with `RESERVE` kept.
+ * Plus, if the task opts in to waiting for a battery change (`wait_for.battery` or legacy `min_battery`), it never
+ * takes off below that threshold either. At most one problem (the strictest binding rule) is emitted per task.
+ *
  * - A vehicle already in the air is not taking off: nothing to check (a low battery there is `battery_low`'s business).
  * - No reading (`batteryLevel` is null until the first sample, or not a number) is NOT checked, and says nothing: a
  *   device with no battery telemetry (a simulation, a boat) would never fly otherwise, and a warning on each of its
  *   missions is noise. It fails OPEN on purpose. A 0 IS a reading (an empty battery, or a source that reports 0
  *   all the time: that one is refused too, and the operator's `allowLowBattery` is the way out).
  * @param {object} task a normalized task
- * @param {object} device ({ name, deviceModel })
+ * @param {object} device ({ name, deviceModel, attributes })
  * @param {object} [position] the device's cached position (`attributes.batteryLevel`, `attributes.flightPhase`)
  * @returns {object[]} problems, at most one
  */
@@ -315,12 +326,26 @@ export function batteryProblems(task, device, position) {
   if (reading == null) return [];
   const level = Number(reading);
   if (!Number.isFinite(level)) return [];
+
   const modelMinimum = deviceModelsModel.minTakeoffBatteryOf(device.deviceModel) ?? BATTERY_MIN_TAKEOFF_PERCENT;
-  // A task that declares what it needs (`min_battery`, the planner's estimate of its flight) never takes off with less
-  const needed = typeof task?.min_battery === 'number' ? task.min_battery : 0;
-  const minimum = Math.max(modelMinimum, needed);
-  if (level >= minimum) return [];
-  const why = needed > modelMinimum ? `the ${needed}% this task needs` : `the ${minimum}% minimum to take off`;
+  const waitBattery = waitForBatteryOf(task) ?? 0;
+  const floor = Math.max(modelMinimum, waitBattery);
+
+  const budget = taskEnergyBudget(task, { vehicle: deviceModelsModel.planningProfileOf(device) }, level);
+  if (budget && !budget.fits && (level >= floor || budget.neededPercent > floor)) {
+    const reservePct = Math.round(RESERVE * 100);
+    const ret = budget.returnMin >= 0.05 ? ` incl. ~${fmtMin(budget.returnMin)} min return` : '';
+    const detail = budget.fitsFullBattery
+      ? `needs ${budget.neededPercent}% with ${reservePct}% reserve`
+      : `exceeds full-battery endurance of ~${fmtMin(budget.fullMin)} min with ${reservePct}% reserve`;
+    const message =
+      `${device.name} has ${level}% battery (~${fmtMin(budget.availableMin)} min usable), ` +
+      `not enough for this route (~${fmtMin(budget.totalMin)} min${ret}; ${detail})`;
+    return [error(task, { wp: null, field: 'battery', message })];
+  }
+
+  if (level >= floor) return [];
+  const why = waitBattery > modelMinimum ? `the ${waitBattery}% this task needs` : `the ${modelMinimum}% minimum to take off`;
   const message = `${device.name} has ${level}% battery, below ${why}`;
   return [error(task, { wp: null, field: 'battery', message })];
 }

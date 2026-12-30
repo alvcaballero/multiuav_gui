@@ -178,9 +178,13 @@ export class taskDispatcher {
         logger.debug(`Dispatcher: task ${task.taskKey} of mission ${missionId} ready, waiting for device ${task.deviceId}`);
         continue;
       }
-      // A later flight of the same device waits for its battery instead of taking off short (or being refused at
-      // the launch check and skipping everything after it). It is dispatched when the device reports enough.
-      const short = this._batteryShort(task);
+      // Opt-in battery wait (`wait_for.battery` / legacy `min_battery` stored in `MissionTask.minBattery`):
+      // only tasks that explicitly declare it hold in "Esperando batería" (e.g. a later flight after a battery
+      // swap). Normal tasks (`minBattery == null`) never wait silently — they dispatch and fail explicitly at
+      // the safety gate if battery is insufficient. An operator's `allowLowBattery` override skips this wait
+      // on root tasks only (dependent tasks are always checked when their turn arrives).
+      const isRoot = !Array.isArray(task.dependsOn) || task.dependsOn.length === 0;
+      const short = mission.allowLowBattery && isRoot ? null : this._batteryShort(task);
       if (short) {
         if (!_batteryWaits.has(task.deviceId)) _batteryWaits.set(task.deviceId, new Set());
         _batteryWaits.get(task.deviceId).add(missionId);

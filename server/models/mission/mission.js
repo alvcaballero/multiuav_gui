@@ -20,7 +20,7 @@ import { missionRequestModel } from './missionRequest.js';
 import { missionScheduleModel } from './missionSchedule.js';
 import { missionPlanModel } from './missionPlan.js';
 import { requestNotices } from './requestNotices.js';
-import { missionForTask, normalizeMission, descendants } from './taskGraph.js';
+import { missionForTask, normalizeMission, descendants, waitForBatteryOf } from './taskGraph.js';
 import { preflight, PreflightError } from './preflight.js';
 import { PROBLEM_LEVEL } from './missionValidator.js';
 import { MISSION_WAIT_TTL_MS } from '../../config/config.js';
@@ -296,11 +296,11 @@ export class missionModel {
    *   the preflight's errors and warnings
    * @throws {PlanNotFoundError} and what missionPlanModel.assertFlyable throws
    */
-  static async checkPlan(planId, { replaceLoaded = false } = {}) {
+  static async checkPlan(planId, { replaceLoaded = false, allowLowBattery = false } = {}) {
     const plan = await missionPlanModel.get(planId);
     if (!plan) throw new PlanNotFoundError(planId);
     const flight = await missionPlanModel.assertFlyable(plan.missionData);
-    const problems = [...flight.warnings, ...(await preflight({ ...flight, replaceLoaded }))];
+    const problems = [...flight.warnings, ...(await preflight({ ...flight, replaceLoaded, allowLowBattery }))];
     return { plan, flight, problems };
   }
 
@@ -308,16 +308,16 @@ export class missionModel {
    * IT TAKES OFF: launches what `checkPlan` looked at, unless the preflight refused it. Both must run inside the same
    * `oneAtATime` job, so that nothing takes a device in between.
    * @param {object} checked what checkPlan answered
-   * @param {{ trigger: string, name?: string, replaceLoaded?: boolean }} options
+   * @param {{ trigger: string, name?: string, replaceLoaded?: boolean, allowLowBattery?: boolean }} options
    * @returns {Promise<{ missionId: number, planId: number, warnings: object[] }>}
    * @throws {PreflightError} with nothing created; {MissionLaunchError}
    */
-  static async launchChecked({ plan, flight, problems }, { trigger, name, replaceLoaded = false }) {
+  static async launchChecked({ plan, flight, problems }, { trigger, name, replaceLoaded = false, allowLowBattery = false }) {
     if (problems.some((p) => p.level === PROBLEM_LEVEL.ERROR)) throw new PreflightError(problems);
     const { missionId, planId, warnings } = await this._launch(
       plan,
       { ...flight, warnings: problems },
-      { trigger, name, awaitCommand: false, replaceLoaded }
+      { trigger, name, awaitCommand: false, replaceLoaded, allowLowBattery }
     );
     return { missionId, planId, warnings };
   }
@@ -444,7 +444,7 @@ export class missionModel {
         taskKey: t.task_id,
         dependsOn: t.depends_on,
         action: t.action,
-        minBattery: t.min_battery ?? null,
+        minBattery: waitForBatteryOf(t),
         status: TASK_STATUS.INIT,
         initTime: new Date(),
         result: {},

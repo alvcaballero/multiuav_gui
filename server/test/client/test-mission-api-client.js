@@ -6,9 +6,11 @@ import {
   confirmSchedule,
   launchPlanNow,
   loadPlanOnDevices,
+  overridablePreflightOf,
   patchSchedule,
   requestScheduledMission,
   schedulePlan,
+  withPreflightOverrides,
 } from '../../../client/src/common/util/missionApi.js';
 
 // The "Load plan" sequence against a fake server: what is stored, what is loaded, and what is asked first.
@@ -145,6 +147,62 @@ describe('client missionApi: launch and schedules', () => {
     );
     assert.deepEqual(calls[0].body, when);
     assert.deepEqual(calls[3].body, { planId: 11 }, 'the confirmation names the plan it is for');
+  });
+
+  test('launchPlanNow and confirmSchedule pass replaceLoaded in body and allowLowBattery in query', async () => {
+    const { calls, fetchFn } = fakeFetch(ok, ok);
+    await launchPlanNow(11, { replaceLoaded: true, allowLowBattery: true }, fetchFn);
+    await confirmSchedule(4, 11, { replaceLoaded: true, allowLowBattery: true }, fetchFn);
+    assert.deepEqual(calls, [
+      { url: '/api/missions/plans/11/launch?allowLowBattery=true', body: { replaceLoaded: true } },
+      { url: '/api/missions/schedules/4/confirm?allowLowBattery=true', body: { planId: 11, replaceLoaded: true } },
+    ]);
+  });
+
+  test('withPreflightOverrides asks and retries when only loaded/battery block; rethrows other errors', async () => {
+    const both = [
+      { level: 'error', code: 'loaded', device: 'uav_1', missionId: 2, message: 'loaded' },
+      { level: 'error', code: 'battery', device: 'uav_1', task: 'T1', message: 'low' },
+      { level: 'warning', code: 'position_unknown', device: 'uav_1', message: 'warn' },
+    ];
+    assert.deepEqual(overridablePreflightOf(both), { loaded: [both[0]], battery: [both[1]] });
+    assert.equal(overridablePreflightOf([...both, { level: 'error', code: 'offline', message: 'off' }]), null);
+
+    const { calls, fetchFn } = fakeFetch(refusal('PREFLIGHT', both), [200, loaded]);
+    const asked = [];
+    const res = await withPreflightOverrides((opts) => launchPlanNow(11, opts, fetchFn), {
+      confirmReplace: async () => {
+        asked.push('replace');
+        return true;
+      },
+      confirmLowBattery: async () => {
+        asked.push('battery');
+        return true;
+      },
+    });
+    assert.deepEqual(res, loaded);
+    assert.deepEqual(asked, ['replace', 'battery']);
+    assert.equal(calls[1].url, '/api/missions/plans/11/launch?allowLowBattery=true');
+    assert.deepEqual(calls[1].body, { replaceLoaded: true });
+
+    // Declining either dialog cancels without retrying
+    const declined = fakeFetch(refusal('PREFLIGHT', both));
+    const cancelled = await withPreflightOverrides((opts) => launchPlanNow(11, opts, declined.fetchFn), {
+      confirmReplace: async () => true,
+      confirmLowBattery: async () => false,
+    });
+    assert.equal(cancelled, null);
+    assert.equal(declined.calls.length, 1);
+
+    // Non-overridable error rethrows without prompting
+    const blocked = fakeFetch(refusal('PREFLIGHT', [{ level: 'error', code: 'offline', message: 'offline' }]));
+    await assert.rejects(
+      withPreflightOverrides((opts) => launchPlanNow(11, opts, blocked.fetchFn), {
+        confirmReplace: async () => assert.fail('must not ask'),
+        confirmLowBattery: async () => assert.fail('must not ask'),
+      }),
+      (err) => err.code === 'PREFLIGHT',
+    );
   });
 });
 

@@ -199,12 +199,17 @@ export class missionScheduler {
   }
 
   /** IT TAKES OFF. The row is taken (`launching`) before anything is created: it is launched once. */
-  static async _takeOff(row, checked) {
+  static async _takeOff(row, checked, { replaceLoaded = false, allowLowBattery = false } = {}) {
     const values = { status: S.LAUNCHING, problems: checked.problems, reason: null };
     if (!(await missionScheduleModel.update(row.id, values, { status: row.status }))) return;
     let launched;
     try {
-      launched = await missionModel.launchChecked(checked, { trigger: row.trigger, name: row.name });
+      launched = await missionModel.launchChecked(checked, {
+        trigger: row.trigger,
+        name: row.name,
+        replaceLoaded,
+        allowLowBattery,
+      });
     } catch (err) {
       const failed = { status: S.ERROR, errorMessage: err.message, missionId: err.missionId ?? null };
       await missionScheduleModel.update(row.id, failed, { status: S.LAUNCHING });
@@ -276,10 +281,10 @@ export class missionScheduler {
   // ─── What the operator does ──────────────────────────────────────────────
 
   /** IT TAKES OFF NOW: a stored plan, after its preflight. */
-  static launchNow(planId, { name, replaceLoaded = false } = {}) {
+  static launchNow(planId, { name, replaceLoaded = false, allowLowBattery = false } = {}) {
     return oneAtATime(async () => {
-      const checked = await missionModel.checkPlan(planId, { replaceLoaded });
-      return await missionModel.launchChecked(checked, { trigger: 'manual', name, replaceLoaded });
+      const checked = await missionModel.checkPlan(planId, { replaceLoaded, allowLowBattery });
+      return await missionModel.launchChecked(checked, { trigger: 'manual', name, replaceLoaded, allowLowBattery });
     });
   }
 
@@ -329,11 +334,13 @@ export class missionScheduler {
    * The operator's yes, to ONE plan. With a date it never moves the takeoff forward: the clock launches it. An
    * approval (no date) takes off now, if the preflight lets it.
    * @param {number} id
-   * @param {{ planId?: number, now?: Date }} [options] `planId`: the plan the operator was looking at
+   * @param {{ planId?: number, replaceLoaded?: boolean, allowLowBattery?: boolean, now?: Date }} [options]
+   *   `planId`: the plan the operator was looking at; `replaceLoaded` / `allowLowBattery`: operator overrides
+   *   for an approval that takes off now (ignored for a future scheduled takeoff)
    * @returns {Promise<object>} the row
    * @throws {ScheduleError|PreflightError} a refused preflight leaves the row waiting
    */
-  static confirm(id, { planId, now = new Date() } = {}) {
+  static confirm(id, { planId, replaceLoaded = false, allowLowBattery = false, now = new Date() } = {}) {
     return oneAtATime(async () => {
       const row = await this._get(id);
       if (planId != null && Number(planId) !== row.planId) {
@@ -346,13 +353,13 @@ export class missionScheduler {
         const values = { status: S.CONFIRMED, confirmedAt: now, reason: null };
         return await missionScheduleModel.update(id, values, { status: row.status });
       }
-      const checked = await missionModel.checkPlan(row.planId);
+      const checked = await missionModel.checkPlan(row.planId, { replaceLoaded, allowLowBattery });
       if (errorsOf(checked.problems).length) {
         await missionScheduleModel.update(id, { problems: checked.problems }, { status: row.status });
         throw new PreflightError(checked.problems);
       }
       await missionScheduleModel.update(id, { confirmedAt: now }, { status: row.status });
-      await this._takeOff(row, checked);
+      await this._takeOff(row, checked, { replaceLoaded, allowLowBattery });
       return await missionScheduleModel.get(id);
     });
   }

@@ -42,11 +42,11 @@ const withTaskIds = (routes) => {
 };
 
 // The editor edits a task-graph plan (v4) as routes. Each route keeps its task's
-// task_id/depends_on/action/min_battery so sending it back (routesToTasks) keeps the
-// dependencies and battery gate, and its altitude_ref (server taskGraph.js ALTITUDE_REF):
-// absent means the height over the takeoff point, so dropping an `amsl` would fly that
-// plan its home altitude too high.
-const TASK_META = ['task_id', 'depends_on', 'action', 'altitude_ref', 'min_battery'];
+// task_id/depends_on/action/wait_for (and accepts legacy min_battery, normalized into
+// wait_for.battery) so sending it back (routesToTasks) keeps dependencies and opt-in
+// battery waits, plus its altitude_ref (server taskGraph.js ALTITUDE_REF): absent means
+// the height over the takeoff point, so dropping an `amsl` would fly too high.
+const TASK_META = ['task_id', 'depends_on', 'action', 'altitude_ref', 'wait_for', 'min_battery'];
 
 const tasksToEditorRoutes = (tasks) =>
   tasks.map(({ device, params, ...rest }) => ({ ...rest, uav: device, attributes: params ?? {} }));
@@ -54,14 +54,21 @@ const tasksToEditorRoutes = (tasks) =>
 // Editor routes → task-graph wire format (server taskGraph.js).
 export const routesToTasks = (routes) =>
   withTaskIds(routes).map((route) => {
-    const { uav, attributes, task_id, depends_on, action, ...rest } = route;
+    const { uav, attributes, task_id, depends_on, action, wait_for, min_battery, ...rest } = route;
     delete rest.id; // the editor's list index, not part of the wire format
+    const waitBattery =
+      typeof wait_for?.battery === 'number'
+        ? wait_for.battery
+        : typeof min_battery === 'number'
+          ? min_battery
+          : null;
     return {
       ...rest,
       task_id,
       device: uav,
       action: action || 'ROUTE',
       depends_on: depends_on ?? [],
+      ...(waitBattery != null ? { wait_for: { battery: waitBattery } } : {}),
       params: attributes ?? {},
     };
   });
@@ -88,6 +95,11 @@ export const RuteConvertv3 = (route) => {
     TASK_META.forEach((key) => {
       if (key in src) dst[key] = src[key];
     });
+    // Normalize legacy `min_battery` into `wait_for: { battery }` so the editor has a single representation.
+    if (typeof dst.wait_for?.battery !== 'number' && typeof dst.min_battery === 'number') {
+      dst.wait_for = { battery: dst.min_battery };
+    }
+    delete dst.min_battery;
 
     // Waypoints
     if (Array.isArray(src.wp)) {

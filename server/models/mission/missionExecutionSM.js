@@ -20,11 +20,19 @@ const LoadMissionSM = async (context) => {
   const taskMission = missionForTask(normalizeMission(plan.missionData), task.taskKey);
   if (!taskMission) throw new Error(`task ${task.taskKey} not found in mission ${context.missionId} plan`);
   logger.debug(`LoadMissionSM task mission: ${JSON.stringify(taskMission)}`);
-  let response = await commandsController.sendCommandDevice({
-    deviceId: context.uavId,
-    type: CommandType.LOAD_MISSION,
-    attributes: taskMission,
-  });
+  // An operator's `allowLowBattery` override (from launchNow / confirm) covers ONLY root tasks of that mission;
+  // dependent tasks fly later and are always checked against the battery at dispatch time.
+  const mission = await missionController.getMissionById(context.missionId);
+  const isRoot = !Array.isArray(task.dependsOn) || task.dependsOn.length === 0;
+  const allowLowBattery = Boolean(mission?.allowLowBattery && isRoot);
+  let response = await commandsController.sendCommandDevice(
+    {
+      deviceId: context.uavId,
+      type: CommandType.LOAD_MISSION,
+      attributes: taskMission,
+    },
+    { allowLowBattery }
+  );
 
   logger.debug(`LoadMissionSM response: ${JSON.stringify(response)}`);
   if (response.state == 'success') {
@@ -32,7 +40,7 @@ const LoadMissionSM = async (context) => {
     await missionController.editTask({ id: context.taskId, status: TASK_STATUS.LOADED });
     return response; // Resolve with the response
   } else {
-    throw new Error('Problem send Mission');
+    throw new Error(response.msg || 'Problem send Mission');
   }
 };
 

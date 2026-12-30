@@ -527,10 +527,41 @@ describe('a plan that waits for approval', () => {
     assert.equal(launched.status, 200);
     assert.equal(await statusOf(id), S.CANCELLED);
   });
+
+  test('confirm supports replaceLoaded and ?allowLowBattery=true overrides for approvals', async () => {
+    const id = await approval();
+    const loaded = (await post(`/plans/${planId}/load`)).body.missionId;
+    positions.set(uav.id, { ...here(), attributes: { batteryLevel: 15 } });
+
+    const refused = await post(`/schedules/${id}/confirm`, { planId: (await row(id)).planId });
+    assert.equal(refused.status, 409);
+    const errorCodes = (body) => body.problems.filter((p) => p.level === 'error').map((p) => p.code).sort();
+    assert.deepEqual(errorCodes(refused.body), ['battery', 'loaded']);
+    assert.equal(await statusOf(id), S.AWAITING_CONFIRMATION);
+
+    // Body allowLowBattery is ignored; query ?allowLowBattery=true + body replaceLoaded succeeds.
+    const stillRefused = await post(`/schedules/${id}/confirm`, {
+      planId: (await row(id)).planId,
+      replaceLoaded: true,
+      allowLowBattery: true,
+    });
+    assert.equal(stillRefused.status, 409);
+    assert.deepEqual(errorCodes(stillRefused.body), ['battery']);
+
+    const confirmed = await post(`/schedules/${id}/confirm?allowLowBattery=true`, {
+      planId: (await row(id)).planId,
+      replaceLoaded: true,
+    });
+    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+    assert.equal(confirmed.body.status, S.LAUNCHED);
+    assert.equal((await missionModel.getMissionValue(loaded)).status, M.CANCELLED);
+    assert.equal((await missionModel.getMissionValue(confirmed.body.missionId)).allowLowBattery, true);
+    assert.equal(flights.length, 1);
+  });
 });
 
 describe('launch now', () => {
-  test('takes off, asking before replacing a loaded mission', async () => {
+  test('takes off, asking before replacing a loaded mission or overriding low battery', async () => {
     const loaded = (await post(`/plans/${planId}/load`)).body.missionId;
     const refused = await post(`/plans/${planId}/launch`);
     assert.deepEqual([refused.status, refused.body.code], [409, 'LOADED_MISSION']);
@@ -540,6 +571,16 @@ describe('launch now', () => {
     assert.equal((await missionModel.getMissionValue(loaded)).status, M.CANCELLED);
     assert.equal(flights.length, 1);
     assert.equal((await post('/plans/999999/launch')).status, 404);
+
+    // Low battery on launch now: refused without query override, succeeds with ?allowLowBattery=true.
+    await missionModel.editMission({ id: launched.body.missionId, status: M.COMPLETED });
+    positions.set(uav.id, { ...here(), attributes: { batteryLevel: 15 } });
+    const lowRefused = await post(`/plans/${planId}/launch`);
+    const lowErrors = lowRefused.body.problems.filter((p) => p.level === 'error').map((p) => p.code);
+    assert.deepEqual([lowRefused.status, lowErrors], [409, ['battery']]);
+    const forced = await post(`/plans/${planId}/launch?allowLowBattery=true`);
+    assert.equal(forced.status, 200, JSON.stringify(forced.body));
+    assert.equal((await missionModel.getMissionValue(forced.body.missionId)).allowLowBattery, true);
   });
 
   test('not with scheduling options and no date, nor with a body that is not JSON', async () => {

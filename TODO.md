@@ -104,8 +104,6 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
   - Un vehículo que llega en barco al punto de despegue no tiene cómo saltarse `far`: el preflight lo rechaza hasta
     que esté a menos de `PREFLIGHT_MAX_DISTANCE_M` (o se apaga la comprobación para todos)
   - El plan de una solicitud que se lanza a mano (`/plans/:id/launch`) sale como `manual`: ExtApp no se entera
-  - `POST /missions/schedules/:id/confirm` no acepta `replaceLoaded` ni el override de batería
-  - El "Launch" del cliente lista una misión cargada o una batería baja, pero no ofrece seguir adelante
 
 - [ ] **Verificar en el M300 qué tramo controla la velocidad por waypoint**
   - Regla del GCS: `wp[i].speed` es la velocidad del tramo `wp[i-1] → wp[i]` (sin ella, `idle_vel`; no se arrastra).
@@ -171,42 +169,14 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     `endTask` la manda
   - Un aviso que falla se loguea y se pierde: sin reintento
 
-- [ ] **Gate de energía antes de ejecutar** (Server)
-  - Hoy `batteryLevel` solo viaja al planner externo como `settings.battery_level` (`server/models/mission/requestPlanning.js`);
-    `missionValidator.js` no valida energía: nadie comprueba que la misión alcance con la batería actual
-  - Falta un modelo de consumo por vehículo (device model) y un check en el validador: estimar energía por ruta
-    (distancia, velocidad, altura) contra `batteryLevel` más reserva de retorno a base
-  - **Decisión:** dos chequeos en `missionValidator.js`, ambos ERROR que bloquea el lanzamiento:
-    (1) umbral mínimo de batería para despegar, configurable por device model; (2) modelo de energía por ruta con los
-    datos físicos del device model + reserva de retorno a base. Los dos se pueden omitir tras una confirmación
-    explícita del usuario (flag en el request de lanzar, no un setting global; el LLM nunca lo manda solo)
-  - **(1) hecho** (`batteryProblems`, ver `server/CLAUDE.md` › `BATTERY_MIN_TAKEOFF_PERCENT`): ERROR al cargar la
-    tarea en el dron, WARNING al planificar; override solo por `POST /missions/plans/:id/load?allowLowBattery=true`. Falta:
-    - El diálogo "Take off anyway" (`useLoadMission`, ya verificado en navegador) solo cubre las raíces (las
-      dependientes se re-chequean al despacharse) y los dos "Load" de la pantalla principal; el planning
-      (`planAndFly`) y el flujo de `POST /missions/requests` no tienen diálogo ni override
+- [ ] **Gate de energía: lo que queda** (Server)
+  - Fase 1 y 2 hechas (`flightBudget.js` + `missionValidator.batteryProblems`, `wait_for: { battery }` + compatibilidad
+    con `min_battery`, override `?allowLowBattery=true` y `replaceLoaded` en `load`, `launch` y `schedules/:id/confirm`,
+    y chips unificados en `RouteRouteList.jsx`). Queda:
     - Ningún device model declara `min_takeoff_battery` todavía: todos usan 30 %. Ponerlo por modelo con la química/capacidad real
-    - Sin override en el flujo automático (planner / ExtApp / LLM): un dron bajo bloquea la tarea, sin salida. Ahora
-      también un 0 % (la caché arranca en `null`, así que un 0 es una lectura): un simulador o un bridge que publique
-      0 % fijo no despega en automático. Probarlo con los SITL y simuladores que se usan (sjtu, ArduPilot, PX4)
-  - **(2)** después de "Verificar los datos físicos de los device models" (un dato falso estima mal sin avisar)
-  - **Separación de conceptos (`min_battery` vs consumo de ruta vs `depends_on`)** (decidido 2026-12-30):
-    - **Consumo de la ruta** lo calcula siempre la GCS en `missionValidator` (Fase 2: duración estimada /
-      `battery.flight_time_min` + reserva de retorno): WARNING al editar/planificar, ERROR que bloquea al cargar y
-      comandar (con override explícito *"Take off anyway"* solo para el operador humano).
-    - **Fallar por defecto, nunca encolar en silencio**: si una tarea normal no tiene batería suficiente para volar,
-      debe fallar/rechazarse con error explícito (no quedarse esperando una recarga que quizá nunca ocurra).
-    - **Espera en `"Esperando batería"` solo opt-in explícito** para misiones multi-vuelo con cambio/recarga de batería
-      entre tareas.
-    - **Formato (decidido, sin implementar):** `depends_on: string[]` queda como está (grafo puro de tareas, DAG) y
-      `min_battery: 80` pasa a `wait_for: { battery: 80 }`, para no confundirlo con el mínimo de seguridad que calcula
-      la GCS. Descartado `depends_on: { tasks, battery }`: la batería no es una arista y cambiaba el tipo en todos los
-      que leen el grafo. Toca la GCS y `gcs_eevee_assistant`; los planes v4 guardados con `min_battery` se siguen
-      aceptando.
-    - **Editor web (decidido, sin implementar):** las dos cosas se ven como **una sola**, en el campo que hoy es
-      "Depends on" (`RouteRouteList.jsx`): las tareas y `Battery ≥ 80 %` son chips del mismo campo, y el resumen de la
-      tarea plegada muestra ambos. Sin campos ni paneles nuevos: compacto y fácil de usar. El editor separa los chips
-      en `depends_on` y `wait_for` al guardar. Hoy `min_battery` no se ve en el editor.
+    - Sin override en el flujo automático (planner / ExtApp / LLM): un dron bajo (o un simulador/bridge que publique
+      0 % fijo) bloquea la tarea. Probarlo con los SITL y simuladores que se usan (sjtu, ArduPilot, PX4)
+    - Verificar `battery.flight_time_min` de los device models (ver ítem en ALTO): el consumo estimado depende de ese dato
 
 - [ ] **Reservas espacio-tiempo entre UAVs (desconflicto 4D)** (Server)
   - Hoy `findInterRouteCollisions` solo detecta cruces con tiempos estimados a velocidad nominal y `detourGenerator`

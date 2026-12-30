@@ -12,6 +12,7 @@ import {
   TASK_GRAPH_VERSION,
   LEGACY_ROUTE_ACTION,
   ALTITUDE_REF,
+  waitForBatteryOf,
 } from '../../models/mission/taskGraph.js';
 
 const wp = (x = 0) => [{ type: 'takeoff', pos: [x, 0, 10] }];
@@ -137,7 +138,20 @@ describe('validateTaskGraph', () => {
     ]);
   });
 
-  test('min_battery: absent, null or a percentage is fine; anything else is an error', () => {
+  test('wait_for.battery (and legacy min_battery): absent, null or a percentage is fine; invalid shapes are errors', () => {
+    for (const ok of [undefined, null, {}, { battery: null }, { battery: 0 }, { battery: 55.5 }, { battery: 100 }]) {
+      assert.deepEqual(validateTaskGraph([task('T1', 'a', [], { wait_for: ok })]), []);
+    }
+    for (const bad of [-1, 101, '80', Number.NaN]) {
+      assert.deepEqual(validateTaskGraph([task('T1', 'a', [], { wait_for: { battery: bad } })]), [
+        'T1: wait_for.battery must be a percentage between 0 and 100',
+      ]);
+    }
+    assert.deepEqual(validateTaskGraph([task('T1', 'a', [], { wait_for: 80 })]), ['T1: wait_for must be an object']);
+    assert.deepEqual(validateTaskGraph([task('T1', 'a', [], { wait_for: { gps: true } })]), [
+      "T1: wait_for has unknown condition 'gps'",
+    ]);
+    // Legacy min_battery stays accepted for stored v4 plans
     for (const ok of [undefined, null, 0, 55.5, 100]) {
       assert.deepEqual(validateTaskGraph([task('T1', 'a', [], { min_battery: ok })]), []);
     }
@@ -146,6 +160,12 @@ describe('validateTaskGraph', () => {
         'T1: min_battery must be a percentage between 0 and 100',
       ]);
     }
+    assert.deepEqual(validateTaskGraph([task('T1', 'a', [], { wait_for: { battery: 80 }, min_battery: 60 })]), [
+      'T1: wait_for.battery and min_battery cannot have different values',
+    ]);
+    assert.equal(waitForBatteryOf({ wait_for: { battery: 80 } }), 80);
+    assert.equal(waitForBatteryOf({ min_battery: 75 }), 75);
+    assert.equal(waitForBatteryOf({}), null);
   });
 
   test('self and unknown dependencies', () => {

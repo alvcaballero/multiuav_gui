@@ -2,14 +2,21 @@ import { useState } from 'react';
 import { useDispatch, useSelector, useStore } from 'react-redux';
 
 import SwipeConfirm from '../../common/components/SwipeConfirm';
-import { ensureStoredPlan, launchPlanNow } from '../../common/util/missionApi';
+import {
+  ensureStoredPlan,
+  launchPlanNow,
+  withPreflightOverrides,
+} from '../../common/util/missionApi';
+import { routesToTasks } from '../../common/util/missionConvert';
+import { loadWarningsToShow } from '../../common/util/missionProblems';
 import { screenPlanBlock } from '../../common/util/scheduleRules';
 import { activeMissionsActions, errorsActions, missionActions } from '../../store';
 import ProblemsDialog from '../mission/ProblemsDialog';
 import WarningsDialog from '../mission/WarningsDialog';
+import { usePreflightOverrides } from '../mission/usePreflightOverrides';
 
 // Mounted while the card is open: it launches the plan that was on screen when it opened, and no other.
-const LaunchSwipe = ({ onClose, onRefused, onWarnings }) => {
+const LaunchSwipe = ({ onClose, onRefused, onWarnings, confirmReplace, confirmLowBattery }) => {
   const dispatch = useDispatch();
   const store = useStore();
   const [mission] = useState(() => store.getState().mission);
@@ -33,9 +40,20 @@ const LaunchSwipe = ({ onClose, onRefused, onWarnings }) => {
       });
       // Storing takes a moment: asked again right before the vehicles are told to fly.
       if (!stillOnScreen()) return;
-      const res = await launchPlanNow(planId);
+      let overrodeBattery = false;
+      const res = await withPreflightOverrides(
+        (options) => {
+          overrodeBattery = Boolean(options.allowLowBattery);
+          return launchPlanNow(planId, options);
+        },
+        { confirmReplace, confirmLowBattery },
+      );
+      if (res == null) return;
       dispatch(activeMissionsActions.selectMission(res.missionId));
-      onWarnings(res.warnings ?? []);
+      const warnings = overrodeBattery
+        ? loadWarningsToShow(res.warnings, routesToTasks(mission.route))
+        : (res.warnings ?? []);
+      onWarnings(warnings);
     } catch (error) {
       if (error.problems?.length) onRefused(error.problems);
       else dispatch(errorsActions.push(error.message));
@@ -59,10 +77,22 @@ const LaunchSwipe = ({ onClose, onRefused, onWarnings }) => {
 const LaunchConfirm = ({ open, onClose }) => {
   const [refused, setRefused] = useState([]);
   const [warnings, setWarnings] = useState([]);
+  const { confirmLowBattery, confirmReplace, overrideDialogs } = usePreflightOverrides({
+    replaceConfirmLabel: 'Cancel it and launch',
+  });
 
   return (
     <>
-      {open && <LaunchSwipe onClose={onClose} onRefused={setRefused} onWarnings={setWarnings} />}
+      {open && (
+        <LaunchSwipe
+          onClose={onClose}
+          onRefused={setRefused}
+          onWarnings={setWarnings}
+          confirmReplace={confirmReplace}
+          confirmLowBattery={confirmLowBattery}
+        />
+      )}
+      {overrideDialogs}
       <ProblemsDialog title="Plan not launched" problems={refused} onClose={() => setRefused([])} />
       <WarningsDialog
         title="Plan launched, with warnings"

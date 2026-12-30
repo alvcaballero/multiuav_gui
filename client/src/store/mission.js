@@ -210,7 +210,11 @@ const { reducer: missionReducerBase, actions } = createSlice({
     updateRoute(state, action) {
       const { index, field, value } = action.payload;
       if (state.route[index]) {
-        state.route[index][field] = value;
+        if (value === undefined) {
+          delete state.route[index][field];
+        } else {
+          state.route[index][field] = value;
+        }
       }
     },
     updateRouteAttribute(state, action) {
