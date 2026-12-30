@@ -50,8 +50,6 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
   - Sin aviso de autonomía: no avisa si la ruta no entra en la batería (`settings.battery_level` ni se mira), aunque
     el modelo ya trae `battery.flight_time_min`
   - Sin 2-opt por dron: es la mejora barata si el vecino más cercano se queda corto
-  - Nunca se voló una misión real con él (solo `missionValidator` sobre 5 interfaces); falta una en SITL, que
-    confirme también el último waypoint sobre la base (a la altura de trabajo, no a la de despegue: decidido así)
 
 - [ ] **Planners: callback del planner y cancelación** (`models/planners/`, `docs/decisions/planner-api.md` › Protocolo `v1`)
   - Hoy el GCS pregunta cada 10 s (`planRunner`) y cancelar una misión que se está planificando solo deja de
@@ -79,10 +77,6 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 
 ## Server — Misiones
 
-- [ ] **Probar en el navegador el modelo solicitud → plan → misión** (Client). Por la API ya voló en PX4 SITL
-  - Dibujar un plan, cargarlo y comandarlo; volver a cargarlo sin editarlo (el mismo `planId`) y editado (plan nuevo)
-  - El reporte de una misión automática (solicitud y sus devices) y el de una manual
-
 - [ ] **`POST /missions/requests` responde `200 "all ok"` a una solicitud rechazada** (Server, acordar con ExtApp)
   - Pasa en una solicitud SIN `scheduledAt` cuando no hay bases asignadas o dispositivos disponibles
     (`requestPlanningModel.request` devuelve `status: 'ERROR'` sin `error`, y el controller solo mira `error`).
@@ -105,12 +99,6 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
   - En la misma prueba, confirmar `use_local_cruise_vel` en vuelo. Ya se corrigió según el header del PSDK
     (`dji_waypoint_v2_type.h`: 0 = usar la velocidad del waypoint, 1 = la de la misión): el encoder escribía 1 para
     usarla. Si el M300 vuela a `idle_vel` en el tramo de 10, el header miente: volver a invertirlo
-
-- [ ] **Probar en el navegador el diálogo de warnings al cargar** (Client)
-  - `POST /missions/plans/:id/load` ya responde `warnings` y `useLoadMission` los muestra en un diálogo tras cargar (sin los de
-    batería baja de las raíces, que se preguntaron antes). Sin probar en el navegador: una misión con un dispositivo
-    inexistente, y que Menu y Navbar lo muestren una sola vez. Las otras vías de carga (flujo automático, MCP) no los
-    muestran: el warning solo queda en la respuesta
 
 - [ ] **Poner `wp_acceptance_radius` en los device models de ala fija / VTOL**
   - El campo ya existe (`device_models/*.yaml`, m) y `missionWpTracking` lo lee; sin él cae a `WP_ACCEPTANCE_RADIUS_M`
@@ -178,14 +166,27 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     explícita del usuario (flag en el request de lanzar, no un setting global; el LLM nunca lo manda solo)
   - **(1) hecho** (`batteryProblems`, ver `server/CLAUDE.md` › `BATTERY_MIN_TAKEOFF_PERCENT`): ERROR al cargar la
     tarea en el dron, WARNING al planificar; override solo por `POST /missions/plans/:id/load?allowLowBattery=true`. Falta:
-    - El diálogo "Take off anyway" del cliente (`useLoadMission`) NO se probó en el navegador. Solo cubre las raíces
-      (las dependientes se re-chequean al despacharse) y los dos "Load" de la pantalla principal; el planning
+    - El diálogo "Take off anyway" (`useLoadMission`, ya verificado en navegador) solo cubre las raíces (las
+      dependientes se re-chequean al despacharse) y los dos "Load" de la pantalla principal; el planning
       (`planAndFly`) y el flujo de `POST /missions/requests` no tienen diálogo ni override
     - Ningún device model declara `min_takeoff_battery` todavía: todos usan 30 %. Ponerlo por modelo con la química/capacidad real
     - Sin override en el flujo automático (planner / ExtApp / LLM): un dron bajo bloquea la tarea, sin salida. Ahora
       también un 0 % (la caché arranca en `null`, así que un 0 es una lectura): un simulador o un bridge que publique
       0 % fijo no despega en automático. Probarlo con los SITL y simuladores que se usan (sjtu, ArduPilot, PX4)
   - **(2)** después de "Verificar los datos físicos de los device models" (un dato falso estima mal sin avisar)
+  - **Separación de conceptos (`min_battery` vs consumo de ruta vs `depends_on`)** (decidido 2026-12-30):
+    - **Consumo de la ruta** lo calcula siempre la GCS en `missionValidator` (Fase 2: duración estimada /
+      `battery.flight_time_min` + reserva de retorno): WARNING al editar/planificar, ERROR que bloquea al cargar y
+      comandar (con override explícito *"Take off anyway"* solo para el operador humano).
+    - **Fallar por defecto, nunca encolar en silencio**: si una tarea normal no tiene batería suficiente para volar,
+      debe fallar/rechazarse con error explícito (no quedarse esperando una recarga que quizá nunca ocurra).
+    - **Espera en `"Esperando batería"` solo opt-in explícito** para misiones multi-vuelo con cambio/recarga de batería
+      entre tareas. Mantener `depends_on: string[]` como grafo puro de tareas (DAG) para no romper colisiones 4D, DB,
+      MCP ni editores, y evaluar renombrar/agrupar `min_battery` bajo una precondición de disparo explícita (p. ej.
+      `wait_for: { battery: 80 }` o `wait_for_battery`) para no confundirlo con el mínimo de seguridad calculado por
+      la GCS.
+    - Bug detectado en cliente: `missionConvert.js` (`RuteConvert` / `routesToTasks`) descarta `min_battery` al
+      importar un plan v4 desde archivo y enviarlo a `POST /missions/plans`.
 
 - [ ] **Reservas espacio-tiempo entre UAVs (desconflicto 4D)** (Server)
   - Hoy `findInterRouteCollisions` solo detecta cruces con tiempos estimados a velocidad nominal y `detourGenerator`
@@ -193,7 +194,6 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
   - Depende de "Colisiones respetando el grafo de tareas": los tiempos tienen que contar `depends_on`
 
 - [ ] **`battery_low` y `connection_lost`: lo que quedó** (Server + Client)
-  - Nada probado en el navegador: el snackbar de ambos y que `connection_lost` suene la alarma (se trata como `error`)
   - Sin evento de vuelta (`connection_restored`) ni por `failsafe` de telemetría (`msgDecode.js:159,424`)
   - Ningún device model declara todavía `low_battery` (todos usan el default `BATTERY_LOW_PERCENT`, 20 %)
 
@@ -345,8 +345,8 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
     `node:20` de `compose.base.yaml` (no lo comprobé) y que el contenedor llegue a la red de los radios
   - El ping mide el camino hasta la companion, no la latencia de los comandos/telemetría que ve el piloto (ese
     número saldría del propio tráfico: heartbeat MAVLink, roundtrip de servicios ROS)
-  - **Los dos chips no están verificados en el navegador** (`LinkChip` y `LatencyChip` de `StatusCard`, ni los tres
-    campos de `DeviceIdentityEditor`): lo único probado contra hardware es la lectura del AP y el ping
+  - **`LinkChip` no está verificado en el navegador** (`LatencyChip` de `StatusCard` y los tres campos de
+    `DeviceIdentityEditor` ya se verificaron en el navegador; `LinkChip` requiere el AP en `RADIO_AP_HOST`)
   - Los chips viven solo en `StatusCard`. No están en la lista de devices (`DeviceRow`), ni en el mapa/3D, ni en la
     página del device: decidir dónde se quiere ver el enlace sin abrir la tarjeta
   - Sin historia: el nivel y el SNR no se guardan, solo queda el Event cuando el enlace es pobre o se pierde. Para
@@ -385,7 +385,9 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
 
 - [ ] **Editor de categorías**
   - Pierde los comentarios del archivo (`models/interfaces/interfaceStore.js:52` regenera el YAML)
-  - Nunca se probó en el navegador
+  - Bugs encontrados en el navegador (`/settings/category`): crear una categoría sin `Extends` falla con 400
+    (`missing firmwares` / `missing vehicleTypes`) porque el formulario no expone esos campos; el FAB flotante
+    "Add category" tapa el botón `Remove` de la última fila de la tabla
 
 - [ ] **Versionado de migraciones** (`server/common/sequelize.js`)
   - En cada arranque corren 4 migraciones de esquema (`common/migrations/`, idempotentes) y una lista de
@@ -417,9 +419,8 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
     muestran en `TelemetryGrid.jsx`
 
 - [ ] **Probar en el navegador el toast del ACK** (Client)
-  - El server encola cada ACK (`attributes.commandAcks`) y `useDeviceCommands` los procesa uno por uno, pero el hook no
-    tiene test (el cliente no tiene runner): sin probar con dos `Arm` seguidos (el segundo debe volver a avisar) y con un
-    Gimbal (CONFIGURE, luego PITCHYAW), ni en SITL ni en el navegador
+  - Dos `Arm` seguidos ya verificados en `vtol_px4` (`Arm — sent` → `Arm — accepted` en ambos). Falta probar con un
+    Gimbal (`CONFIGURE`, luego `PITCHYAW`, requiere SITL con gimbal habilitado)
   - Si varios ACK llegan en un mismo lote, el toast muestra solo el último (`setToast` pisa al anterior)
   - Un ACK que llega antes de que `send` termine de leer su respuesta (`pendingRef` aún sin armar) se pierde
 
@@ -456,16 +457,13 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
 
 - [ ] **Iconos del mapa por tipo de vehículo: pulirlos** (`client/src/map/core/preloadImages.js`)
   - `rover.svg` (ugv) es un dibujo simple hecho de relleno; falta uno de diseño
-  - Sin verificar en el navegador: el vtol (viewBox cuadrado nuevo), el rover y un device de cada tipo en el mapa
+  - `vtol` (viewBox cuadrado), `multirotor` y `usv` verificados en el navegador; falta ver el `rover` con posición
+    en el mapa
 
-- [ ] **Probar en el navegador el alta de device models desde la UI**
-  - `SettingsDeviceModelsPage` (`/settings/deviceModels`) y `/api/device-models` (POST/PUT/DELETE/reload) están
-    implementados con tests de API; falta probar la subida de `model.yaml` + `model.glb` en el navegador
-  - Los devices ya creados guardan su `deviceModel` en la DB: al aparecer un modelo nuevo no se reasignan solos
-    (un device creado con el genérico sigue dibujando el genérico hasta que se le cambie el modelo)
-
-- [ ] **Probar en el navegador los formularios de protocolo y System ID**
-  - `DeviceIdentityEditor` (MAVLink F5) solo se verificó contra la API
+- [ ] **Reasignación de `deviceModel` al subir modelos nuevos**
+  - Subida (`model.yaml` + `model.glb`), `RELOAD CATALOG` y borrado desde `/settings/deviceModels` ya verificados en
+    el navegador. Pendiente de diseño: los devices ya creados guardan su `deviceModel` en la DB y al aparecer un modelo
+    nuevo no se reasignan solos (siguen dibujando el genérico hasta cambiarlo a mano)
 
 ---
 
