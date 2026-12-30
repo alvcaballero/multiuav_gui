@@ -36,6 +36,19 @@ export const parseBatteryInput = (raw) => {
 
 export const formatBatteryChip = (percent) => `Battery ≥ ${percent}%`;
 
+/**
+ * What to do with text left in the field (Enter or leaving it), so it never stays there looking like it was applied.
+ * `values` is the new chip list, or null to keep the current one; `rejected` = the text meant nothing.
+ */
+export const commitTypedWait = (typed, chips, allowedTaskIds) => {
+  const text = typed.trim();
+  if (!text) return { values: null, rejected: false };
+  if ([...allowedTaskIds].includes(text)) return { values: [...chips, text], rejected: false };
+  const percent = parseBatteryInput(text);
+  if (percent == null) return { values: null, rejected: true };
+  return { values: [...chips, batteryChipOf(percent)], rejected: false };
+};
+
 /** Builds the Autocomplete value list (task ids + at most one battery chip) from a route. */
 export const chipsFromRoute = (route) => {
   const deps = Array.isArray(route?.depends_on) ? route.depends_on : [];

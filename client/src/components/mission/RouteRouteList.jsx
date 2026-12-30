@@ -44,6 +44,7 @@ import {
   batteryChipOf,
   batteryPercentOfChip,
   chipsFromRoute,
+  commitTypedWait,
   formatBatteryChip,
   isBatteryChip,
   parseBatteryInput,
@@ -193,10 +194,39 @@ const RouteFields = ({ route, taskOptions, deviceNames, onChange, disabled }) =>
     return others.find((o) => o.id === token)?.label ?? token;
   };
 
-  const handleWaitChange = (_, nextValues) => {
-    const { depends_on, wait_for } = splitWaitChips(nextValues, allowedIds);
+  // Text in the "Depends on" field is held here so it can be applied or dropped, never left looking applied.
+  const [typedWait, setTypedWait] = useState('');
+  const [typedRejected, setTypedRejected] = useState(false);
+
+  const applyWaitChips = (values) => {
+    const { depends_on, wait_for } = splitWaitChips(values, allowedIds);
     onChange('depends_on', depends_on);
     onChange('wait_for', wait_for);
+  };
+
+  const commitTyped = (text) => {
+    const { values, rejected } = commitTypedWait(text, chipValues, allowedIds);
+    if (values) applyWaitChips(values);
+    setTypedRejected(rejected);
+    setTypedWait('');
+  };
+
+  const handleWaitChange = (_, nextValues, reason) => {
+    // Enter on free text: the last value is the raw string
+    if (reason === 'createOption') {
+      commitTyped(nextValues.at(-1));
+      return;
+    }
+    applyWaitChips(nextValues);
+    setTypedRejected(false);
+    setTypedWait('');
+  };
+
+  // MUI also reports 'reset' on re-renders: only what the operator does changes the text
+  const handleTypedWait = (_, value, reason) => {
+    if (reason !== 'input' && reason !== 'clear') return;
+    setTypedWait(value);
+    setTypedRejected(false);
   };
 
   return (
@@ -292,6 +322,8 @@ const RouteFields = ({ route, taskOptions, deviceNames, onChange, disabled }) =>
           })
         }
         onChange={handleWaitChange}
+        inputValue={typedWait}
+        onInputChange={handleTypedWait}
         sx={{ gridColumn: '1 / -1' }}
         renderInput={(params) => (
           <TextField
@@ -300,6 +332,9 @@ const RouteFields = ({ route, taskOptions, deviceNames, onChange, disabled }) =>
             variant="outlined"
             size="small"
             placeholder="Tasks or battery % (e.g. 80%)"
+            onBlur={() => commitTyped(typedWait)}
+            error={typedRejected}
+            helperText={typedRejected ? 'Pick a task or type a battery % from 0 to 100' : undefined}
           />
         )}
       />

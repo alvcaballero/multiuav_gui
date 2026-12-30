@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   batteryChipOf,
   chipsFromRoute,
+  commitTypedWait,
   formatBatteryChip,
   parseBatteryInput,
   routeWaitSummary,
@@ -44,6 +45,19 @@ describe('client taskWaitChips: unified Depends on (tasks + wait_for.battery)', 
       depends_on: ['T1'],
       wait_for: undefined,
     });
+  });
+
+  test('commitTypedWait turns what was typed into a chip, or rejects it', () => {
+    const chips = ['T1', batteryChipOf(65)];
+    const allowed = ['T1', 'T2'];
+    assert.deepEqual(commitTypedWait(' 70 ', chips, allowed), {
+      values: [...chips, batteryChipOf(70)],
+      rejected: false,
+    });
+    assert.deepEqual(commitTypedWait('T2', chips, allowed), { values: [...chips, 'T2'], rejected: false });
+    assert.deepEqual(commitTypedWait('150', chips, allowed), { values: null, rejected: true });
+    assert.deepEqual(commitTypedWait('hola', chips, allowed), { values: null, rejected: true });
+    assert.deepEqual(commitTypedWait('  ', chips, allowed), { values: null, rejected: false });
   });
 
   test('routeWaitSummary formats collapsed task header with tasks and battery wait', () => {
