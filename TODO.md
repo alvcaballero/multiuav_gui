@@ -465,6 +465,15 @@ Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
     el navegador. Pendiente de diseño: los devices ya creados guardan su `deviceModel` en la DB y al aparecer un modelo
     nuevo no se reasignan solos (siguen dibujando el genérico hasta cambiarlo a mano)
 
+- [ ] **Bugs menores de UI detectados en pruebas de navegador** (Client)
+  - Reporte de misión automática (`/reports/mission/:id`, pestaña `REQUEST`): el desplegable `Objective` queda vacío
+    para objetivos como `"4"` (el valor no casa con ninguna opción cargada)
+  - Avisos de React por props pasadas al DOM: `alignItems` / `flexWrap` en `SettingsDeviceModelsPage`
+    (`/settings/deviceModels`), y `primaryTypographyProps` / `secondaryTypographyProps` (MUI v9 → `slotProps`) en la
+    vista principal (`/`)
+  - *(Ya anotados en su sección: editor de categorías sin `firmwares`/`vehicleTypes` y FAB tapando `Remove`;
+    `missionConvert.js` descartando `min_battery` al importar planes v4)*
+
 ---
 
 ## Flota y lado dron (fuera de este repo)
