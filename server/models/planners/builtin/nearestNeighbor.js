@@ -2,12 +2,16 @@
 // Pure: `planNearestNeighbor(request) → { tasks, warnings }`, tested with data. The adapter around it
 // (adapters/builtin.js) gives it the same submit/poll face as an HTTP planner.
 //
-// It plans the two mission types whose targets reduce to a list of points: vegetation (one camera shot over each
-// point) and overfly (pass over every target at a safe height, whatever its shape). It does NOT avoid collisions,
-// between drones or with obstacles, nor optimise the order (no 2-opt) or the energy: for that there are the
-// registered planners (Smart-Flies, mip_planner).
+// It plans the mission types whose targets reduce to a list of points: vegetation (one camera shot over each point)
+// and overfly (pass at a safe height over targets, along lines, or sweeping areas with parallel passes: areaSweep.js).
+// Each drone's visiting order is improved with 2-opt (twoOpt.js) and its flight time is checked against its battery,
+// only to warn: it does not share the work out by energy. It does NOT avoid collisions, between drones or with
+// obstacles: for that there are the registered planners (Smart-Flies, mip_planner).
 
+import { flightTimeMin, RESERVE, taskEnergyBudget } from '../../mission/flightBudget.js';
 import { SPEED_MODE } from '../../mission/missionSymbols.js';
+import { sweepArea } from './areaSweep.js';
+import { gap, improveOrder } from './twoOpt.js';
 
 /** What the builtin plans: the mission `case`s, and what every device must be. Fixed here, not in planners.yaml. */
 export const BUILTIN_MANIFEST = Object.freeze({
@@ -18,7 +22,10 @@ export const BUILTIN_MANIFEST = Object.freeze({
   requirements: { vehicleTypes: ['multirotor', 'vtol'], capabilities: ['autonomous_mission'] },
 });
 
-/** Above this the request is refused: a greedy O(n²) on a bigger list would hold the server. */
+/**
+ * Above this the request is refused: it is planned inside the server process, and O(n²) on a bigger list would hold it.
+ * It counts the points flown over: those of a swept area are the ends of its passes, not the corners of its outline.
+ */
 export const MAX_TARGETS = 500;
 
 // What each case does. `heightKey`: the mission setting that holds the height over the takeoff the targets are
@@ -30,6 +37,7 @@ const CASES = {
 
 const DEFAULT_HEIGHT_M = 30;
 const DEFAULT_TAKEOFF_M = 5;
+const DEFAULT_PASS_SPACING_M = 20;
 const RETURN_NOTE = 'return to base';
 const GIMBAL_DOWN_DEG = -90;
 const METERS_PER_DEGREE = 111195;
@@ -84,8 +92,62 @@ const baseOf = (device) => {
   return finite(lat) && finite(lon) ? { lat: Number(lat), lon: Number(lon) } : null;
 };
 
+/** One spacing for the whole mission, though it is a setting of each drone: the smallest, so nothing is left uncovered. */
+function passSpacingOf(drones, warnings) {
+  const spacings = drones.map(({ device }) => {
+    const value = device.settings.pass_spacing ?? DEFAULT_PASS_SPACING_M;
+    if (!finite(value) || Number(value) <= 0)
+      throw new BuiltinPlanError(`${device.id}: the spacing between passes must be more than 0 m, it is '${value}'`);
+    return Number(value);
+  });
+  const spacing = Math.min(...spacings);
+  if (Math.max(...spacings) > spacing)
+    warnings.push(`the drones ask for different spacings between passes: ${spacing} m, the smallest, is used`);
+  return spacing;
+}
+
 /**
- * @param {object} request what buildPlannerRequest builds: `{ id, name, case, locations, devices }`
+ * The outline of each area becomes its sweep: ONE block, so one drone sweeps it (two in the same area would fly passes
+ * next to each other, and nothing here keeps drones apart).
+ */
+function sweepBlocks(blocks, { spacing, from, toGeo, warnings }) {
+  let left = MAX_TARGETS;
+  return blocks.map((block) => {
+    const sweep = sweepArea(block.points, { spacing, maxPoints: left, from });
+    if (sweep.error) throw new BuiltinPlanError(`area '${block.name}': ${sweep.error}`);
+    left -= sweep.points.length;
+    if (sweep.outside > 0)
+      warnings.push(`area '${block.name}': ${sweep.outside} hop(s) between passes fly outside its outline`);
+    if (sweep.uncovered > 0)
+      warnings.push(
+        `area '${block.name}': ${sweep.uncovered} corner(s) are more than ${spacing} m from any pass: use a smaller spacing`
+      );
+    return { ...block, points: sweep.points.map(toGeo) };
+  });
+}
+
+/** Why the flight does not fit the battery the drone has, or null (flightBudget.js: the GCS's one energy model). */
+function enduranceWarning(task, device) {
+  // `battery_level` is a fraction here (buildPlannerRequest): what the drone reports, else the mission setting.
+  const level = device.settings?.battery_level;
+  const battery = finite(level) ? Math.min(Math.max(Number(level), 0), 1) * 100 : 100;
+  const budget = taskEnergyBudget(task, device, battery);
+  if (!budget || budget.fits) return null;
+  const assumed = !(device.vehicle?.battery?.flight_time_min > 0);
+  return (
+    `${device.id}: the flight takes about ${Math.ceil(budget.totalMin)} min and its battery gives ` +
+    `${Math.floor(budget.availableMin)} (${flightTimeMin(device)} min when full, now at ${Math.round(battery)} %, ` +
+    `keeping ${RESERVE * 100} %)` +
+    (assumed
+      ? `. Those ${flightTimeMin(device)} min are an ASSUMPTION: its model does not declare flight_time_min`
+      : '')
+  );
+}
+
+/**
+ * @param {object} request what buildPlannerRequest builds: `{ id, name, case, targetType, locations, devices }`.
+ *   `targetType` (the `type` of the mission type) says what a group of `locations` is: with `area`, the outline of a
+ *   polygon to sweep; with any other, points to fly over in order (a line is its vertices)
  * @returns {{ tasks: object[], warnings: string[] }}
  * @throws {BuiltinPlanError} the request cannot be planned (unknown case, too many targets, nothing to do it with)
  */
@@ -94,7 +156,7 @@ export function planNearestNeighbor(request) {
   if (!mode) throw new BuiltinPlanError(`the builtin planner does not plan case ${request.case}`);
   const warnings = [];
 
-  const blocks = blocksOf(request.locations, warnings);
+  let blocks = blocksOf(request.locations, warnings);
   const targets = blocks.reduce((sum, block) => sum + block.points.length, 0);
   if (targets === 0) throw new BuiltinPlanError('there is no target with a valid position to plan');
   if (targets > MAX_TARGETS)
@@ -111,11 +173,29 @@ export function planNearestNeighbor(request) {
   // Meters over a plane tangent at the first base: enough to order targets, no geodesy needed.
   const origin = drones[0].base;
   const cosLat = Math.cos((origin.lat * Math.PI) / 180);
-  const xy = (p) => [(p.lon - origin.lon) * cosLat * METERS_PER_DEGREE, (p.lat - origin.lat) * METERS_PER_DEGREE];
-  const gap = (a, b) => Math.hypot(...xy(a).map((v, i) => v - xy(b)[i]));
+  const withXY = (p) => ({
+    ...p,
+    x: (p.lon - origin.lon) * cosLat * METERS_PER_DEGREE,
+    y: (p.lat - origin.lat) * METERS_PER_DEGREE,
+  });
+  const toGeo = ({ x, y }) => ({
+    x,
+    y,
+    lat: origin.lat + y / METERS_PER_DEGREE,
+    lon: origin.lon + x / (cosLat * METERS_PER_DEGREE),
+  });
   const length = (points) => points.slice(1).reduce((sum, p, i) => sum + gap(points[i], p), 0);
 
-  for (const drone of drones) drone.at = drone.base;
+  blocks = blocks.map((block) => ({ ...block, points: block.points.map(withXY) }));
+  for (const drone of drones) {
+    drone.base = withXY(drone.base);
+    drone.at = drone.base;
+  }
+  if (request.targetType === 'area') {
+    const spacing = passSpacingOf(drones, warnings);
+    blocks = sweepBlocks(blocks, { spacing, from: drones[0].base, toGeo, warnings });
+  }
+
   const pending = [...blocks];
   while (pending.length > 0) {
     // The drone that has flown the least takes the next one: it balances the load.
@@ -129,7 +209,7 @@ export function planNearestNeighbor(request) {
       if (!best || toEntry < best.toEntry) best = { index, reversed, toEntry };
     });
     const [block] = pending.splice(best.index, 1);
-    // A block (the vertices of a line) is not split: it goes in through its nearer end and out through the other.
+    // A block (the vertices of a line, the sweep of an area) is not split: it goes in through its nearer end and out through the other.
     const points = best.reversed ? [...block.points].reverse() : block.points;
     drone.blocks.push({ ...block, points });
     drone.distance += best.toEntry + length(points);
@@ -138,7 +218,11 @@ export function planNearestNeighbor(request) {
 
   const tasks = [];
   for (const drone of drones.filter((d) => d.blocks.length > 0)) {
-    tasks.push(taskOf({ drone, mode, request, warnings, number: tasks.length + 1 }));
+    drone.blocks = improveOrder(drone.base, drone.blocks);
+    const task = taskOf({ drone, mode, request, warnings, number: tasks.length + 1 });
+    tasks.push(task);
+    const tooLong = enduranceWarning(task, drone.device);
+    if (tooLong) warnings.push(tooLong);
   }
   return { tasks, warnings };
 }

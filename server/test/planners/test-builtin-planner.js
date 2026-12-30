@@ -7,6 +7,7 @@ import {
   BUILTIN_MANIFEST,
   MAX_TARGETS,
 } from '../../models/planners/builtin/nearestNeighbor.js';
+import { improveOrder, tourLength } from '../../models/planners/builtin/twoOpt.js';
 import { createBuiltinAdapter } from '../../models/planners/adapters/builtin.js';
 import { createPlanRunner } from '../../models/planners/planRunner.js';
 import { parsePlannersConfig, PlannersRegistry } from '../../models/planners/plannersRegistry.js';
@@ -232,6 +233,282 @@ describe('planNearestNeighbor', () => {
   });
 });
 
+// The same scattered blocks every run (a linear congruential generator).
+function scattered(seed, count, sizeOf = () => 1) {
+  let state = seed;
+  const random = () => {
+    state = (state * 1103515245 + 12345) % 2147483648;
+    return state / 2147483648;
+  };
+  return Array.from({ length: count }, (_, id) => {
+    const [x, y] = [random() * 2000, random() * 2000];
+    return { id, points: Array.from({ length: sizeOf(id) }, (_, i) => ({ x: x + i * 90 * random(), y: y + i * 40 })) };
+  });
+}
+
+describe('2-opt on the visiting order', () => {
+  const home = { x: 0, y: 0 };
+
+  test('it uncrosses a tour that crosses itself', () => {
+    const [a, b, c, d] = [
+      [100, 0],
+      [100, 100],
+      [0, 100],
+      [50, 200],
+    ].map(([x, y]) => ({ points: [{ x, y }] }));
+    const better = improveOrder(home, [b, a, d, c]);
+    assert.deepEqual(better, [a, b, d, c]);
+  });
+
+  test('never longer than what it was given, with every block whole (reversed at most) and visited once', () => {
+    for (let seed = 1; seed <= 25; seed += 1) {
+      const blocks = scattered(seed, 40, (id) => (id % 3) + 1);
+      const better = improveOrder(home, blocks);
+      assert.ok(tourLength(home, better) <= tourLength(home, blocks) + 1e-6);
+      assert.ok(tourLength(home, better) < tourLength(home, blocks) * 0.8, 'a random order has a lot to gain');
+      assert.deepEqual(
+        better.map((b) => b.id).sort((p, q) => p - q),
+        blocks.map((b) => b.id)
+      );
+      for (const { id, points } of better) {
+        const original = blocks[id].points;
+        const same = JSON.stringify(points) === JSON.stringify(original);
+        assert.ok(same || JSON.stringify(points) === JSON.stringify([...original].reverse()));
+      }
+    }
+  });
+
+  test('the plan uses it: shorter than nearest first, for the way out and back', () => {
+    // Nearest first goes 1, -2, 4, -8: it crosses the base every time. Out one side, back by the other is shorter.
+    const { tasks } = planNearestNeighbor(
+      request({ locations: [group('e1', at(1)), group('w2', at(-1.5)), group('e4', at(4)), group('w8', at(-8))] })
+    );
+    const lons = tasks[0].wp.map((w) => w.pos[1]);
+    const flown = lons.slice(1).reduce((sum, lon, i) => sum + Math.abs(lon - lons[i]), 0);
+    assert.ok(Math.abs(flown - 0.024) < 1e-9, `${flown}: twice the way to each end`);
+  });
+});
+
+describe('the endurance warning', () => {
+  // 0.1° of latitude is 11.1 km: 22.2 km there and back at the model's 10 m/s, 37 min.
+  const far = [group('far', { latitude: 37.1, longitude: -6 })];
+  const warningsOf = (battery, settings = {}, locations = far) =>
+    planNearestNeighbor(
+      request({
+        locations,
+        devices: [drone('uav_1', { settings, vehicle: { speeds: { mission: 10 }, ...(battery && { battery }) } })],
+      })
+    ).warnings;
+
+  // `drone` replaces the settings with the extra ones: give them whole.
+  const settings = (extra = {}) => ({ base: BASE, security_height: 30, landing_mode: 2, ...extra });
+
+  test('a flight that fits says nothing', () => {
+    assert.deepEqual(warningsOf({ flight_time_min: 55 }, settings()), []);
+    assert.deepEqual(warningsOf(null, settings(), [group('near', at(3))]), [], 'nor does the assumed time');
+  });
+
+  test('one that does not fit is planned with a warning, not refused', () => {
+    const [warning, ...rest] = warningsOf({ flight_time_min: 30 }, settings());
+    assert.deepEqual(rest, []);
+    assert.match(warning, /^uav_1: the flight takes about 38 min and its battery gives 24 \(30 min when full/);
+    assert.doesNotMatch(warning, /ASSUMPTION/);
+  });
+
+  test('the battery of now counts: battery_level is a fraction', () => {
+    assert.deepEqual(warningsOf({ flight_time_min: 55 }, settings({ battery_level: 1 })), []);
+    assert.match(warningsOf({ flight_time_min: 55 }, settings({ battery_level: 0.5 }))[0], /gives 22 .*now at 50 %/);
+  });
+
+  test('a model with no flight time is held to the default, and the warning says it is an assumption', () => {
+    const [warning] = warningsOf(null, settings());
+    assert.match(warning, /gives 32 \(40 min when full.*Those 40 min are an ASSUMPTION/);
+  });
+});
+
+describe('overflight of lines and areas', () => {
+  const M = 111195;
+  const LAT = 37;
+  const cos = Math.cos((LAT * Math.PI) / 180);
+  /** A vertex at meters east / north of the base. */
+  const m = (x, y) => ({ latitude: LAT + y / M, longitude: -6 + x / (M * cos) });
+  const meters = (wp) => [Math.round((wp.pos[1] + 6) * M * cos), Math.round((wp.pos[0] - LAT) * M)];
+  const area = (locations, passSpacing = 20, devices = undefined) =>
+    planNearestNeighbor(
+      request({
+        targetType: 'area',
+        locations,
+        devices: devices ?? [drone('uav_1', { settings: { base: BASE, pass_spacing: passSpacing } })],
+      })
+    );
+  const pointsOf = (task) => task.wp.filter((w) => !NOT_TARGETS.includes(w.notes)).map(meters);
+
+  test('a line is flown along its vertices, not split between two drones', () => {
+    const { tasks } = planNearestNeighbor(
+      request({
+        targetType: 'path',
+        locations: [group('road', m(100, 0), m(200, 50), m(300, 0))],
+        devices: [drone('a'), drone('b')],
+      })
+    );
+    assert.equal(tasks.length, 1);
+    assert.deepEqual(pointsOf(tasks[0]), [
+      [100, 0],
+      [200, 50],
+      [300, 0],
+    ]);
+  });
+
+  test('a rectangle is swept along its long side, boustrophedon, from the corner nearest to the base', () => {
+    const { tasks, warnings } = area([group('field', m(100, 100), m(300, 100), m(300, 160), m(100, 160))]);
+    assert.deepEqual(pointsOf(tasks[0]), [
+      [100, 110],
+      [300, 110],
+      [300, 130],
+      [100, 130],
+      [100, 150],
+      [300, 150],
+    ]);
+    assert.deepEqual(warnings, []);
+    assert.equal(tasks[0].action, 'OVERFLY');
+  });
+
+  test('the ring may be written closed (first vertex repeated) or not: same sweep', () => {
+    const ring = [m(100, 100), m(300, 100), m(300, 160), m(100, 160)];
+    assert.deepEqual(area([group('f', ...ring, ring[0])]).tasks[0].wp, area([group('f', ...ring)]).tasks[0].wp);
+  });
+
+  test('the passes are never further apart than the spacing', () => {
+    const { tasks } = area([group('f', m(0, 100), m(400, 100), m(400, 190), m(0, 190))], 20);
+    const rows = [...new Set(pointsOf(tasks[0]).map(([, y]) => y))].sort((p, q) => p - q);
+    assert.deepEqual(rows, [109, 127, 145, 163, 181], '90 m in 5 passes of 18 m');
+  });
+
+  test('a turned rectangle is swept along its own sides', () => {
+    // 200 x 40 m at 30 degrees: 2 passes, not the many a north-south or east-west sweep would take.
+    const at30 = (x, y) => m(100 + x * 0.866 - y * 0.5, 100 + x * 0.5 + y * 0.866);
+    const { tasks } = area([group('f', at30(0, 0), at30(200, 0), at30(200, 40), at30(0, 40))]);
+    assert.equal(pointsOf(tasks[0]).length, 4);
+  });
+
+  // A U opening north: a base 40 m thick and two arms 40 m wide and 160 m apart.
+  const U = [
+    [0, 100],
+    [240, 100],
+    [240, 300],
+    [200, 300],
+    [200, 140],
+    [40, 140],
+    [40, 300],
+    [0, 300],
+  ];
+
+  test('a concave area is swept in pieces: every pass stays inside, a hop that leaves it is warned about', () => {
+    const { tasks, warnings } = area([group('U', ...U.map(([x, y]) => m(x, y)))]);
+    const points = pointsOf(tasks[0]);
+    const inside = ([x, y]) => x >= 0 && x <= 240 && y >= 100 && y <= 300 && !(x > 40 && x < 200 && y > 140);
+    for (let i = 0; i < points.length; i += 2) {
+      const [a, b] = [points[i], points[i + 1]];
+      for (const t of [0.05, 0.25, 0.5, 0.75, 0.95]) {
+        const p = a.map((v, axis) => v + t * (b[axis] - v));
+        assert.ok(inside(p), `pass ${a} → ${b} leaves the area at ${p}`);
+      }
+    }
+    assert.ok(points.some(([x, y]) => x < 40 && y > 200) && points.some(([x, y]) => x > 200 && y > 200), 'both arms');
+    // Whichever arm it does last, going from the end of one to the other crosses the gap or not: when it does, it says so.
+    const crossesGap = points
+      .slice(1)
+      .some((b, i) => [0.1, 0.3, 0.5, 0.7, 0.9].some((t) => !inside(points[i].map((v, k) => v + t * (b[k] - v)))));
+    assert.equal(
+      warnings.some((w) => /area 'U': \d+ hop\(s\) between passes fly outside/.test(w)),
+      crossesGap
+    );
+  });
+
+  test('from the tip of an arm to the gap next to it: the hop is warned about', () => {
+    // An E on its back: one pass per arm and per gap, and the drone is at the tip of an arm when it turns to a gap.
+    const arms = [
+      [0, 100],
+      [200, 100],
+      [200, 300],
+      [160, 300],
+      [160, 140],
+      [120, 140],
+      [120, 300],
+      [80, 300],
+      [80, 140],
+      [40, 140],
+      [40, 300],
+      [0, 300],
+    ];
+    const { warnings } = area([group('arms', ...arms.map(([x, y]) => m(x, y)))], 40);
+    assert.match(warnings.join('|'), /hop\(s\) between passes fly outside its outline/);
+  });
+
+  test('a corner no pass comes near is said', () => {
+    const { warnings } = area(
+      [group('spike', m(0, 100), m(100, 100), m(100, 110), m(60, 110), m(50, 300), m(40, 110), m(0, 110))],
+      60
+    );
+    assert.match(warnings.join('|'), /corner\(s\) are more than 60 m from any pass/);
+  });
+
+  test('an area is swept by one drone, two areas are shared out', () => {
+    const square = (x) => [m(x, 100), m(x + 100, 100), m(x + 100, 200), m(x, 200)];
+    const devices = ['a', 'b'].map((id) => drone(id, { settings: { base: BASE, pass_spacing: 20 } }));
+    assert.equal(area([group('one', ...square(0))], 20, devices).tasks.length, 1);
+    const { tasks } = area([group('one', ...square(0)), group('two', ...square(-300))], 20, devices);
+    assert.deepEqual(
+      tasks.map((t) => new Set(visited(t)).size),
+      [1, 1]
+    );
+  });
+
+  test('drones that ask for different spacings get the smallest, with a warning', () => {
+    const devices = [20, 50].map((spacing, i) => drone(`d${i}`, { settings: { base: BASE, pass_spacing: spacing } }));
+    const { tasks, warnings } = area([group('f', m(0, 100), m(200, 100), m(200, 160), m(0, 160))], 0, devices);
+    assert.equal(pointsOf(tasks[0]).length, 6);
+    assert.match(warnings.join('|'), /different spacings between passes: 20 m/);
+  });
+
+  test('what cannot be swept is refused with the reason', () => {
+    const refused = (locations, spacing, message) =>
+      assert.throws(
+        () => area(locations, spacing),
+        (e) => e instanceof BuiltinPlanError && message.test(e.message)
+      );
+    const square = [m(0, 0), m(1000, 0), m(1000, 1000), m(0, 1000)];
+    refused([group('big', ...square)], 2, /area 'big': passes every 2 m need more points than the 500 left/);
+    refused([group('a', ...square), group('b', ...square)], 5, /area 'b': .* need more points than the 100 left/);
+    refused([group('f', ...square)], 0, /spacing between passes must be more than 0/);
+    refused([group('f', m(0, 0), m(10, 0))], 20, /at least 3 different vertices, it has 2/);
+    refused([group('f', m(0, 0), m(100, 0), m(200, 0))], 20, /in a line/);
+    refused([group('bow', m(0, 0), m(100, 100), m(100, 0), m(0, 100))], 20, /crosses itself/);
+  });
+
+  test('the mission type of an area gives its spacing and its type to the planner', () => {
+    const { missionTypes } = readDataFile('../config/planning/config.yaml');
+    const [line, swept] = [5, 6].map((id) => missionTypes.find((t) => t.id === id));
+    assert.deepEqual([line.type, line.case, line.data.settings.pass_spacing], ['path', 4, undefined]);
+    assert.deepEqual([swept.type, swept.case, swept.data.settings.pass_spacing.default], ['area', 4, 20]);
+  });
+
+  test('a comb that is all pieces, at the limit of points, is still planned at once', () => {
+    // 120 teeth: every pass is cut in 120 pieces if it goes across them.
+    const teeth = Array.from({ length: 120 }, (_, i) => [
+      [i * 20, 1000],
+      [i * 20 + 10, 1000],
+      [i * 20 + 10, 200],
+      [i * 20 + 20, 200],
+    ]).flat();
+    const comb = [[0, 100], ...teeth, [2400, 100]].map(([x, y]) => m(x, y));
+    const started = Date.now();
+    const { tasks } = area([group('comb', ...comb)], 10);
+    assert.ok(pointsOf(tasks[0]).length <= MAX_TARGETS);
+    assert.ok(Date.now() - started < 2000);
+  });
+});
+
 // What it emits has to survive the GCS's own validator, for the profile each real interface gives.
 describe('what the builtin emits is accepted by missionValidator', () => {
   const devices = {
@@ -302,6 +579,17 @@ describe('the builtin as a planner', () => {
     assert.equal(runner.has(5), false);
   });
 
+  test('the runner hands over what the planner warned about, with the plan', async () => {
+    const runner = createPlanRunner({ pollMs: 60000, log: { info() {}, warn() {}, error() {}, debug() {} } });
+    const planner = { id: 'builtin', adapter: adapter(), timeoutS: 120 };
+    const missionRequest = request({ id: 7, locations: [group('t', at(2), { latitude: 'x' })] });
+    const [plan, opts] = await new Promise((resolve) =>
+      runner.start({ id: 7, planner, missionRequest, onResult: (...args) => resolve(args) })
+    );
+    assert.equal(plan.tasks.length, 1);
+    assert.match(opts.warnings.join('|'), /1 target\(s\) without a valid/);
+  });
+
   test('the runner reports a refusal as the mission error', async () => {
     const runner = createPlanRunner({ pollMs: 60000, log: { info() {}, warn() {}, error() {}, debug() {} } });
     const planner = { id: 'builtin', adapter: adapter(), timeoutS: 120 };
@@ -345,15 +633,17 @@ describe('the builtin in planners.yaml', () => {
   test('it plans vegetation and overfly and nothing else of config.yaml', () => {
     const { missionTypes } = readDataFile('../config/planning/config.yaml');
     const plans = missionTypes.filter((m) => plannerMismatch(BUILTIN_MANIFEST, m) === null).map((m) => m.name);
-    assert.deepEqual(plans, ['Vegetation inspection', 'Overflight']);
+    assert.deepEqual(plans, ['Vegetation inspection', 'Overflight', 'Line overflight', 'Area overflight']);
   });
 
   test('overfly is planned by the builtin and by no other planner of the file', () => {
     const { missionTypes } = readDataFile('../config/planning/config.yaml');
-    const overfly = missionTypes.find((m) => m.id === 4);
     const smart = planners.find((p) => p.id === 'smart-flies');
-    assert.notEqual(plannerMismatch(smart.manifest, overfly), null);
-    assert.equal(plannerMismatch(BUILTIN_MANIFEST, overfly), null);
+    for (const id of [4, 5, 6]) {
+      const overfly = missionTypes.find((m) => m.id === id);
+      assert.notEqual(plannerMismatch(smart.manifest, overfly), null);
+      assert.equal(plannerMismatch(BUILTIN_MANIFEST, overfly), null);
+    }
   });
 
   test('a camera-less vehicle is a candidate for overfly but not for vegetation', () => {

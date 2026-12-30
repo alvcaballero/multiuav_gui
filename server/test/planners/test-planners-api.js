@@ -349,6 +349,12 @@ describe('requestPlanningModel.preview: the plan, with no mission and nothing se
     assert.match(problems[0].message, /uav_1/);
   });
 
+  test('what the planner warned about comes after them, as warnings', async () => {
+    stub({ outcome: [plan, { warnings: ['uav_1: the flight does not fit'] }] });
+    const { problems } = await preview();
+    assert.deepEqual(problems.at(-1), { level: 'warning', message: 'uav_1: the flight does not fit' });
+  });
+
   test('a plan the validator refuses still comes back, with its errors, so it can be seen', async () => {
     stub({ outcome: [{ tasks: [{ task_id: 'T1', device: 'uav_1', depends_on: [], wp: [] }] }, undefined] });
     const { plan: returned, problems } = await preview();
@@ -499,6 +505,7 @@ describe('buildPlannerRequest: the settings of an assignment', () => {
 
   test('the operator’s values win over the defaults of the mission type, and a key it does not know never gets through', async () => {
     const request = await decode({ security_height: 55, stale_key: 9 });
+    assert.equal(request.targetType, 'object', 'what its locations are: the type of the mission type');
     const [only] = request.devices;
     assert.equal(only.settings.security_height, 55);
     // The default of the mission type is 15, more than this device may fly.

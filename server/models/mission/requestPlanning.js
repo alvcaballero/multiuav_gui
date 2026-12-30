@@ -256,8 +256,8 @@ export class requestPlanningModel {
    * for the operator to look at it (and then send it by the manual flow). It takes the same road as
    * `request` (planner choice, candidate devices, `missionProfile`), so what is shown is what would be
    * planned. It waits for the planner (up to its `timeoutS`) and answers with `{ planner, plan, problems }`:
-   * `problems` are what missionValidator says about the plan (`level` error | warning), the plan is returned
-   * either way so a refused one can still be seen.
+   * `problems` are what missionValidator says about the plan (`level` error | warning) and what the planner itself
+   * warned about, the plan is returned either way so a refused one can still be seen.
    * @throws {MissionRequestError|import('../planners/plannersRegistry.js').PlannerError}
    */
   static async preview({ name, objetivo, locations, planner: plannerId, assignments }) {
@@ -305,7 +305,10 @@ export class requestPlanningModel {
     return {
       planner: planner.id,
       plan: withFormatVersion(plan),
-      problems: problems.map((problem) => ({ level: problem.level, message: formatProblem(problem) })),
+      problems: [
+        ...problems.map((problem) => ({ level: problem.level, message: formatProblem(problem) })),
+        ...(opts.warnings ?? []).map((message) => ({ level: PROBLEM_LEVEL.WARNING, message })),
+      ],
     };
   }
 
@@ -438,6 +441,8 @@ export class requestPlanningModel {
     missionRequest.name = name ? name : 'automatic';
     missionRequest.locations = locations;
     missionRequest.case = missionType.case;
+    // What a group of `locations` is: one `case` covers types with different targets (an `area` is an outline).
+    missionRequest.targetType = missionType.type;
     missionRequest.meteo = meteo;
 
     let devices = await devicesController.getAllDevices();

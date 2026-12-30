@@ -237,3 +237,85 @@ missionTypes:
           type: 'number'
           name: 'Battery level'
           default: 1
+
+  # The same overflight (case 4) over other targets: `type` is what the map lets the operator select and what the
+  # planner is told a group of `locations` is (`targetType`). A line is flown along its vertices, never split.
+  - id: 5
+    name: 'Line overflight'
+    description: 'Click the vertices of each line, in order'
+    type: 'path'
+    case: 4
+    data:
+      devices:
+        id:
+          type: 'number'
+          name: 'Device'
+          default: 0
+        vehicleTypes: [multirotor, vtol]
+        capabilities: [autonomous_mission]
+      settings:
+        base:
+          type: 'array'
+          default: []
+        inspection_speed:
+          type: 'number'
+          name: 'Speed over the targets'
+          default: 7
+        navigation_speed:
+          type: 'number'
+          name: 'Navigation speed'
+          default: 15
+        security_height:
+          type: 'number'
+          name: 'Flight height'
+          default: 30
+        takeoff_height:
+          type: 'number'
+          default: 5
+        battery_level:
+          type: 'number'
+          name: 'Battery level'
+          default: 1
+
+  # Each group is the outline of an area, swept with parallel passes by ONE drone.
+  - id: 6
+    name: 'Area overflight'
+    description: 'Click the corners of each area, in order'
+    type: 'area'
+    case: 4
+    data:
+      devices:
+        id:
+          type: 'number'
+          name: 'Device'
+          default: 0
+        vehicleTypes: [multirotor, vtol]
+        capabilities: [autonomous_mission]
+      settings:
+        base:
+          type: 'array'
+          default: []
+        inspection_speed:
+          type: 'number'
+          name: 'Speed over the targets'
+          default: 7
+        navigation_speed:
+          type: 'number'
+          name: 'Navigation speed'
+          default: 15
+        security_height:
+          type: 'number'
+          name: 'Flight height'
+          default: 30
+        # Meters between passes, for the whole mission: if the drones differ, the smallest is used
+        pass_spacing:
+          type: 'number'
+          name: 'Spacing between passes'
+          default: 20
+        takeoff_height:
+          type: 'number'
+          default: 5
+        battery_level:
+          type: 'number'
+          name: 'Battery level'
+          default: 1

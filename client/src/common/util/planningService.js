@@ -12,7 +12,35 @@ const OBJETIVO_TYPES = {
   PATH_OBJECT: 'path-object',
   OBJECT: 'object',
   POINT: 'point',
+  PATH: 'path',
+  AREA: 'area',
 };
+
+/** Name of one shape for the mission types whose targets are drawn vertex by vertex; undefined for the rest. */
+const SHAPE_NAMES = { [OBJETIVO_TYPES.PATH]: 'Line', [OBJETIVO_TYPES.AREA]: 'Area' };
+export const shapeName = (objetivoType) => SHAPE_NAMES[objetivoType];
+
+const DRAWN_PREFIX = 'drawn-';
+
+/** The number of the next shape to draw: one more than the last one in the list. */
+export const nextShapeNumber = (locations) =>
+  1 +
+  Math.max(
+    0,
+    ...(locations ?? []).map((group) => {
+      const groupId = String(group.items?.[0]?.groupId ?? '');
+      return groupId.startsWith(DRAWN_PREFIX) ? Number(groupId.slice(DRAWN_PREFIX.length)) : 0;
+    }),
+  );
+
+export const shapeGroupId = (number) => `${DRAWN_PREFIX}${number}`;
+
+/** A clicked point as a vertex of the shape being drawn, whatever it was clicked on (an element or empty map). */
+export const asShapeVertex = (point, objetivoType, number) => ({
+  ...point,
+  groupId: shapeGroupId(number),
+  groupName: `${shapeName(objetivoType)} ${number}`,
+});
 
 const COORD_EPS = 1e-6;
 
@@ -28,13 +56,17 @@ const hasPoint = (locations, point) =>
  *
  * @param {Array} locations - Array actual de localizaciones (no se muta)
  * @param {Object} point - Punto a agregar con {latitude, longitude, groupId?}
- * @param {string} objetivoType - Tipo de objetivo ('path-object', 'object', 'point')
+ * @param {string} objetivoType - Tipo de objetivo ('path-object', 'object', 'point', 'path', 'area')
  * @param {number} powerTowerTypeId - id del ElementType 'Power-Tower' (catálogo dinámico, ver useMarkerTypes)
  * @returns {Array} Nuevo array de localizaciones con el punto agregado
  */
 export const manageLocationPoints = (locations, point, objetivoType, powerTowerTypeId) => {
-  // Evitar duplicar el mismo target/punto si se vuelve a hacer clic o seleccionar
-  if (hasPoint(locations, point)) {
+  // Evitar duplicar el mismo target/punto si se vuelve a hacer clic o seleccionar.
+  // Dos líneas o áreas distintas sí pueden compartir un vértice: ahí solo cuenta la propia.
+  const candidates = shapeName(objetivoType)
+    ? locations.filter((group) => group.items?.[0]?.groupId === point.groupId)
+    : locations;
+  if (hasPoint(candidates, point)) {
     return locations;
   }
 
@@ -43,6 +75,8 @@ export const manageLocationPoints = (locations, point, objetivoType, powerTowerT
 
   switch (objetivoType) {
     case OBJETIVO_TYPES.PATH_OBJECT:
+    case OBJETIVO_TYPES.PATH:
+    case OBJETIVO_TYPES.AREA:
       return managePathObjectPoints(newLocations, point, powerTowerTypeId);
 
     case OBJETIVO_TYPES.OBJECT:
@@ -58,7 +92,7 @@ export const manageLocationPoints = (locations, point, objetivoType, powerTowerT
 };
 
 /**
- * Gestiona puntos para objetivos de tipo 'path-object'
+ * Gestiona puntos para objetivos de tipo 'path-object', 'path' y 'area'
  * Agrupa puntos por groupId en el mismo elemento
  *
  * @private

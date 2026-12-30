@@ -1,8 +1,8 @@
 import { planNearestNeighbor } from '../builtin/nearestNeighbor.js';
 
 // The planner inside the GCS, with the same three calls as every adapter (see smartFlies.js), so nothing outside
-// `planners/` knows it is not an HTTP one. It plans in `submit` (it is a greedy pass over at most MAX_TARGETS
-// points: milliseconds) and keeps the answer until the runner asks for it.
+// `planners/` knows it is not an HTTP one. It plans in `submit` (at most MAX_TARGETS points, and every
+// step is bounded: a fraction of a second at worst) and keeps the answer until the runner asks for it.
 //   check()  always ok: there is nothing to reach
 //   submit() throws BuiltinPlanError when the request cannot be planned (the runner reports it as a refusal)
 //   poll()   gives the plan once and forgets it

@@ -30,7 +30,10 @@ client/
     │   │                   #   no date, which takes off when the plan arrives. The page sends
     │   │                   #   the planner chosen in the Planning tab (`GET /api/planners?missionType=` says which can
     │   │                   #   plan the objective and why not the others; '' = automatic) and the device ↔ base pairs ON
-    │   │                   #   SCREEN, saved or not. Its action buttons sit in a fixed footer; only the lists scroll
+    │   │                   #   SCREEN, saved or not. Its action buttons sit in a fixed footer; only the lists scroll.
+    │   │                   #   Objectives of type `path` / `area` are drawn vertex by vertex: a click (element or empty map)
+    │   │                   #   adds to shape `shapeNumber`, "New line/area" starts the next, a whole group from the list is
+    │   │                   #   its own shape (`planningService.js`, tested in server/test/client/test-planning-shapes-client.js)
     │   ├── device/         # DevicePage panels (header, stage, mission, telemetry, telemetry log,
     │   │                   #   manual control) and its hooks (capabilities, commands, telemetry log, keys).
     │   │                   #   The telemetry log shows the DECODED position diffs, not raw messages

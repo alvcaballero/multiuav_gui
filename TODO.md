@@ -17,7 +17,7 @@ activos: `docs/plans/`.
 
 - [ ] **Emitir `tasks[]` en vez de `route[]`** (mip_planner + `MissionSchemaXYZ`): sin eso el flujo automático no tiene dependencias
 - [ ] **Página de planning**: elegir el fin de misión (`landing_mode` fijo en 2); preview asíncrono
-- [ ] **`builtin`**: elegir tipo de objetivo (línea, área), aviso de autonomía, 2-opt
+- [ ] **`builtin`**: probar líneas y áreas en el navegador; dibujar el contorno al marcar; rodear por dentro un área cóncava (hoy solo avisa); avisos del planner también en «Plan and fly» / ExtApp (hoy solo al log)
 - [ ] **Callback y cancelación del planner**, protocolo `v1` (cuando haya un planner lento)
 - [ ] **`mode_gimbal`**: ofrecer FREE en `mavlink` como en `psdk`; el sandbox de eve lo manda a drones sin gimbal
 

@@ -76,6 +76,38 @@ Smart-Flies (`route[]` + `attributes`). Consecuencias:
    primer `poll` inmediato para no esperar un periodo con un plan ya hecho; y el tipo 4 es `type: object` porque el
    mapa elige un punto por objetivo, así que hoy no se sobrevuela una línea o un área desde la UI.
 
+## Mejoras del builtin (2026-12-31)
+
+Reemplazan tres cosas de la fase 4: sin 2-opt, sin aviso de autonomía y solo un punto por objetivo. Nada de esto se
+voló. **Sigue sin evitar colisiones**, ni entre drones ni con obstáculos.
+
+1. **2-opt por dron, después del reparto voraz** (`builtin/twoOpt.js`). Mide el recorrido cerrado (con la vuelta a la
+   base, que siempre se vuela). Los bloques quedan enteros; a lo sumo se recorren al revés. No mueve bloques de un dron
+   a otro. Tope: 50 vueltas.
+2. **Sigue dentro del proceso, sin `worker_thread`** (decisión 3). Medido con 500 objetivos: 0,2 s en el peor caso
+   (posiciones al azar, un dron); un área de 500 vértices, 0,13 s. Con `Math.hypot` tardaba el triple.
+3. **Aviso de autonomía, no rechazo**: `taskEnergyBudget` de `flightBudget.js`, la misma cuenta del validador. Ahora sí
+   hay un dato honesto (`battery.flight_time_min`); si el modelo no lo declara se usan 40 min y el aviso dice que es
+   una suposición. El validador ya avisaba, pero solo con lectura de batería.
+4. **Los avisos del planner llegan al operador** en `problems` de `POST /missions/preview`. Antes iban solo al log. En
+   un pedido directo («Plan and fly», ExtApp) siguen solo en el log.
+5. **Líneas y áreas son tipos de misión aparte** (ids 5 y 6), con el mismo `case: 4`, y no un selector dentro del 4. El
+   `type` del tipo de misión ya decide qué se elige en el mapa y qué planners sirven (`targetTypes`), y el id ya viaja
+   por el pedido, su fila, el replan y los reportes. Un selector exigía un campo nuevo en todos esos lugares y la
+   separación entre pasadas aparecería también al sobrevolar puntos.
+6. **El pedido al planner lleva `targetType`** (el `type`): con un solo `case`, un planner no podía distinguir un
+   contorno de una lista de puntos.
+7. **Un área es un grupo de `locations` con sus vértices en orden.** No hay polígonos en el catálogo ni en el pedido; el
+   cliente nunca repite el primer vértice y un sistema externo podría: se aceptan las dos formas.
+8. **Barrido** (`builtin/areaSweep.js`): pasadas paralelas a uno de los lados del polígono, el que da menos tramos (menos
+   giros); en uno convexo es a lo ancho de su lado más angosto. `pass_spacing` es la separación máxima. En uno cóncavo
+   cada pasada se corta en tramos que quedan dentro y se barre por celdas; el salto recto entre tramos puede salir del
+   contorno, y se avisa cuántos lo hacen (no se rodea). También se avisa si una esquina queda lejos de toda pasada.
+9. **Un área la barre un solo dron**: dos en la misma área volarían pasadas vecinas y nada los separa. Para repartir, el
+   operador dibuja dos áreas.
+10. **Se rechaza, con el motivo**, un contorno que se cruza a sí mismo (no tiene un «adentro» claro), uno sin superficie
+    y una separación que necesita más de `MAX_TARGETS` puntos.
+
 ## Protocolo `v1`: diseñado, SIN implementar
 
 Para un planner externo nuevo que quiera describirse solo. Hoy solo existen los protocolos `smart-flies` y

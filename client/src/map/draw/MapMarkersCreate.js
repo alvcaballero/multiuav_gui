@@ -146,7 +146,9 @@ const MapMarkersCreate = ({
       if (e.features[0].properties.type === 'element') {
         setLocationsRef.current({ ...e.features[0].properties, type: 'object' });
       }
-    } else {
+      // With SelectItems and CreateItems both on, the map's own click comes after this one: it is not a new point.
+      e.preventDefault();
+    } else if (!e.defaultPrevented) {
       setLocationsRef.current({
         latitude: e.lngLat.lat,
         longitude: e.lngLat.lng,

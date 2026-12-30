@@ -15,6 +15,7 @@ import {
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import SelectField from '../../common/components/SelectField';
 import SelectList from '../../common/components/SelectList';
+import { shapeGroupId, shapeName } from '../../common/util/planningService';
 import { useMarkerTypes } from '../../common/util/useMarkerTypes';
 
 const normalizeSearch = (text) =>
@@ -33,8 +34,15 @@ const PlanningTab = ({
   onAddLocation,
   plannerId,
   onSelectPlanner,
+  shapeNumber,
+  onNewShape,
 }) => {
   const { types: markerTypes } = useMarkerTypes();
+  // Lines and areas are drawn vertex by vertex: the page says which one the next click adds to
+  const shape = shapeName(missionRequest.objetivo.type);
+  const drawing = (missionRequest.loc ?? []).find(
+    (group) => group.items?.[0]?.groupId === shapeGroupId(shapeNumber),
+  );
 
   const totalTargets = useMemo(
     () => (missionRequest.loc ?? []).reduce((sum, group) => sum + (group.items?.length ?? 0), 0),
@@ -274,6 +282,23 @@ const PlanningTab = ({
                   />
                 )}
               />
+            )}
+
+            {shape && (
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <Typography variant="caption" color="text.secondary" sx={{ flex: 1 }}>
+                  {`Each click on the map adds a vertex to ${shape} ${shapeNumber}. A whole group from the list is one of its own.`}
+                </Typography>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  disabled={!drawing}
+                  onClick={onNewShape}
+                  sx={{ flexShrink: 0, textTransform: 'none' }}
+                >
+                  {`New ${shape.toLowerCase()}`}
+                </Button>
+              </Box>
             )}
 
             <SelectList

@@ -11,7 +11,7 @@ const POLL_MS = 10000;
  * @param {{ pollMs?: number, log?: object }} [options] injectable for tests
  */
 export function createPlanRunner({ pollMs = POLL_MS, log = logger } = {}) {
-  /** @type {Map<number|string, { planner: object, ticks: number, maxTicks: number, timer: any, polling: boolean, onResult: Function }>} */
+  /** @type {Map<number|string, { planner: object, ticks: number, maxTicks: number, timer: any, polling: boolean, onResult: Function, warnings: string[] }>} */
   const jobs = new Map();
 
   function finish(id, plan, opts) {
@@ -45,7 +45,7 @@ export function createPlanRunner({ pollMs = POLL_MS, log = logger } = {}) {
 
     if (outcome.status === 'done') {
       log.info(`got plan from ${job.planner.id} for mission ${id}`);
-      return finish(id, outcome.plan);
+      return finish(id, outcome.plan, job.warnings.length > 0 ? { warnings: job.warnings } : undefined);
     }
     if (outcome.status === 'failed') {
       log.warn(`planner ${job.planner.id} failed mission ${id}: ${outcome.error}`);
@@ -63,11 +63,14 @@ export function createPlanRunner({ pollMs = POLL_MS, log = logger } = {}) {
   return {
     /**
      * Sends the request and starts polling. Never rejects: a planner that refuses the request goes to `onResult`.
+     * `opts` of `onResult`: `{ timedOut }` or `{ errorMessage }` with no plan, `{ warnings }` with a plan the planner
+     * warned about.
      * @param {{ id: number, planner: object, missionRequest: object, onResult: (plan: object|null, opts?: object) => any }} job
      */
     async start({ id, planner, missionRequest, onResult }) {
+      let warnings;
       try {
-        const { warnings } = await planner.adapter.submit(missionRequest);
+        ({ warnings } = await planner.adapter.submit(missionRequest));
         if (warnings.length > 0) log.warn(`planner ${planner.id} warnings for mission ${id}: ${warnings.join('; ')}`);
       } catch (err) {
         log.error(`planner ${planner.id} rejected mission ${id}: ${err.message}`);
@@ -81,7 +84,7 @@ export function createPlanRunner({ pollMs = POLL_MS, log = logger } = {}) {
         log.debug(`polling ${planner.id} for mission ${id}`);
         tick(id);
       }, pollMs);
-      jobs.set(id, { planner, ticks: 0, maxTicks, timer, polling: false, onResult });
+      jobs.set(id, { planner, ticks: 0, maxTicks, timer, polling: false, onResult, warnings });
       // An answer that is already there (the builtin plans while it is submitted) does not wait a whole period.
       setImmediate(() => tick(id));
     },

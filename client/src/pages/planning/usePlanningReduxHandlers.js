@@ -1,7 +1,12 @@
 import { useCallback, useMemo } from 'react';
 
 import { sessionActions } from '../../store';
-import { manageLocationPoints, syncLocationsWithElements } from '../../common/util/planningService';
+import {
+  asShapeVertex,
+  manageLocationPoints,
+  shapeName,
+  syncLocationsWithElements,
+} from '../../common/util/planningService';
 import { POWER_TOWER_TYPE_NAME, useMarkerTypes } from '../../common/util/useMarkerTypes';
 
 export const usePlanningReduxHandlers = ({
@@ -9,6 +14,7 @@ export const usePlanningReduxHandlers = ({
   markers,
   missionRequest,
   missionRequestRef,
+  shapeNumber, // the line or area being drawn: a click adds a vertex to it
 }) => {
   const { types: markerTypes } = useMarkerTypes();
   // 'Power-Tower' is the default type for a line drawn via addLocations
@@ -70,15 +76,19 @@ export const usePlanningReduxHandlers = ({
 
   const addLocations = useCallback(
     (value) => {
-      const points = Array.isArray(value) ? value : [value];
       let nextLoc = structuredClone(missionRequestRef.current.loc);
       const objetivoType = missionRequestRef.current.objetivo.type;
+      // A whole group (an array) is a line or an area of its own; one point is a vertex of the one being drawn.
+      const single = shapeName(objetivoType)
+        ? (point) => asShapeVertex(point, objetivoType, shapeNumber)
+        : (point) => point;
+      const points = Array.isArray(value) ? value : [single(value)];
       points.forEach((point) => {
         nextLoc = manageLocationPoints(nextLoc, point, objetivoType, powerTowerTypeId);
       });
       dispatch(sessionActions.updatePlanning({ ...missionRequestRef.current, loc: nextLoc }));
     },
-    [dispatch, missionRequestRef, powerTowerTypeId],
+    [dispatch, missionRequestRef, powerTowerTypeId, shapeNumber],
   );
 
   const setBaseSettings = useCallback(

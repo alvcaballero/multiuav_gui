@@ -546,7 +546,7 @@ contract: `check() → {ok, reason?}`, `submit(request) → {warnings}` (throws 
 the legacy `/mission_request` + `/get_plan` (its manifest is declared in the YAML: it cannot describe itself).
 `planRunner` submits, polls every 10 s and gives up after the planner's `timeoutS` (120); it calls `onResult(plan,
 opts)` ONCE (`requestPlanningModel.request` passes `onPlan`, which owns what comes of it; `opts` = `{ timedOut }` or
-`{ errorMessage }`). A failure Smart-Flies writes as a string (`Planner failed: …`) fails the request at once instead
+`{ errorMessage }`, or `{ warnings }`, the planner's own, with a plan). A failure Smart-Flies writes as a string (`Planner failed: …`) fails the request at once instead
 of timing out. `request` picks the planner BEFORE building the request: an unknown mission type, none
 available, or none that plans it (`UNSUPPORTED`) → a `refused` request with the reason, `status: 'ERROR'`.
 **The id a planner gets is never used twice and is no row id** (`nextPlanningJobId`, from the clock; previews too):
@@ -560,7 +560,8 @@ case (vehicle types only narrow, capabilities add up). `select(requestedId, miss
 the mission type. `requestPlanningModel.buildPlannerRequest({ missionType, planner })` sends a device only if it meets the mission type's
 requirements AND the planner's (`deviceMismatch`, same `requirementMismatch`, the reason names who asked). The names
 in a manifest are checked at boot (`manifestProblems`): an unknown vehicle type or capability disables the planner
-with the reason, instead of leaving it with no device. Each device of the request carries, besides `vehicle`,
+with the reason, instead of leaving it with no device. The request carries `targetType` (the mission type's `type`: what a
+group of `locations` is). Each device of the request carries, besides `vehicle`,
 `missionProfile` = `leanMissionProfile(categoryModel.missionProfile(category, missionRestrictionOf(device)))`: the
 `params`, waypoint `waypointParams` and `actions` its mission can carry, each with type and range and no UI labels.
 **Contract: a plan may only use those keys, and a select value the profile offers** (`missionValidator` refuses
@@ -583,7 +584,7 @@ defaults, and only keys the type knows get through. A `*_speed` setting above wh
 (logged). A refusal of a request without a date is answered as an error only to `requestedBy: 'operator'`; anyone else
 gets `all ok` and finds it in the request's row. **`POST /missions/preview`** (`requestPlanningModel.preview`) is the
 same road as a request (planner choice, candidate devices, `missionProfile`) but waits for the plan (up to the planner's
-`timeoutS`) and returns `{ planner, plan, problems }` (the validator's, `{ level, message }`; a plan it refuses still
+`timeoutS`) and returns `{ planner, plan, problems }` (the validator's plus the planner's own warnings, `{ level, message }`; a plan it refuses still
 comes back so it can be seen): nothing is stored and nothing is sent to a device. Refusals: 400 `UNKNOWN_MISSION_TYPE`/`UNKNOWN`,
 422 `UNSUPPORTED`/`NO_BASES`/`NO_DEVICES`, 502 `PLANNING_FAILED`, 503 `DISABLED`/`NO_PLANNER`, 504 `PLANNING_TIMEOUT`.
 The browser never calls a planner: the GCS is the bridge.
@@ -591,13 +592,17 @@ The browser never calls a planner: the GCS is the bridge.
 **The built-in planner** (`protocol: builtin`, `models/planners/builtin/nearestNeighbor.js` + `adapters/builtin.js`;
 test `test/planners/test-builtin-planner.js`). Inside the GCS, so it never needs a process: no `url`, and its manifest is
 `BUILTIN_MANIFEST` in code (the file cannot declare it). It plans vegetation (`case 1`, `point`, camera) and overfly
-(`case 4`, the mission type id 4 of `config.yaml`) with `planNearestNeighbor(request) → { tasks, warnings }`, pure and
-greedy: the drone that has flown the least takes the nearest block; every group of `locations` is a block (the
-vertices of a line are not split). One task per drone (`takeoff` → climb → targets → a `return to base` waypoint over the base at the working height; what it does there is
+(`case 4`: mission types 4 `object`, 5 `path`, 6 `area` of `config.yaml`) with `planNearestNeighbor(request) → { tasks,
+warnings }`, pure: the drone that has flown the least takes the nearest block (every group of `locations` is a block, never
+split), then `twoOpt.js` improves each drone's order (return to base included; a block is reversed at most). With
+`targetType: 'area'` a group is an outline (first vertex repeated or not) and `areaSweep.js` turns it into parallel passes at
+most `pass_spacing` apart, one block, so ONE drone per area; a concave outline is swept in pieces, and a hop that leaves it is
+a warning. A self-crossing outline, or one that needs more points than the limit, is refused. One task per drone (`takeoff` → climb → targets → a `return to base` waypoint over the base at the working height; what it does there is
 `mode_landing`, landing by default),
 geodetic relative heights, and only keys of the device's `missionProfile` (an option not offered → its default, a
-number → its range, each one a warning). It does not avoid collisions, optimise the order or the energy; it
-takes at most `MAX_TARGETS` (500). It plans inside `submit` and `poll` hands the plan over once; `planRunner` polls
+number → its range, each one a warning). A flight that does not fit the battery is a WARNING (`flightBudget.js`; it says so
+when the 40 min are assumed). It does not avoid collisions nor share the work by energy; it takes at most `MAX_TARGETS`
+(500 points flown; ~0.2 s at worst). It plans inside `submit` and `poll` hands the plan over once; `planRunner` polls
 once right away so it does not wait a period. Smart-Flies takes only `object` targets for `case 1`, so vegetation
 goes to the builtin and a tower never does.
 

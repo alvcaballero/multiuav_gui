@@ -24,6 +24,7 @@ import MapDefaultCamera from '../map/controls/MapDefaultCamera';
 import MapMissionHome from '../map/mission/MapMissionHome';
 import Scene3DCanvas from '../scene3d/Scene3DCanvas';
 import { useAsyncTask } from '../reactHelper';
+import { nextShapeNumber, shapeName } from '../common/util/planningService';
 
 import MissionViewportToolbar from '../components/mission/MissionViewportToolbar';
 import MissionBottomDock from '../components/mission/MissionBottomDock';
@@ -81,6 +82,8 @@ const PlanningPage = () => {
   const [moveMarkers, setMoveMarkers] = useState(false);
   // The planner chosen to plan it ('' = automatic: the server picks the default one that plans the objective)
   const [plannerId, setPlannerId] = useState('');
+  // Objectives drawn vertex by vertex (lines, areas): the number of the one the next click adds to
+  const [shapeNumber, setShapeNumber] = useState(1);
 
   const markers = useSelector((state) => state.session.markers);
   const positions = useSelector((state) => state.session.positions);
@@ -124,7 +127,13 @@ const PlanningPage = () => {
     addLocations,
     setBaseSettings,
     updateObjetive,
-  } = usePlanningReduxHandlers({ dispatch, markers, missionRequest, missionRequestRef });
+  } = usePlanningReduxHandlers({
+    dispatch,
+    markers,
+    missionRequest,
+    missionRequestRef,
+    shapeNumber,
+  });
 
   // --- Handlers de UI ---
 
@@ -212,6 +221,7 @@ const PlanningPage = () => {
       updateObjetive(items[e.target.value]);
       // Which planners can plan it depends on the objective: the choice does not carry over.
       setPlannerId('');
+      setShapeNumber(1);
     },
     [updateObjetive],
   );
@@ -260,8 +270,11 @@ const PlanningPage = () => {
 
   const isInPlanningTab = tabValue === TABS.PLANNING;
   const effectiveMoveMarkers = !isInPlanningTab && moveMarkers;
+  // What a click on the map gives: an element, an empty point (vegetation), or either as a vertex (lines, areas)
   const SelectMarkers = isInPlanningTab && missionRequest.objetivo.id !== 3;
-  const CreateMarkers = isInPlanningTab && missionRequest.objetivo.id === 3;
+  const CreateMarkers =
+    isInPlanningTab &&
+    (missionRequest.objetivo.id === 3 || shapeName(missionRequest.objetivo.type) !== undefined);
 
   const currentSidebarWidth = sidebarOpen ? SIDEBAR_WIDTH : 0;
   const currentDockHeight = dockOpen ? dockHeight : DOCK_BAR_HEIGHT;
@@ -415,6 +428,8 @@ const PlanningPage = () => {
                 onAddLocation={addLocations}
                 plannerId={plannerId}
                 onSelectPlanner={setPlannerId}
+                shapeNumber={shapeNumber}
+                onNewShape={() => setShapeNumber(nextShapeNumber(missionRequest.loc))}
               />
             )}
             {tabValue === TABS.SETTINGS && (
