@@ -25,8 +25,9 @@ client/
     │   │   DevicePage / DevicePage3D, CameraPage, ChatPage, Scene3DEditorPage
     │   ├── planning/       # Hooks used only by PlanningPage (actions, redux handlers). The page NEVER talks to a
     │   │                   #   planner: `previewPlan` (POST /api/missions/preview: shows the plan in the editor, creates
-    │   │                   #   nothing, sends nothing) goes through the GCS server, the bridge between planners. The page
-    │   │                   #   never flies: the operator looks at the preview, then loads and commands it. It sends
+    │   │                   #   nothing, sends nothing) goes through the GCS server, the bridge between planners. "Plan and
+    │   │                   #   fly" (swipe confirmation) sends the whole flow instead: `POST /api/missions/requests` with
+    │   │                   #   no date, which takes off when the plan arrives. The page sends
     │   │                   #   the planner chosen in the Planning tab (`GET /api/planners?missionType=` says which can
     │   │                   #   plan the objective and why not the others; '' = automatic) and the device ↔ base pairs ON
     │   │                   #   SCREEN, saved or not. Its action buttons sit in a fixed footer; only the lists scroll

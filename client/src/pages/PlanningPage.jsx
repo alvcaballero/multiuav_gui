@@ -32,6 +32,7 @@ import ElementsTab from '../components/planning/ElementsTab';
 import PlanningTab from '../components/planning/PlanningTab';
 import SettingsTab from '../components/planning/SettingsTab';
 import ScheduleDialog from '../components/schedule/ScheduleDialog';
+import SwipeConfirm from '../common/components/SwipeConfirm';
 import { usePlanningActions } from './planning/usePlanningActions';
 import { usePlanningReduxHandlers } from './planning/usePlanningReduxHandlers';
 
@@ -96,15 +97,23 @@ const PlanningPage = () => {
   const [tabValue, setTabValue] = useState(TABS.PLANNING);
   const [notification, setNotification] = useState('');
 
-  const { previewPlan, readyToPlan, scheduleRequest, busy, SavePlanning, setDefaultPlanning } =
-    usePlanningActions({
-      missionRequest,
-      markers,
-      plannerId,
-      setNotification,
-      dispatch,
-    });
+  const {
+    previewPlan,
+    sendRequest,
+    readyToPlan,
+    scheduleRequest,
+    busy,
+    SavePlanning,
+    setDefaultPlanning,
+  } = usePlanningActions({
+    missionRequest,
+    markers,
+    plannerId,
+    setNotification,
+    dispatch,
+  });
   const [scheduling, setScheduling] = useState(false);
+  const [confirmSend, setConfirmSend] = useState(false);
 
   const {
     setMarkersBase,
@@ -420,6 +429,10 @@ const PlanningPage = () => {
                   setNotification('');
                   if (readyToPlan()) setScheduling(true);
                 }}
+                onSend={() => {
+                  setNotification('');
+                  if (readyToPlan()) setConfirmSend(true);
+                }}
                 onSaveGlobalMarkers={handleSaveGlobalMarkers}
               />
             )}
@@ -467,6 +480,19 @@ const PlanningPage = () => {
         canReplan
         onSubmit={scheduleRequest}
         onClose={() => setScheduling(false)}
+      />
+
+      <SwipeConfirm
+        enable={confirmSend}
+        title="Plan and fly"
+        description="It is planned now and the vehicles TAKE OFF as soon as the plan arrives, without showing it first"
+        text="Slide to Send"
+        textUnlocked="Sending"
+        onClose={() => setConfirmSend(false)}
+        onSucces={() => {
+          setConfirmSend(false);
+          sendRequest();
+        }}
       />
 
       <MissionBottomDock

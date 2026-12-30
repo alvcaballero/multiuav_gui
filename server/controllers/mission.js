@@ -231,8 +231,9 @@ class missionController {
         .status(requestErrorStatus(result.error.code))
         .json({ error: result.error.message, code: result.error.code });
     }
-    if (!schedule) return res.status(200).json('all ok');
-    // Refused without a code (no base, no device): nothing was scheduled and whoever asked must not think so.
+    // The external system only knows this answer: its refusals are in the request's row, as always.
+    if (!schedule && requestedBy !== REQUESTED_BY.OPERATOR) return res.status(200).json('all ok');
+    // Refused without a code (no base, no device): nothing was asked and whoever asked must not think so.
     if (result.status === 'ERROR') {
       const request = await missionRequestModel.get(result.requestId);
       return res.status(422).json({ error: request.errorMessage, code: REQUEST_ERROR.NO_DEVICES });

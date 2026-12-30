@@ -176,7 +176,14 @@ export const launchPlanNow = (planId, optionsOrFetch, maybeFetch) => {
 export const schedulePlan = async (planId, body, fetchFn = fetch) =>
   post(fetchFn, `/api/missions/plans/${planId}/launch`, requireDate(body));
 
-/** A mission request with a date: `{ requestId, scheduleId }`. */
+/**
+ * A mission request to be flown NOW: `{ requestId }`. The server plans it and takes off on its own when the plan
+ * arrives, unless something asks for a person (then it waits in Schedules).
+ */
+export const requestMissionNow = async (body, fetchFn = fetch) =>
+  post(fetchFn, '/api/missions/requests', body);
+
+/** A mission request with a date:`{ requestId, scheduleId }`. */
 export const requestScheduledMission = async (body, fetchFn = fetch) =>
   post(fetchFn, '/api/missions/requests', requireDate(body));
 

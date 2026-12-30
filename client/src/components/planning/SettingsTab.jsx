@@ -11,6 +11,7 @@ const SettingsTab = ({
   onGoToBase,
   onPreview,
   onSchedule,
+  onSend,
   onSaveGlobalMarkers,
 }) => {
   return (
@@ -55,6 +56,16 @@ const SettingsTab = ({
             Schedule
           </Button>
         </Box>
+        <Button
+          variant="contained"
+          color="warning"
+          size="small"
+          fullWidth
+          disabled={busy}
+          onClick={onSend}
+        >
+          Plan and fly
+        </Button>
         <Button variant="text" size="small" onClick={onSaveGlobalMarkers}>
           Save global bases and targets
         </Button>

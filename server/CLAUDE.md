@@ -579,7 +579,9 @@ the request is also stored `refused` with the reason. `requestErrorStatus` is a 
 the client never reimplements the manifest rules). Both `POST /missions/requests` and `/missions/preview` take an
 optional `assignments` (`[{ device: { id }, base: { id, latitude, longitude }, settings }]`): the pairs the operator has
 on screen, instead of the saved ones (`getBasesSettings`); the settings of an assignment win over the mission type's
-defaults, and only keys the type knows get through. **`POST /missions/preview`** (`requestPlanningModel.preview`) is the
+defaults, and only keys the type knows get through. A `*_speed` setting above what the device may fly is limited to it
+(logged). A refusal of a request without a date is answered as an error only to `requestedBy: 'operator'`; anyone else
+gets `all ok` and finds it in the request's row. **`POST /missions/preview`** (`requestPlanningModel.preview`) is the
 same road as a request (planner choice, candidate devices, `missionProfile`) but waits for the plan (up to the planner's
 `timeoutS`) and returns `{ planner, plan, problems }` (the validator's, `{ level, message }`; a plan it refuses still
 comes back so it can be seen): nothing is stored and nothing is sent to a device. Refusals: 400 `UNKNOWN_MISSION_TYPE`/`UNKNOWN`,

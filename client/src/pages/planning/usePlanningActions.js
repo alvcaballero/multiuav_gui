@@ -3,7 +3,7 @@ import YAML from 'yaml';
 
 import { missionActions, activeMissionsActions } from '../../store';
 import { useCatch } from '../../reactHelper';
-import { requestScheduledMission } from '../../common/util/missionApi';
+import { requestMissionNow, requestScheduledMission } from '../../common/util/missionApi';
 import { validateUniqueDevices, transformLocationsForAPI } from '../../common/util/planningService';
 
 // The server answers a refusal as `{ error, code }`: show its message, not the JSON.
@@ -89,7 +89,9 @@ export const usePlanningActions = ({
         '/api/missions/preview',
         requestBody(missionRequest, markers, plannerId),
       );
-      dispatch(missionActions.updateMission(plan));
+      // A planner's plan may carry no name, and the toolbar offers nothing (Load included) for a nameless one.
+      const name = plan.name || missionRequest.name || 'automatic';
+      dispatch(missionActions.updateMission({ ...plan, name }));
       // The new plan replaces the editor's: drop any active selection.
       dispatch(activeMissionsActions.selectMission(null));
       const tasks = plan.tasks?.length ?? plan.route?.length ?? 0;
@@ -97,6 +99,24 @@ export const usePlanningActions = ({
         [`Planned by ${planner}: ${tasks} task${tasks === 1 ? '' : 's'}. Not sent to any device.`]
           .concat(problems.length ? [describeProblems(problems)] : [])
           .join('\n'),
+      );
+    } finally {
+      setBusy(false);
+    }
+  });
+
+  // The whole flow: the server plans it and flies it. Confirmed by the operator before this is called.
+  const sendRequest = useCatch(async () => {
+    setNotification('');
+    if (!readyToPlan()) return;
+    setBusy(true);
+    try {
+      await requestMissionNow({
+        ...requestBody(missionRequest, markers, plannerId),
+        requestedBy: 'operator',
+      });
+      setNotification(
+        'Sent: it takes off when the plan arrives, or waits in Schedules if it needs your confirmation.',
       );
     } finally {
       setBusy(false);
@@ -133,5 +153,13 @@ export const usePlanningActions = ({
     return await response.json();
   });
 
-  return { previewPlan, readyToPlan, scheduleRequest, busy, SavePlanning, setDefaultPlanning };
+  return {
+    previewPlan,
+    sendRequest,
+    readyToPlan,
+    scheduleRequest,
+    busy,
+    SavePlanning,
+    setDefaultPlanning,
+  };
 };
