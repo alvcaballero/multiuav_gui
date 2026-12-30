@@ -501,7 +501,8 @@ describe('buildPlannerRequest: the settings of an assignment', () => {
     const request = await decode({ security_height: 55, stale_key: 9 });
     const [only] = request.devices;
     assert.equal(only.settings.security_height, 55);
-    assert.equal(only.settings.navigation_speed, 15, 'the default for what the assignment does not set');
+    // The default of the mission type is 15, more than this device may fly.
+    assert.equal(only.settings.navigation_speed, 12, 'the default for what the assignment does not set, limited');
     assert.equal('stale_key' in only.settings, false);
     assert.deepEqual(only.settings.base, [37, -6, 5]);
   });

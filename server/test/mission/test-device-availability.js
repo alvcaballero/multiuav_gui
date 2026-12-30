@@ -147,4 +147,34 @@ describe('device availability', () => {
     assert.deepEqual(planned, [device.name]);
     mock.restoreAll();
   });
+
+  test('a speed above what the device may fly goes to the planner limited to it', async () => {
+    mock.method(devicesController, 'getAllDevices', async () => [
+      {
+        ...device,
+        category: 'px4_ros2',
+        deviceModel: 'x500',
+        attributes: { capabilities: { gimbal: true, camera: true } },
+      },
+    ]);
+    const request = await requestPlanningModel.buildPlannerRequest({
+      id: 1,
+      locations: [],
+      meteo: [],
+      missionType: planningController.getMissionType(1),
+      planner: { id: 'fake', manifest: { cases: [{ case: 1 }], requirements: {} } },
+      assignments: [
+        {
+          devices: { id: device.id },
+          base: { id: 1, latitude: 37.4, longitude: -6 },
+          settings: { inspection_speed: 7 },
+        },
+      ],
+      later: true,
+    });
+    const { settings } = request.devices[0];
+    assert.equal(settings.navigation_speed, 12, 'the default of the mission type is 15');
+    assert.equal(settings.inspection_speed, 7);
+    mock.restoreAll();
+  });
 });

@@ -500,6 +500,15 @@ export class requestPlanningModel {
         categoryModel.missionProfile(myDevice.category, deviceModelsModel.missionRestrictionOf(myDevice))
       );
       if (missionProfile) config.missionProfile = missionProfile;
+      // A speed above what this device may fly (a mission type default, a saved base, an external request) would
+      // only give a plan missionValidator refuses.
+      const maxSpeed = missionProfile?.waypointParams?.speed?.max ?? vehicle.speeds?.max;
+      for (const [key, value] of Object.entries(config.settings)) {
+        if (key.endsWith('_speed') && value > maxSpeed) {
+          logger.warn(`device ${myDevice.name}: ${key} ${value} m/s limited to its maximum, ${maxSpeed} m/s`);
+          config.settings[key] = maxSpeed;
+        }
+      }
       // The external planner expects exactly [latitude, longitude, id] (see
       // server/test/api/json/missionRequest*.json) — build it explicitly
       // instead of Object.values(), whose order/length depends on the shape

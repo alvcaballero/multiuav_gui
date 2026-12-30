@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSelector } from 'react-redux';
 
 import {
@@ -28,6 +28,73 @@ import OrientationFields from '../../common/components/OrientationFields';
 import { baseLabel } from './baseLabel';
 
 const EMPTY_SETTINGS = {};
+
+// The fastest the assigned device may fly (its interface and its vehicle), as the server says; null until known.
+const useMaxSpeed = (deviceId) => {
+  const category = useSelector((state) => state.devices.items[deviceId]?.category);
+  const [max, setMax] = useState({ deviceId: null, value: null });
+
+  useEffect(() => {
+    if (!category) return undefined;
+    const controller = new AbortController();
+    fetch(`/api/category/waypointparams/${category}?deviceId=${deviceId}`, {
+      signal: controller.signal,
+    })
+      .then((response) => (response.ok ? response.json() : []))
+      .then((params) =>
+        setMax({ deviceId, value: params.find((p) => p.id === 'speed')?.max ?? null }),
+      )
+      .catch(() => {}); // the server limits the speed anyway
+    return () => controller.abort();
+  }, [category, deviceId]);
+
+  return max.deviceId === deviceId ? max.value : null;
+};
+
+// The settings of the mission type for one assignment. A speed cannot be set above the device's maximum.
+const MissionSettings = ({ schema, assignment, onChange }) => {
+  const maxSpeed = useMaxSpeed(assignment?.device?.id);
+
+  return (
+    <Box>
+      <Typography
+        variant="caption"
+        color="text.secondary"
+        sx={{ display: 'block', mb: 0.75, fontWeight: 600 }}
+      >
+        Mission settings
+      </Typography>
+      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1 }}>
+        {Object.keys(schema).map((actionKey) => {
+          if (!schema[actionKey].name) return null;
+          const max = actionKey.endsWith('_speed') ? maxSpeed : null;
+          const limit = (value) => (max != null && value > max ? max : value);
+          const value = limit(assignment?.settings?.[actionKey] ?? schema[actionKey].default);
+          return (
+            <TextField
+              // Uncontrolled: remounted when the maximum arrives or changes, to show the limited value.
+              key={`${actionKey}-${max}`}
+              required
+              fullWidth
+              size="small"
+              variant="outlined"
+              label={schema[actionKey].name}
+              type="number"
+              defaultValue={value}
+              helperText={max != null ? `Max ${max} m/s` : undefined}
+              slotProps={{ htmlInput: { max: max ?? undefined } }}
+              onBlur={(e) => {
+                const typed = limit(+e.target.value);
+                e.target.value = typed;
+                onChange({ [actionKey]: typed });
+              }}
+            />
+          );
+        })}
+      </Box>
+    </Box>
+  );
+};
 
 const BaseSettings = ({
   data,
@@ -203,48 +270,15 @@ const BaseSettings = ({
                       )}
 
                       {param?.settings && Object.keys(param.settings).length > 0 && (
-                        <Box>
-                          <Typography
-                            variant="caption"
-                            color="text.secondary"
-                            sx={{ display: 'block', mb: 0.75, fontWeight: 600 }}
-                          >
-                            Mission settings
-                          </Typography>
-                          <Box
-                            sx={{
-                              display: 'grid',
-                              gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                              gap: 1,
-                            }}
-                          >
-                            {Object.keys(param.settings).map((actionKey) =>
-                              param.settings[actionKey].name ? (
-                                <TextField
-                                  key={actionKey}
-                                  required
-                                  fullWidth
-                                  size="small"
-                                  variant="outlined"
-                                  label={param.settings[actionKey].name}
-                                  type="number"
-                                  defaultValue={
-                                    assignment?.settings?.[actionKey] !== undefined
-                                      ? assignment.settings[actionKey]
-                                      : param.settings[actionKey].default
-                                  }
-                                  onBlur={(e) => {
-                                    if (assignmentIndex >= 0) {
-                                      modifyData(assignmentIndex, 'settings', {
-                                        [actionKey]: +e.target.value,
-                                      });
-                                    }
-                                  }}
-                                />
-                              ) : null,
-                            )}
-                          </Box>
-                        </Box>
+                        <MissionSettings
+                          schema={param.settings}
+                          assignment={assignment}
+                          onChange={(patch) => {
+                            if (assignmentIndex >= 0) {
+                              modifyData(assignmentIndex, 'settings', patch);
+                            }
+                          }}
+                        />
                       )}
                     </Stack>
                   )}
