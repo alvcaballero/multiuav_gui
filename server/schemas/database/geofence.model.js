@@ -18,7 +18,8 @@ const GeofenceSchema = {
     defaultValue: '',
   },
   area: {
-    type: DataTypes.STRING,
+    // WKT: a polygon of a few vertices is already over VARCHAR(255)
+    type: DataTypes.TEXT,
   },
   attributes: {
     type: DataTypes.JSON,

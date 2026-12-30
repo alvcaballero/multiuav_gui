@@ -10,6 +10,7 @@ import { migrateDeviceCameraHost } from './migrations/deviceCameraHost.js';
 import { migrateDeviceSlowRelay } from './migrations/deviceSlowRelay.js';
 import { migrateElementTypeNames } from './migrations/elementTypeNames.js';
 import { migrateElementTypeCatalog } from './migrations/elementTypeCatalog.js';
+import { migrateGeofenceArea } from './migrations/geofenceArea.js';
 import { seedBuiltinElementTypes } from '../models/markers/elementTypeSeed.js';
 
 
@@ -373,6 +374,12 @@ try {
   await migrateMissionModel(sequelize, logger);
 } catch (error) {
   logger.error('Migration failed: mission request/plan/mission split', error.message);
+}
+
+try {
+  await migrateGeofenceArea(sequelize, logger);
+} catch (error) {
+  logger.error('Migration failed: geofence area column', error.message);
 }
 
 try {

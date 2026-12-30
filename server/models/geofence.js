@@ -28,7 +28,8 @@ export const geofenceModel = {
     }
     if (name) myGeofence.name = name;
     if (area) myGeofence.area = area;
-    if (description) myGeofence.description = description;
+    // '' is a value: the operator cleared it
+    if (description !== undefined) myGeofence.description = description;
     if (attributes) myGeofence.attributes = attributes;
     await myGeofence.save();
     return myGeofence;
