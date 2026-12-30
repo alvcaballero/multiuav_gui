@@ -92,7 +92,7 @@ describe('the operator is told where each low point is', () => {
     const [tightest] = points;
     assert.equal(tightest.route, 'R0');
     assert.equal(tightest.where, 'wp 1→2'); // the ridge is in the middle of the only leg, counted from 1
-    assert.match(tightest.text, /^R0 · wp 1→2 · a \d+(\.\d)? m: 20\.0 m dentro del terreno$/);
+    assert.match(tightest.text, /^R0 · wp 1→2 · at \d+(\.\d)? m: 20\.0 m inside the terrain$/);
   });
 
   it('a low waypoint is named by its own number', async () => {
@@ -100,7 +100,7 @@ describe('the operator is told where each low point is', () => {
     const profile = await profileOf([[[37.4, -6.0, 3], [37.402, -6.0, 30]]]);
     const points = lowClearancePoints(profile);
     assert.ok(points.some((p) => p.where === 'wp 1'), JSON.stringify(points.map((p) => p.where)));
-    assert.match(points.find((p) => p.where === 'wp 1').text, /3\.0 m sobre el terreno$/);
+    assert.match(points.find((p) => p.where === 'wp 1').text, /3\.0 m above the terrain$/);
   });
 
   it('is empty when nothing is under the minimum', async () => {
@@ -226,7 +226,7 @@ describe('high altitude (> 120 m AGL) flagging', () => {
     assert.ok(points.every((p, i) => i === 0 || points[i - 1].clearance >= p.clearance));
     assert.equal(points[0].where, 'wp 2');
     assert.equal(points[0].clearance, 140);
-    assert.match(points[0].text, /^R0 · wp 2 · a \d+(\.\d)? m: 140\.0 m sobre el terreno$/);
+    assert.match(points[0].text, /^R0 · wp 2 · at \d+(\.\d)? m: 140\.0 m above the terrain$/);
   });
 
   it('flags a valley drop where the flight exceeds 120 m AGL even if waypoints are <= 120 m', async () => {

@@ -185,7 +185,7 @@ describe('scheduled flights', () => {
     await tick(301);
     const missed = await row(id);
     assert.equal(missed.status, S.MISSED);
-    assert.match(missed.errorMessage, /confirmó/);
+    assert.match(missed.errorMessage, /confirmed it/);
     assert.equal((await post(`/schedules/${id}/confirm`)).status, 409);
     assert.equal(flights.length, 0);
   });
@@ -319,7 +319,7 @@ describe('scheduled flights', () => {
     await tick(301);
     const missed = await row(never);
     assert.equal(missed.status, S.MISSED);
-    assert.match(missed.errorMessage, /posición/);
+    assert.match(missed.errorMessage, /position/);
     assert.equal(flights.length, 1);
   });
 
@@ -408,7 +408,7 @@ describe('replan', () => {
     const id = await schedule({ replan: true, autoLaunch: true }, request.planId);
     await tick(-350);
     assert.ok(await until(async () => (await statusOf(id)) === S.AWAITING_CONFIRMATION));
-    assert.match((await row(id)).reason, /ANTERIOR/);
+    assert.match((await row(id)).reason, /PREVIOUS/);
     await tick(1);
     await post(`/schedules/${id}/confirm`);
     await call('PATCH', `/schedules/${id}`, { name: 'renamed' });

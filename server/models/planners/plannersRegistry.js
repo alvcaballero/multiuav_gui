@@ -168,18 +168,18 @@ export class PlannersRegistry {
     const mismatchOf = (entry) => (missionType ? plannerMismatch(entry.manifest, missionType) : null);
     if (requestedId != null) {
       const entry = this.entries.get(requestedId);
-      if (!entry) throw new PlannerError(PLANNER_ERROR.UNKNOWN, `El planificador '${requestedId}' no está registrado`);
+      if (!entry) throw new PlannerError(PLANNER_ERROR.UNKNOWN, `Planner '${requestedId}' is not registered`);
       if (!entry.enabled) {
         throw new PlannerError(
           PLANNER_ERROR.DISABLED,
-          `El planificador '${requestedId}' no está disponible: ${entry.reason}`
+          `Planner '${requestedId}' is not available: ${entry.reason}`
         );
       }
       const mismatch = mismatchOf(entry);
       if (mismatch) {
         throw new PlannerError(
           PLANNER_ERROR.UNSUPPORTED,
-          `El planificador '${requestedId}' no planifica '${missionType.name ?? `case ${missionType.case}`}': ${mismatch}`
+          `Planner '${requestedId}' does not plan '${missionType.name ?? `case ${missionType.case}`}': ${mismatch}`
         );
       }
       return entry;
@@ -192,16 +192,16 @@ export class PlannersRegistry {
       const why = enabled.map((entry) => `${entry.id}: ${mismatchOf(entry)}`).join('; ');
       throw new PlannerError(
         PLANNER_ERROR.UNSUPPORTED,
-        `Ningún planificador disponible planifica '${missionType.name ?? `case ${missionType.case}`}' (${why})`
+        `No available planner plans '${missionType.name ?? `case ${missionType.case}`}' (${why})`
       );
     }
     const why =
       this.configProblems.length > 0
-        ? `planners.yaml inválido: ${this.configProblems.join('; ')}`
+        ? `invalid planners.yaml: ${this.configProblems.join('; ')}`
         : this.entries.size === 0
-          ? 'no hay ninguno registrado en planners.yaml'
-          : `ninguno responde (${[...this.entries.values()].map((e) => `${e.id}: ${e.reason}`).join('; ')})`;
-    throw new PlannerError(PLANNER_ERROR.NO_PLANNER, `No hay ningún planificador disponible: ${why}`);
+          ? 'none is registered in planners.yaml'
+          : `none answers (${[...this.entries.values()].map((e) => `${e.id}: ${e.reason}`).join('; ')})`;
+    throw new PlannerError(PLANNER_ERROR.NO_PLANNER, `No planner is available: ${why}`);
   }
 }
 

@@ -478,7 +478,7 @@ class missionController {
         const name = leg.device ?? leg.uav;
         const device = await devicesController.getByName(name);
         if (!device) {
-          return res.status(400).json({ error: `El UAV '${name}' no existe. Por favor, intenta de nuevo.` });
+          return res.status(400).json({ error: `UAV '${name}' does not exist. Please try again.` });
         }
       }
 

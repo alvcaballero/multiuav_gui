@@ -15,14 +15,14 @@ export class SpeechController {
     try {
       // Verificar si se recibió un archivo de audio
       if (!req.file) {
-        return res.status(400).json({ error: 'No se recibió archivo de audio.' });
+        return res.status(400).json({ error: 'No audio file was received.' });
       }
 
       // Verificar si OpenAI está configurado
       if (!openaiClient) {
         logger.error('OpenAI no está configurado para speech-to-text');
         return res.status(500).json({
-          error: 'El servicio de transcripción de audio no está disponible. Configure OpenAI como proveedor LLM.',
+          error: 'Audio transcription is not available. Configure OpenAI as the LLM provider.',
         });
       }
 
@@ -72,7 +72,7 @@ export class SpeechController {
           fs.unlinkSync(audioPath);
 
           return res.status(400).json({
-            error: 'No se detectó voz clara en el audio. Por favor, habla más cerca del micrófono o repite tu mensaje.',
+            error: 'No clear voice was detected in the audio. Please speak closer to the microphone or repeat your message.',
             hallucination: true,
           });
         }
@@ -98,7 +98,7 @@ export class SpeechController {
         stack: error.stack,
       });
       res.status(500).json({
-        error: 'Error al procesar el audio: ' + error.message,
+        error: 'Error processing the audio: ' + error.message,
       });
     }
   }
@@ -109,14 +109,14 @@ export class SpeechController {
 
       // Verificar que se recibió el texto
       if (!text) {
-        return res.status(400).json({ error: 'No se recibió texto para convertir.' });
+        return res.status(400).json({ error: 'No text was received to convert.' });
       }
 
       // Verificar si OpenAI está configurado
       if (!openaiClient) {
         logger.error('OpenAI no está configurado para text-to-speech');
         return res.status(500).json({
-          error: 'El servicio de texto a voz no está disponible. Configure OpenAI como proveedor LLM.',
+          error: 'Text to speech is not available. Configure OpenAI as the LLM provider.',
         });
       }
 
@@ -151,7 +151,7 @@ export class SpeechController {
         stack: error.stack,
       });
       res.status(500).json({
-        error: 'Error al generar audio: ' + error.message,
+        error: 'Error generating audio: ' + error.message,
       });
     }
   }

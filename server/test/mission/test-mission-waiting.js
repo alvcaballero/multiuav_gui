@@ -168,7 +168,7 @@ describe('a loaded mission', () => {
     await missionScheduler.tick(new Date((await row(id)).expiresAt.getTime() + 1));
     const expired = await row(id);
     assert.equal(expired.status, M.CANCELLED);
-    assert.match(expired.errorMessage, /venció/);
+    assert.match(expired.errorMessage, /ran out/);
     assert.deepEqual(await taskStatuses(id), [T.CANCELLED]);
     assert.equal(events.filter((e) => e.missionId === id && e.type === 'warning').length, 1);
     assert.equal((await post(`/${id}/command`)).status, 409);

@@ -17,7 +17,7 @@ const OrientationFields = ({ azimFront, onChangeAzimFront }) => (
       <TextField
         fullWidth
         type="number"
-        label="Orientación / azimut frente (°)"
+        label="Orientation / front azimuth (°)"
         slotProps={{ htmlInput: { min: 0, max: 360, step: 1 } }}
         value={azimFront ?? 0}
         onChange={(event) =>

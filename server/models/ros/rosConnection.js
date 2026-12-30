@@ -116,7 +116,7 @@ export class RosConnection {
       client.on('error', (error) => {
         if (client !== this.ros) return;
         logHelpers.ros.error('Error connect to server', error);
-        this.setState({ state: 'error', msg: 'No se ha podido conectar a ROS' });
+        this.setState({ state: 'error', msg: 'Could not connect to ROS' });
         onLost();
       });
       client.on('close', () => {

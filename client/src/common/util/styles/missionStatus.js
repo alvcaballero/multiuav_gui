@@ -72,10 +72,10 @@ export const TASK_ANOMALY_LABEL = Object.freeze({
 });
 
 export const isTaskBlocked = (task) =>
-  task?.status === 'init' && Boolean(task?.errorMessage?.startsWith('Bloqueada:'));
+  task?.status === 'init' && Boolean(task?.errorMessage?.startsWith('Blocked:'));
 
 export const isTaskWaitingBattery = (task) =>
-  task?.status === 'init' && Boolean(task?.errorMessage?.startsWith('Esperando batería'));
+  task?.status === 'init' && Boolean(task?.errorMessage?.startsWith('Waiting for battery'));
 
 /**
  * Single visual status resolver for a GCS task across all views (TaskTrackingRow,

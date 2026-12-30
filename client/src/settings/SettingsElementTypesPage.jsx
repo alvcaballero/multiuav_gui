@@ -134,7 +134,7 @@ const SettingsElementTypesPage = () => {
             <TableRow>
               <TableCell>{'Id'}</TableCell>
               <TableCell>{'Name'}</TableCell>
-              <TableCell>{'Geometría por defecto'}</TableCell>
+              <TableCell>{'Default geometry'}</TableCell>
               <TableCell className={classes.columnAction} />
             </TableRow>
           </TableHead>

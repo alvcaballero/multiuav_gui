@@ -66,7 +66,7 @@ export function Scene3DLayerProvider({ children }) {
 export function useScene3DLayerContext() {
   const ctx = use(Scene3DLayerContext);
   if (!ctx) {
-    throw new Error('useSceneLayer debe usarse dentro de <Scene3DLayerProvider>');
+    throw new Error('useSceneLayer must be used inside <Scene3DLayerProvider>');
   }
   return ctx;
 }

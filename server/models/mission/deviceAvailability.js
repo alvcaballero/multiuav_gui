@@ -71,15 +71,15 @@ export async function deviceHolds(devices, { ignoreMissionId } = {}) {
 
 function availability(device, hold) {
   const busy = (reason, message, missionId = null) => ({ free: false, reason, missionId, message });
-  if (hold.offline) return busy('offline', `${device.name} está offline`);
+  if (hold.offline) return busy('offline', `${device.name} is offline`);
   if (hold.returning != null) {
-    return busy('returning', `${device.name} está terminando la misión ${hold.returning}`, hold.returning);
+    return busy('returning', `${device.name} is finishing mission ${hold.returning}`, hold.returning);
   }
-  if (hold.mission != null) return busy('mission', `${device.name} está en la misión ${hold.mission}`, hold.mission);
+  if (hold.mission != null) return busy('mission', `${device.name} is on mission ${hold.mission}`, hold.mission);
   if (hold.loaded != null) {
-    return busy('loaded', `${device.name} tiene cargada la misión ${hold.loaded}, pendiente de comando`, hold.loaded);
+    return busy('loaded', `${device.name} has mission ${hold.loaded} loaded, waiting for its command`, hold.loaded);
   }
-  if (hold.flying) return busy('flying', `${device.name} está armado o en el aire (${hold.flying})`);
+  if (hold.flying) return busy('flying', `${device.name} is armed or in the air (${hold.flying})`);
   return { free: true, reason: null, missionId: null, message: null };
 }
 

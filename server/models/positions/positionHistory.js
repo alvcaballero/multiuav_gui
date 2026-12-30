@@ -91,7 +91,7 @@ export class PositionHistoryModel {
     // Aviso de 90% (una sola vez por cruce hacia arriba).
     if (count >= WARN_ROWS && !this._warned) {
       this._warned = true;
-      const msg = `PositionHistory alcanzó ${count}/${MAX_ROWS} filas (>=90%). Se podará por FIFO.`;
+      const msg = `PositionHistory reached ${count}/${MAX_ROWS} rows (>=90%). It will be pruned FIFO.`;
       logger.warn(msg);
       eventBus.emitSafe(EVENTS.POSITION_HISTORY_WARNING, { count, max: MAX_ROWS, threshold: WARN_ROWS });
     } else if (count < WARN_ROWS) {

@@ -217,8 +217,8 @@ describe('requestPlanningModel.request: choosing and recording the planner', () 
 
   test('no base or no device available refuses the request, with the planner it would have gone to', async () => {
     for (const [answer, reason] of [
-      [null, /asignado a una base/],
-      [{ devices: [] }, /No hay dispositivos disponibles/],
+      [null, /assigned to a base/],
+      [{ devices: [] }, /No devices are available/],
     ]) {
       const { created, started } = stub();
       requestPlanningModel.buildPlannerRequest.mock.mockImplementation(async () => answer);
@@ -233,14 +233,14 @@ describe('requestPlanningModel.request: choosing and recording the planner', () 
 
   test('every refusal is a refused request with the reason and a code, and nothing is sent to a planner', async () => {
     const cases = [
-      [{ objetivo: '99' }, REQUEST_ERROR.UNKNOWN_MISSION_TYPE, /Tipo de misión desconocido: '99'/],
-      [{ planner: 'ghost' }, PLANNER_ERROR.UNKNOWN, /'ghost' no está registrado/],
-      [{ planner: 'off' }, PLANNER_ERROR.DISABLED, /'off' no está disponible: unreachable/],
-      [{ planner: 'other', objetivo: '1' }, PLANNER_ERROR.UNSUPPORTED, /'other' no planifica 'Tower inspection'/],
+      [{ objetivo: '99' }, REQUEST_ERROR.UNKNOWN_MISSION_TYPE, /Unknown mission type: '99'/],
+      [{ planner: 'ghost' }, PLANNER_ERROR.UNKNOWN, /'ghost' is not registered/],
+      [{ planner: 'off' }, PLANNER_ERROR.DISABLED, /'off' is not available: unreachable/],
+      [{ planner: 'other', objetivo: '1' }, PLANNER_ERROR.UNSUPPORTED, /'other' does not plan 'Tower inspection'/],
       [
         { objetivo: '3' },
         PLANNER_ERROR.UNSUPPORTED,
-        /Ningún planificador disponible planifica 'Vegetation inspection'/,
+        /No available planner plans 'Vegetation inspection'/,
       ],
     ];
     for (const [extra, code, message] of cases) {
@@ -386,7 +386,7 @@ describe('requestPlanningModel.preview: the plan, with no mission and nothing se
   });
 
   test('a planner that refuses, fails or gives nothing is PLANNING_FAILED with its reason, a timeout is PLANNING_TIMEOUT', async () => {
-    stub({ outcome: [null, { errorMessage: 'El planificador towers rechazó la solicitud: boom' }] });
+    stub({ outcome: [null, { errorMessage: 'Planner towers rejected the request: boom' }] });
     await assert.rejects(preview(), (e) => e.code === REQUEST_ERROR.PLANNING_FAILED && /boom/.test(e.message));
     mock.restoreAll();
 

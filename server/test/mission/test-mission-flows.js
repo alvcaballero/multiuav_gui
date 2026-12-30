@@ -283,7 +283,7 @@ describe('flying a stored plan', () => {
     await sequelize.models.Device.destroy({ where: { name: [usv, uav] } });
     const before = await counts();
     for (const fly of [(id) => missionModel.loadPlan(id), (id) => missionScheduler.launchNow(id)]) {
-      await assert.rejects(fly(planId), (err) => err.status === 400 && /dispositivo conocido/.test(err.message));
+      await assert.rejects(fly(planId), (err) => err.status === 400 && /known device/.test(err.message));
       await assert.rejects(fly(999999), (err) => err.status === 404);
     }
     assert.deepEqual(await counts(), before);
@@ -373,9 +373,9 @@ describe('automatic flow (requestPlanningModel.onPlan)', () => {
     const ghosts = { tasks: [{ task_id: 'T1', device: 'ghost_uav', depends_on: [], params: {}, wp: wp(1) }] };
     for (const [plan, opts, reason] of [
       [unordered, undefined, /not ordered/],
-      [ghosts, undefined, /dispositivo conocido/],
-      [{ tasks: [] }, undefined, /no devolvió tareas/],
-      [null, { timedOut: true }, /no respondió/],
+      [ghosts, undefined, /known device/],
+      [{ tasks: [] }, undefined, /returned no valid tasks/],
+      [null, { timedOut: true }, /did not answer/],
       [null, { errorMessage: 'Planner failed: infeasibility' }, /infeasibility/],
     ]) {
       const requestId = await requested();

@@ -35,10 +35,10 @@ const RemoveDialog = ({ open, endpoint, itemId, onResult }) => {
       open={open}
       autoHideDuration={snackBarDurationLongMs}
       onClose={() => onResult(false)}
-      message="confirmar para eliminar"
+      message="Confirm to delete"
       action={
         <Button size="small" className={classes.button} color="error" onClick={handleRemove}>
-          Eliminar
+          Delete
         </Button>
       }
     />

@@ -123,7 +123,7 @@ describe('taskDispatcher', () => {
     await report(35); // T1 landed with what it had left
     await finish(t.T1);
 
-    assert.ok(await until(async () => (await missionModel.getTask(t2.id)).errorMessage?.startsWith('Esperando batería')));
+    assert.ok(await until(async () => (await missionModel.getTask(t2.id)).errorMessage?.startsWith('Waiting for battery')));
     assert.ok(!actors.has(t2.id), 'not dispatched with 35% when it needs 80%');
     assert.equal(await status(t2), T.INIT);
 
@@ -164,7 +164,7 @@ describe('taskDispatcher', () => {
     });
     assert.deepEqual(await taskDispatcher.dispatchReady(forced.id), ['T1']);
     await finish(root);
-    assert.ok(await until(async () => (await missionModel.getTask(dep.id)).errorMessage?.startsWith('Esperando batería')));
+    assert.ok(await until(async () => (await missionModel.getTask(dep.id)).errorMessage?.startsWith('Waiting for battery')));
     assert.ok(!actors.has(dep.id), 'allowLowBattery never covers dependent tasks');
     await missionModel.editTask({ id: dep.id, status: T.SKIPPED });
   });
@@ -256,7 +256,7 @@ describe('taskDispatcher', () => {
 
       assert.ok(await until(async () => (await status(t.T1)) === T.ERROR));
       assert.match((await missionModel.getTask(t.T1.id)).errorMessage, /connection_lost/);
-      assert.ok(await until(async () => /Bloqueada/.test((await missionModel.getTask(t.T2.id)).errorMessage ?? '')));
+      assert.ok(await until(async () => /Blocked/.test((await missionModel.getTask(t.T2.id)).errorMessage ?? '')));
       assert.match((await missionModel.getTask(t.T2.id)).errorMessage, /T1/);
       assert.equal(await status(t.T2), T.INIT, 'blocked, not skipped: a person may still resume it');
       assert.equal(await status(t.T3), T.INIT, 'transitively');

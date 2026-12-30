@@ -25,7 +25,7 @@ export const assignmentsController = {
       const { id } = req.params;
       const assignment = await assignmentsModel.getById(id);
       if (!assignment) {
-        return res.status(404).json({ error: 'Asignación no encontrada' });
+        return res.status(404).json({ error: 'Assignment not found' });
       }
       res.json(assignment);
     } catch (error) {
@@ -55,7 +55,7 @@ export const assignmentsController = {
       }
       const assignment = await assignmentsModel.update(id, result.data);
       if (!assignment) {
-        return res.status(404).json({ error: 'Asignación no encontrada' });
+        return res.status(404).json({ error: 'Assignment not found' });
       }
       res.json(assignment);
     } catch (error) {
@@ -68,9 +68,9 @@ export const assignmentsController = {
       const { id } = req.params;
       const affected = await assignmentsModel.delete(id);
       if (affected === 0) {
-        return res.status(404).json({ error: 'Asignación no encontrada' });
+        return res.status(404).json({ error: 'Assignment not found' });
       }
-      res.json({ message: 'Asignación eliminada correctamente' });
+      res.json({ message: 'Assignment deleted successfully' });
     } catch (error) {
       res.status(500).json({ error: error.message });
     }

@@ -85,7 +85,7 @@ export class missionRequestModel {
     await sequelize.models.MissionRequest.update(
       {
         status: REQUEST_STATUS.ERROR,
-        errorMessage: 'Solicitud interrumpida: el servidor se reinició mientras se planificaba',
+        errorMessage: 'Request interrupted: the server restarted while it was being planned',
       },
       { where: { status: REQUEST_STATUS.PLANNING } }
     );

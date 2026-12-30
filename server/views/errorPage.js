@@ -5,7 +5,7 @@
  */
 export const getErrorPageHTML = ({ port, nodeVersion, rosEnabled, fbEnabled, llmEnabled }) => `
 <!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -95,26 +95,26 @@ export const getErrorPageHTML = ({ port, nodeVersion, rosEnabled, fbEnabled, llm
 <body>
   <div class="error-container">
     <div class="error-icon">⚠️</div>
-    <h1>Cliente Web No Encontrado</h1>
-    <p>El servidor de MultiUAV GUI está funcionando, pero la aplicación cliente no ha sido compilada.</p>
+    <h1>Web Client Not Found</h1>
+    <p>The MultiUAV GUI server is running, but the client application has not been built.</p>
     <div class="error-code">Error 503 - Service Unavailable</div>
 
     <div class="instructions">
-      <h2>📋 Pasos para solucionar:</h2>
+      <h2>📋 How to fix it:</h2>
       <ol>
-        <li>Navega al directorio del cliente: <code>cd client</code></li>
-        <li>Instala las dependencias (si no lo has hecho): <code>pnpm install</code></li>
-        <li>Compila la aplicación: <code>pnpm build</code></li>
-        <li>Reinicia el servidor: <code>cd ../server && pnpm server</code></li>
+        <li>Go to the client directory: <code>cd client</code></li>
+        <li>Install the dependencies (if you have not yet): <code>pnpm install</code></li>
+        <li>Build the application: <code>pnpm build</code></li>
+        <li>Restart the server: <code>cd ../server && pnpm server</code></li>
       </ol>
     </div>
 
     <div class="server-info">
-      <strong>Servidor MultiUAV GUI</strong><br>
-      Puerto: ${port} | Node.js ${nodeVersion}<br>
-      ROS: ${rosEnabled ? 'Habilitado' : 'Deshabilitado'} |
-      FlatBuffer: ${fbEnabled ? 'Habilitado' : 'Deshabilitado'} |
-      LLM: ${llmEnabled ? 'Habilitado' : 'Deshabilitado'}
+      <strong>MultiUAV GUI Server</strong><br>
+      Port: ${port} | Node.js ${nodeVersion}<br>
+      ROS: ${rosEnabled ? 'Enabled' : 'Disabled'} |
+      FlatBuffer: ${fbEnabled ? 'Enabled' : 'Disabled'} |
+      LLM: ${llmEnabled ? 'Enabled' : 'Disabled'}
     </div>
   </div>
 </body>

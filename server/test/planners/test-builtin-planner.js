@@ -428,7 +428,7 @@ describe('PlannersRegistry with the shipped file', () => {
           undefined,
           missionTypes.find((m) => m.id === 1)
         ),
-      /Ningún planificador disponible planifica 'Tower inspection'/
+      /No available planner plans 'Tower inspection'/
     );
   });
 });

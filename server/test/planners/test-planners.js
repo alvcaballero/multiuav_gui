@@ -186,7 +186,7 @@ describe('PlannersRegistry', () => {
       await registry.init();
       assert.throws(
         () => registry.select(),
-        (e) => e.code === PLANNER_ERROR.NO_PLANNER && /ninguno registrado/.test(e.message)
+        (e) => e.code === PLANNER_ERROR.NO_PLANNER && /none is registered/.test(e.message)
       );
     });
 
@@ -195,7 +195,7 @@ describe('PlannersRegistry', () => {
       await registry.init();
       assert.throws(
         () => registry.select(),
-        (e) => e.code === PLANNER_ERROR.NO_PLANNER && /inválido.*duplicate id/.test(e.message)
+        (e) => e.code === PLANNER_ERROR.NO_PLANNER && /invalid.*duplicate id/.test(e.message)
       );
     });
   });
@@ -440,7 +440,7 @@ describe('plan runner', () => {
     const adapter = scripted([{ status: 'failed', error: 'Planner failed: infeasibility' }]);
     const { plan, opts } = await run(runner, { planner: plannerOf(adapter) });
     assert.equal(plan, null);
-    assert.match(opts.errorMessage, /p no pudo planificar.*infeasibility/);
+    assert.match(opts.errorMessage, /p could not plan.*infeasibility/);
     assert.equal(adapter.polls, 1);
   });
 
@@ -451,7 +451,7 @@ describe('plan runner', () => {
     });
     const { plan, opts } = await run(runner, { planner: plannerOf(adapter) });
     assert.equal(plan, null);
-    assert.match(opts.errorMessage, /rechazó la solicitud: Not a JSON/);
+    assert.match(opts.errorMessage, /rejected the request: Not a JSON/);
     assert.equal(runner.has(1), false);
     await new Promise((r) => setTimeout(r, POLL_MS * 3));
     assert.equal(adapter.polls, 0);

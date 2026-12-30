@@ -249,16 +249,16 @@ const BaseList = ({
                           }}
                         />
                         <div style={{ marginTop: '8px' }}>
-                          <Typography variant="subtitle1">Geometría (del tipo)</Typography>
+                          <Typography variant="subtitle1">Geometry (from the type)</Typography>
                           <Typography variant="body2" color="text.secondary">
                             {typeDefaultGeometry
                               ? describeGeometry(typeDefaultGeometry)
-                              : 'Este tipo todavía no tiene geometría definida.'}
+                              : 'This type has no geometry defined yet.'}
                           </Typography>
                         </div>
 
                         <div style={{ marginTop: '8px' }}>
-                          <Typography variant="subtitle1">Orientación</Typography>
+                          <Typography variant="subtitle1">Orientation</Typography>
                           <OrientationFields
                             azimFront={base.azimFront}
                             onChangeAzimFront={(value) => setAzimFront(index, value)}

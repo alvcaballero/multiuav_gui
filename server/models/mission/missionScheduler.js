@@ -23,7 +23,7 @@ import { PROBLEM_LEVEL } from './missionValidator.js';
 // cannot fall in the middle of a launch, nor a device be taken between its preflight and its takeoff.
 
 const WARNING_BEFORE_MS = 5 * 60 * 1000;
-const CANCEL_REASON = 'Cancelada por el operador';
+const CANCEL_REASON = 'Cancelled by the operator';
 
 // id -> the deadline (ms) already warned about: an extended one is warned again before the new one.
 const _warned = new Map(); // loaded missions
@@ -36,11 +36,11 @@ let _ticking = false;
 
 const tell = (missionId, message, type = 'warning') =>
   eventsController.addEvent({ type, deviceId: null, missionId, attributes: { action: 'Mission', message } });
-const label = (row) => `'${row.name}' (programación ${row.id})`;
+const label = (row) => `'${row.name}' (schedule ${row.id})`;
 const errorsOf = (problems) => problems.filter((p) => p.level === PROBLEM_LEVEL.ERROR);
 const lastMoment = (row) => row.scheduledAt.getTime() + row.toleranceS * 1000;
 const wrongState = (row) =>
-  new ScheduleError(409, 'WRONG_STATE', `La programación ${row.id} no admite esa acción (estado: ${row.status})`);
+  new ScheduleError(409, 'WRONG_STATE', `Schedule ${row.id} does not allow that action (status: ${row.status})`);
 
 /** `checkPlan`, with a plan that cannot fly any more told as problems instead of thrown. */
 async function inspect(planId) {
@@ -56,11 +56,11 @@ async function inspect(planId) {
 
 /** Why `autoLaunch` does not apply to this row: it must be a person. Null = it may go by itself. */
 function needsPerson(row, problems) {
-  if (row.replanFailed) return row.reason ?? 'La replanificación falló: confirmar vuela el plan ANTERIOR';
-  if (!row.autoLaunch) return 'Falta la confirmación del operador';
-  if (!scheduleSettings.allowAutomatic) return 'El lanzamiento automático está desactivado';
+  if (row.replanFailed) return row.reason ?? 'Replanning failed: confirming flies the PREVIOUS plan';
+  if (!row.autoLaunch) return 'Waiting for the operator to confirm';
+  if (!scheduleSettings.allowAutomatic) return 'Automatic launch is disabled';
   const unverified = unverifiedOf(problems);
-  if (unverified.length) return `Sin verificar: ${unverified.map((p) => p.message).join('; ')}`;
+  if (unverified.length) return `Not verified: ${unverified.map((p) => p.message).join('; ')}`;
   return null;
 }
 
@@ -105,12 +105,12 @@ export class missionScheduler {
       if (left <= 0) {
         if (await missionModel.expireMission(id, now)) {
           _warned.delete(id);
-          await tell(id, `La misión ${name} (${id}) se canceló: nadie la comandó a tiempo`);
+          await tell(id, `Mission ${name} (${id}) was cancelled: nobody commanded it in time`);
         }
       } else if (left <= WARNING_BEFORE_MS && _warned.get(id) !== expiresAt.getTime()) {
         _warned.set(id, expiresAt.getTime());
         const minutes = Math.ceil(left / 60000);
-        await tell(id, `La misión ${name} (${id}) se cancelará en ${minutes} min si no se comanda`);
+        await tell(id, `Mission ${name} (${id}) will be cancelled in ${minutes} min if it is not commanded`);
       }
     }
   }
@@ -139,23 +139,23 @@ export class missionScheduler {
     if (left <= 0) return this._miss(row);
     if (left <= WARNING_BEFORE_MS && _warnedApprovals.get(row.id) !== row.expiresAt.getTime()) {
       _warnedApprovals.set(row.id, row.expiresAt.getTime());
-      await tell(null, `El plan ${label(row)} vence en ${Math.ceil(left / 60000)} min si nadie lo aprueba`);
+      await tell(null, `Plan ${label(row)} expires in ${Math.ceil(left / 60000)} min if nobody approves it`);
     }
   }
 
   static async _miss(row) {
     _replans.delete(row.id);
-    let why = 'nadie lo aprobó a tiempo';
+    let why = 'nobody approved it in time';
     if (row.scheduledAt) {
       const errors = (row.problems ?? [])
         .filter((p) => p.level === PROBLEM_LEVEL.ERROR || p.code === 'position_unknown')
         .map((p) => p.message);
-      if (row.status === S.PLANNING) why = 'el plan no llegó a tiempo';
-      else if (row.status !== S.CONFIRMED) why = 'nadie lo confirmó a tiempo';
-      else why = errors.length ? errors.join('; ') : 'no se pudo lanzar a tiempo';
+      if (row.status === S.PLANNING) why = 'the plan did not arrive in time';
+      else if (row.status !== S.CONFIRMED) why = 'nobody confirmed it in time';
+      else why = errors.length ? errors.join('; ') : 'it could not be launched in time';
     }
     await missionScheduleModel.update(row.id, { status: S.MISSED, errorMessage: why }, { status: row.status });
-    await tell(null, `${label(row)} no se lanzó: ${why}`);
+    await tell(null, `${label(row)} was not launched: ${why}`);
   }
 
   // The hour is near: ask the operator, or confirm it by itself when `autoLaunch` may.
@@ -165,8 +165,8 @@ export class missionScheduler {
     const status = reason ? S.AWAITING_CONFIRMATION : S.CONFIRMED;
     await missionScheduleModel.update(row.id, { status, reason, problems }, { status: row.status });
     const errors = errorsOf(problems).map((p) => p.message);
-    const trouble = errors.length ? `. Ahora no podría despegar: ${errors.join('; ')}` : '';
-    const what = reason ? `espera confirmación. ${reason}` : 'despegará sola';
+    const trouble = errors.length ? `. It could not take off right now: ${errors.join('; ')}` : '';
+    const what = reason ? `is waiting for confirmation. ${reason}` : 'will take off on its own';
     await tell(
       null,
       `${label(row)}, ${row.scheduledAt.toISOString()}: ${what}${trouble}`,
@@ -192,7 +192,7 @@ export class missionScheduler {
     if (reason) {
       const values = { status: S.AWAITING_CONFIRMATION, reason, problems: checked.problems };
       await missionScheduleModel.update(row.id, values, { status: row.status });
-      await tell(null, `${label(row)} no despega sola: ${reason}`);
+      await tell(null, `${label(row)} will not take off on its own: ${reason}`);
       return;
     }
     await this._takeOff(row, checked);
@@ -213,13 +213,13 @@ export class missionScheduler {
     } catch (err) {
       const failed = { status: S.ERROR, errorMessage: err.message, missionId: err.missionId ?? null };
       await missionScheduleModel.update(row.id, failed, { status: S.LAUNCHING });
-      await tell(err.missionId ?? null, `${label(row)} falló al lanzar: ${err.message}`, 'error');
+      await tell(err.missionId ?? null, `${label(row)} failed to launch: ${err.message}`, 'error');
       throw err;
     }
     const { missionId } = launched;
     await missionScheduleModel.update(row.id, { status: S.LAUNCHED, missionId }, { status: S.LAUNCHING });
     if (row.trigger === SCHEDULE_TRIGGER.AUTOMATIC) announceTakeoff(missionId, checked.plan.missionData);
-    else await tell(missionId, `${label(row)} lanzada como misión ${missionId}`, 'info');
+    else await tell(missionId, `${label(row)} launched as mission ${missionId}`, 'info');
   }
 
   // ─── Replan (the planning itself runs outside the queue) ─────────────────
@@ -258,7 +258,7 @@ export class missionScheduler {
       if (row?.status !== S.PLANNING) return;
 
       if (failure) {
-        const reason = `No se pudo replanificar (${failure}). Confirmar vuela el plan ANTERIOR`;
+        const reason = `Could not replan (${failure}). Confirming flies the PREVIOUS plan`;
         const values = { status: S.AWAITING_CONFIRMATION, replanFailed: true, reason };
         await missionScheduleModel.update(id, values, { status: S.PLANNING });
         await tell(null, `${label(row)}: ${reason}`);
@@ -268,7 +268,7 @@ export class missionScheduler {
       // With a date it goes through the notice again: what gets confirmed is this plan.
       const values = row.scheduledAt
         ? { status: S.SCHEDULED, reason: null }
-        : { status: S.AWAITING_CONFIRMATION, reason: 'Plan replanificado' };
+        : { status: S.AWAITING_CONFIRMATION, reason: 'Plan replanned' };
       await missionScheduleModel.update(
         id,
         { ...values, planId, replanFailed: false, problems: null },
@@ -298,7 +298,7 @@ export class missionScheduler {
       if (!plan) throw new PlanNotFoundError(planId);
       await missionPlanModel.assertFlyable(plan.missionData);
       if (values.replan && plan.requestId == null) {
-        const message = `El plan ${planId} no viene de una solicitud: no se puede replanificar`;
+        const message = `Plan ${planId} does not come from a request: it cannot be replanned`;
         throw new ScheduleError(400, 'INVALID_SCHEDULE', message);
       }
       return await missionScheduleModel.create({
@@ -314,7 +314,7 @@ export class missionScheduler {
 
   static async _get(id) {
     const row = await missionScheduleModel.get(id);
-    if (!row) throw new ScheduleError(404, 'NOT_FOUND', `No existe la programación ${id}`);
+    if (!row) throw new ScheduleError(404, 'NOT_FOUND', `Schedule ${id} does not exist`);
     return row;
   }
 
@@ -325,7 +325,7 @@ export class missionScheduler {
     const end = row.scheduledAt ? lastMoment(row) : row.expiresAt?.getTime();
     if (end != null && now.getTime() > end) {
       await this._miss(row);
-      throw new ScheduleError(409, 'WRONG_STATE', `La programación ${id} venció`);
+      throw new ScheduleError(409, 'WRONG_STATE', `Schedule ${id} has expired`);
     }
     return row;
   }
@@ -344,7 +344,7 @@ export class missionScheduler {
     return oneAtATime(async () => {
       const row = await this._get(id);
       if (planId != null && Number(planId) !== row.planId) {
-        throw new ScheduleError(409, 'PLAN_CHANGED', `La programación ${id} ya no tiene el plan ${planId}: revisarlo`);
+        throw new ScheduleError(409, 'PLAN_CHANGED', `Schedule ${id} no longer has plan ${planId}: review it`);
       }
       await this._getOpen(id, now);
       if (![S.SCHEDULED, S.AWAITING_CONFIRMATION].includes(row.status) || row.planId == null) throw wrongState(row);
@@ -387,7 +387,7 @@ export class missionScheduler {
       const row = await this._getOpen(id, now);
       if (row.status === S.PLANNING || row.planId == null) throw wrongState(row);
       if (row.requestId == null) {
-        throw new ScheduleError(409, 'NO_REQUEST', `La programación ${id} no viene de una solicitud`);
+        throw new ScheduleError(409, 'NO_REQUEST', `Schedule ${id} does not come from a request`);
       }
       return await this._startReplan(row, now);
     });
@@ -403,7 +403,7 @@ export class missionScheduler {
       const row = await this._getOpen(id, now);
       if (Object.hasOwn(body, 'name')) {
         if (typeof body.name !== 'string' || !body.name.trim()) {
-          throw new ScheduleError(400, 'INVALID_SCHEDULE', "'name' debe ser un texto");
+          throw new ScheduleError(400, 'INVALID_SCHEDULE', "'name' must be a string");
         }
         values.name = body.name.trim();
       }
@@ -416,7 +416,7 @@ export class missionScheduler {
       const newPlan = plan != null && plan.id !== row.planId;
       const planRequest = newPlan ? plan.requestId : row.requestId;
       if (values.replan && planRequest == null) {
-        throw new ScheduleError(400, 'INVALID_SCHEDULE', 'El plan no viene de una solicitud: no se puede replanificar');
+        throw new ScheduleError(400, 'INVALID_SCHEDULE', 'The plan does not come from a request: it cannot be replanned');
       }
       const newDate = values.scheduledAt != null && values.scheduledAt.getTime() !== row.scheduledAt?.getTime();
       const planId = plan?.id ?? row.planId;

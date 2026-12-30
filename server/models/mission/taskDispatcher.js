@@ -38,7 +38,7 @@ const _contained = new Set();
 // Devices with a ready task held for its `minBattery` (a second flight, waiting for the battery change):
 // deviceId -> missions to look at again when that device reports. In memory, like `_contained`.
 const _batteryWaits = new Map();
-const BATTERY_WAIT_PREFIX = 'Esperando batería';
+const BATTERY_WAIT_PREFIX = 'Waiting for battery';
 
 const toGraph = (tasks) => tasks.map((t) => ({ task_id: t.taskKey, depends_on: t.dependsOn ?? [], device: t.deviceId }));
 
@@ -63,7 +63,7 @@ export class taskDispatcher {
 
   static _containDeviceTask(deviceId, event) {
     const reason = event.attributes?.message ?? event.type;
-    const message = `Tarea detenida por ${event.type}: ${reason}`;
+    const message = `Task stopped by ${event.type}: ${reason}`;
     const taskId = missionSMModel.holdDeviceTask({ deviceId, message });
     // Marked right after `holdDeviceTask` and before any await: the task's ERROR (TASK_UPDATED) comes later.
     if (taskId != null) {
@@ -179,7 +179,7 @@ export class taskDispatcher {
         continue;
       }
       // Opt-in battery wait (`wait_for.battery` / legacy `min_battery` stored in `MissionTask.minBattery`):
-      // only tasks that explicitly declare it hold in "Esperando batería" (e.g. a later flight after a battery
+      // only tasks that explicitly declare it hold in "Waiting for battery" (e.g. a later flight after a battery
       // swap). Normal tasks (`minBattery == null`) never wait silently — they dispatch and fail explicitly at
       // the safety gate if battery is insufficient. An operator's `allowLowBattery` override skips this wait
       // on root tasks only (dependent tasks are always checked when their turn arrives).
@@ -188,7 +188,7 @@ export class taskDispatcher {
       if (short) {
         if (!_batteryWaits.has(task.deviceId)) _batteryWaits.set(task.deviceId, new Set());
         _batteryWaits.get(task.deviceId).add(missionId);
-        const message = `${BATTERY_WAIT_PREFIX}: necesita ${short.needed}% para despegar (cambiar la batería)`;
+        const message = `${BATTERY_WAIT_PREFIX}: needs ${short.needed}% to take off (change the battery)`;
         if (task.errorMessage !== message) await missionModel.editTask({ id: task.id, errorMessage: message });
         logger.debug(`Dispatcher: task ${task.taskKey} of mission ${missionId} waits for battery (${short.level}% < ${short.needed}%)`);
         continue;
@@ -217,7 +217,7 @@ export class taskDispatcher {
       await missionModel.editTask({
         id: task.id,
         status: TASK_STATUS.SKIPPED,
-        errorMessage: `No se ejecutó: la tarea ${taskKey} de la que depende no se completó`,
+        errorMessage: `Not executed: task ${taskKey}, which it depends on, did not complete`,
       });
     }
   }
@@ -232,7 +232,7 @@ export class taskDispatcher {
       if (!downstream.has(task.taskKey) || task.status !== TASK_STATUS.INIT) continue;
       await missionModel.editTask({
         id: task.id,
-        errorMessage: `Bloqueada: la tarea ${taskKey} de la que depende se detuvo (${errorMessage ?? 'sin motivo'})`,
+        errorMessage: `Blocked: task ${taskKey}, which it depends on, stopped (${errorMessage ?? 'no reason given'})`,
       });
     }
   }

@@ -106,7 +106,7 @@ describe('device availability', () => {
     const answers = await availabilityOfAll([device, other]);
     assert.deepEqual(answers.get(device.id), free);
     assert.equal(answers.get(other.id).missionId, missionId);
-    assert.match(answers.get(other.id).message, new RegExp(`${other.name} tiene cargada la misión ${missionId}`));
+    assert.match(answers.get(other.id).message, new RegExp(`${other.name} has mission ${missionId} loaded`));
   });
 
   test('GET /api/devices says it of each device', async () => {

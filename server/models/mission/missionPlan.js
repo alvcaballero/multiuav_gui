@@ -76,7 +76,7 @@ export class missionPlanModel {
       if (device) devices.set(name, device);
       else logger.warn(`Task device '${name}' not found in DB`);
     }
-    if (devices.size === 0) throw new TaskGraphError(['Ninguna tarea del plan corresponde a un dispositivo conocido']);
+    if (devices.size === 0) throw new TaskGraphError(['No task of the plan belongs to a known device']);
 
     return { graph, devices, warnings: problems.filter((problem) => problem.level === PROBLEM_LEVEL.WARNING) };
   }

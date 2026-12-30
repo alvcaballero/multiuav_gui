@@ -20,7 +20,7 @@ const activeSubscriptions = {};
 //            throttle_rate: the gap it keeps between two messages, so the rest never cross the websocket
 export function subscribeTopics({ key, topics }, ros, rosState) {
   if (!rosState || rosState.state != 'connect') {
-    return { state: 'error', msg: 'ROS no conectado' };
+    return { state: 'error', msg: 'ROS not connected' };
   }
   // Unsubscribe any stale listeners before re-subscribing so a reconnect
   // can't leave two live subscriptions feeding duplicate telemetry.
@@ -58,12 +58,12 @@ function unsubscribeOne(key) {
 // orphaned subscriptions).
 export async function unsubscribeAll() {
   if (Object.keys(activeSubscriptions).length === 0) {
-    return { state: 'success', msg: 'no quedan suscripciones activas' };
+    return { state: 'success', msg: 'no active subscriptions left' };
   }
   for (const key of Object.keys(activeSubscriptions)) {
     unsubscribeOne(key);
   }
-  return { state: 'success', msg: 'Se han desuscrito todas las suscripciones' };
+  return { state: 'success', msg: 'All subscriptions removed' };
 }
 
 // Unsubscribe a single key. Keys are compared as strings, so callers passing a
@@ -71,10 +71,10 @@ export async function unsubscribeAll() {
 export async function unsubscribeKey(key) {
   const strKey = String(key);
   if (!activeSubscriptions[strKey]) {
-    return { state: 'warning', msg: `${strKey} no estaba suscrito` };
+    return { state: 'warning', msg: `${strKey} was not subscribed` };
   }
   unsubscribeOne(strKey);
-  return { state: 'success', msg: `Se ha eliminado la suscripción ${strKey}` };
+  return { state: 'success', msg: `Subscription ${strKey} removed` };
 }
 
 export async function subscribeOnce({ topic, messageType, timeout = 2000 }, ros) {

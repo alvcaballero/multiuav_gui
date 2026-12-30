@@ -167,14 +167,14 @@ export const lowClearancePoints = (profile) =>
           const where = p.wp !== undefined ? `wp ${p.wp + 1}` : `wp ${p.seg + 1}→${p.seg + 2}`;
           const height =
             p.clearance < 0
-              ? `${(-p.clearance).toFixed(1)} m dentro del terreno`
-              : `${p.clearance.toFixed(1)} m sobre el terreno`;
+              ? `${(-p.clearance).toFixed(1)} m inside the terrain`
+              : `${p.clearance.toFixed(1)} m above the terrain`;
           return {
             route: item.name,
             where,
             length: p.length,
             clearance: p.clearance,
-            text: `${item.name} · ${where} · a ${p.length} m: ${height}`,
+            text: `${item.name} · ${where} · at ${p.length} m: ${height}`,
           };
         }),
     )
@@ -192,13 +192,13 @@ export const highAltitudePoints = (profile) =>
         .filter((p) => p.high !== null && p.high !== undefined)
         .map((p) => {
           const where = p.wp !== undefined ? `wp ${p.wp + 1}` : `wp ${p.seg + 1}→${p.seg + 2}`;
-          const height = `${p.clearance.toFixed(1)} m sobre el terreno`;
+          const height = `${p.clearance.toFixed(1)} m above the terrain`;
           return {
             route: item.name,
             where,
             length: p.length,
             clearance: p.clearance,
-            text: `${item.name} · ${where} · a ${p.length} m: ${height}`,
+            text: `${item.name} · ${where} · at ${p.length} m: ${height}`,
           };
         }),
     )

@@ -111,7 +111,7 @@ const MarkTaskFailedSM = async (context) => {
   await missionController.editTask({
     id: context.taskId,
     status: TASK_STATUS.ERROR,
-    errorMessage: `No se pudo ejecutar la tarea en el dispositivo: ${context.failure ?? 'error desconocido'}`,
+    errorMessage: `The task could not be run on the device: ${context.failure ?? 'unknown error'}`,
   });
 };
 

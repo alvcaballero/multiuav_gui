@@ -165,7 +165,7 @@ const MissionTasksSection = ({ tasks, files, events, formatValue, onSelectFile }
           {images.length > 0 && (
             <>
               <Typography variant="h6" gutterBottom style={{ marginTop: '20px' }}>
-                {`Imágenes (${images.length})`}
+                {`Images (${images.length})`}
               </Typography>
               <FileGrid items={images} onSelectFile={onSelectFile} />
             </>

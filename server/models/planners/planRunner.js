@@ -50,7 +50,7 @@ export function createPlanRunner({ pollMs = POLL_MS, log = logger } = {}) {
     if (outcome.status === 'failed') {
       log.warn(`planner ${job.planner.id} failed mission ${id}: ${outcome.error}`);
       return finish(id, null, {
-        errorMessage: `El planificador ${job.planner.id} no pudo planificar la misión: ${outcome.error}`,
+        errorMessage: `Planner ${job.planner.id} could not plan the mission: ${outcome.error}`,
       });
     }
     job.ticks += 1;
@@ -72,7 +72,7 @@ export function createPlanRunner({ pollMs = POLL_MS, log = logger } = {}) {
       } catch (err) {
         log.error(`planner ${planner.id} rejected mission ${id}: ${err.message}`);
         await Promise.resolve(
-          onResult(null, { errorMessage: `El planificador ${planner.id} rechazó la solicitud: ${err.message}` })
+          onResult(null, { errorMessage: `Planner ${planner.id} rejected the request: ${err.message}` })
         ).catch((e) => log.error(`plan result of ${id} was not handled: ${e.message}`));
         return;
       }

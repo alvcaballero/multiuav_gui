@@ -428,10 +428,10 @@ export class DevicesModel {
       });
 
       logger.info(`Device ${device.name} added. Type: ${device.category}`);
-      return { state: 'success', msg: 'conectado Correctamente' };
+      return { state: 'success', msg: 'Connected successfully' };
     } else {
       logger.warn('ROS not connected. Please connect first.');
-      return { state: 'error', msg: 'Ros no está conectado' };
+      return { state: 'error', msg: 'ROS is not connected' };
     }
   }
 

@@ -409,7 +409,7 @@ class OpenAIHandler extends BaseLLMHandler {
         wrappedError.code = 'conversation_locked';
         wrappedError.recoverable = true;
         wrappedError.userMessage =
-          'La conversación está siendo procesada por otra solicitud. Puedes continuar chateando, pero el historial de esta sesión no se mantendrá en el servidor.';
+          'The conversation is being processed by another request. You can keep chatting, but the history of this session will not be kept on the server.';
         throw wrappedError;
       }
 

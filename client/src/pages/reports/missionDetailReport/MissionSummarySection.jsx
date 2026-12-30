@@ -5,7 +5,7 @@ const MISSION_ITEMS = 'id,initTime,endTime,status';
 const MissionSummarySection = ({ missions, formatValue, formatResult }) => (
   <div>
     <Typography variant="h4" gutterBottom>
-      Resultado de la Misión
+      Mission Result
     </Typography>
     <Grid container spacing={2}>
       {MISSION_ITEMS.split(',')

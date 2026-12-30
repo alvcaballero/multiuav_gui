@@ -35,9 +35,9 @@ function parseDate(value, now) {
   const day = match && new Date(Date.UTC(match[1], match[2] - 1, match[3])).getUTCDate();
   if (!date || Number.isNaN(date.getTime()) || day !== Number(match[3])) {
     const got = JSON.stringify(value);
-    throw invalid(`'scheduledAt' debe ser una fecha ISO 8601 con zona horaria (Z o desplazamiento): ${got}`);
+    throw invalid(`'scheduledAt' must be an ISO 8601 date with a time zone (Z or offset): ${got}`);
   }
-  if (date <= now) throw invalid(`'scheduledAt' debe ser una fecha futura: ${value}`);
+  if (date <= now) throw invalid(`'scheduledAt' must be a date in the future: ${value}`);
   return date;
 }
 
@@ -56,22 +56,22 @@ export function parseSchedule(body = {}, { now = new Date(), patch = false } = {
   const values = {};
   if (has('scheduledAt')) values.scheduledAt = parseDate(body.scheduledAt, now);
   else if (!patch && (has('toleranceS') || body.autoLaunch === true || body.replan === true)) {
-    throw invalid("Falta 'scheduledAt': no se lanza ahora algo que pide opciones de programación");
+    throw invalid("'scheduledAt' is missing: something asking for scheduling options is not launched now");
   } else if (!patch) return null;
 
   if (has('toleranceS')) {
     if (!Number.isInteger(body.toleranceS) || body.toleranceS <= 0) {
-      throw invalid("'toleranceS' debe ser un número entero de segundos mayor que 0");
+      throw invalid("'toleranceS' must be a whole number of seconds greater than 0");
     }
     values.toleranceS = body.toleranceS;
   }
   for (const key of ['autoLaunch', 'replan']) {
     if (!has(key)) continue;
-    if (typeof body[key] !== 'boolean') throw invalid(`'${key}' debe ser true o false`);
+    if (typeof body[key] !== 'boolean') throw invalid(`'${key}' must be true or false`);
     values[key] = body[key];
   }
   if (values.autoLaunch && !scheduleSettings.allowAutomatic) {
-    throw invalid("El lanzamiento automático está desactivado en el servidor: 'autoLaunch' no está permitido");
+    throw invalid("Automatic launch is disabled on the server: 'autoLaunch' is not allowed");
   }
   return values;
 }
@@ -163,7 +163,7 @@ export class missionScheduleModel {
     for (const row of rows) {
       await this.update(
         row.id,
-        { status: S.CANCELLED, errorMessage: 'El plan se cargó o lanzó a mano' },
+        { status: S.CANCELLED, errorMessage: 'The plan was loaded or launched by hand' },
         { status: SCHEDULE_OPEN_STATUS }
       );
     }
@@ -178,8 +178,8 @@ export class missionScheduleModel {
     for (const row of rows) {
       const errorMessage =
         row.status === S.LAUNCHING
-          ? 'El servidor se reinició durante el lanzamiento: comprobar si el vehículo despegó'
-          : 'El servidor se reinició mientras se planificaba';
+          ? 'The server restarted during the launch: check whether the vehicle took off'
+          : 'The server restarted while planning';
       await this.update(row.id, { status: S.ERROR, errorMessage }, { status: row.status });
     }
   }

@@ -169,7 +169,7 @@ const AzimFrontEditor = ({ azimFront, onChange }) => {
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.5 }}>
       <TextField
-        label="Orientación / azimut frente (° from N)"
+        label="Orientation / front azimuth (° from N)"
         type="number"
         size="small"
         variant="outlined"

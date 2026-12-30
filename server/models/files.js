@@ -146,7 +146,7 @@ export class filesModel {
         // partial download is a finished-with-errors mission, not a stuck one.
         const failed = myfiles.filter((f) => isFailure(f.status));
         if (failed.length > 0) {
-          const errorMessage = `${failed.length}/${myfiles.length} archivo(s) no se descargaron o procesaron correctamente`;
+          const errorMessage = `${failed.length}/${myfiles.length} file(s) were not downloaded or processed correctly`;
           logger.warn(`route ${file.taskId} finished with file errors — ${errorMessage}`);
           await missionController.editTask({ id: file.taskId, errorMessage });
         }
@@ -293,7 +293,7 @@ export class filesModel {
       let status = await client.connect(params);
       if (!status) {
         logger.warn('cant connect to device');
-        downloadIssues.push(`no se pudo conectar a ${params.host ?? 'dispositivo'} (${myconfig.path})`);
+        downloadIssues.push(`could not connect to ${params.host ?? 'device'} (${myconfig.path})`);
         continue;
       }
 
@@ -314,7 +314,7 @@ export class filesModel {
 
       if (listFiles.length == 0) {
         logger.warn('no files to download');
-        downloadIssues.push(`sin archivos en ${pathFolder}`);
+        downloadIssues.push(`no files in ${pathFolder}`);
         continue;
       }
 
@@ -353,8 +353,8 @@ export class filesModel {
     if (!queued && taskId) {
       const errorMessage =
         downloadIssues.length > 0
-          ? `No se descargaron archivos: ${downloadIssues.join('; ')}`
-          : 'No se descargaron archivos de la misión';
+          ? `No files were downloaded: ${downloadIssues.join('; ')}`
+          : 'No files of the mission were downloaded';
       logger.warn(`updateFiles: no files downloaded for route ${taskId} — ${errorMessage}`);
       await missionController.editTask({ id: taskId, errorMessage });
     }
@@ -379,7 +379,7 @@ export class filesModel {
     } else {
       // Persist WHY it failed so a not-downloaded file is traceable in the DB (the
       // File row already keeps its origin: source.url + path2 to retry later).
-      const errorMessage = `Fallo al descargar desde ${myfile.path2}: ${response.data ?? 'error desconocido'}`;
+      const errorMessage = `Failed to download from ${myfile.path2}: ${response.data ?? 'unknown error'}`;
       logger.warn(`downloadFiles2: ${errorMessage}`);
       await this.editFile({ id: fileId, status: FILE_STATUS.FAIL, errorMessage });
     }
@@ -481,7 +481,7 @@ export class filesModel {
       } catch (e) {
         // A real image whose metadata can't be read (corrupt / unexpected format).
         // Persist the reason on the File so it's traceable, same as download errors.
-        const errorMessage = `No se pudieron leer los metadatos del archivo: ${e.message}`;
+        const errorMessage = `The file metadata could not be read: ${e.message}`;
         logger.error(`processFiles: ${errorMessage} (${myfile.name})`);
         await this.editFile({ id: myFileId, status: FILE_STATUS.ERROR, attributes: {}, errorMessage });
       }

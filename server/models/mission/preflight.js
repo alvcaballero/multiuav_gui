@@ -64,22 +64,22 @@ export async function preflight({ graph, devices, ignoreMissionId, allowLowBatte
     const task = first.task_id;
     const device = devices.get(name);
     if (!device) {
-      add('unknown_device', task, name, `El dispositivo '${name}' no existe`);
+      add('unknown_device', task, name, `Device '${name}' does not exist`);
       continue;
     }
     const hold = holds.get(device.id);
-    if (hold.offline) add('offline', task, name, `${name} está offline`);
+    if (hold.offline) add('offline', task, name, `${name} is offline`);
 
     const missionId = hold.returning ?? hold.mission;
     if (missionId != null) {
-      const doing = hold.returning != null ? 'está terminando' : 'está en';
-      add('busy', task, name, `${name} ${doing} la misión ${missionId}`, { missionId });
+      const doing = hold.returning != null ? 'is finishing' : 'is on';
+      add('busy', task, name, `${name} ${doing} mission ${missionId}`, { missionId });
     } else if (hold.flying && !hold.offline) {
       // Said even when it also has a loaded mission: replacing that one does not put it on the ground.
-      add('busy', task, name, `${name} está armado o en el aire (${hold.flying})`);
+      add('busy', task, name, `${name} is armed or in the air (${hold.flying})`);
     }
     if (hold.loaded != null && !replaceLoaded) {
-      add('loaded', task, name, `${name} tiene cargada la misión ${hold.loaded}, pendiente de comando`, {
+      add('loaded', task, name, `${name} has mission ${hold.loaded} loaded, waiting for its command`, {
         missionId: hold.loaded,
       });
     }
@@ -94,14 +94,14 @@ export async function preflight({ graph, devices, ignoreMissionId, allowLowBatte
     if (PREFLIGHT_MAX_DISTANCE_M === 0) continue;
     const distance = distanceToStart(first, position);
     if (distance === null) {
-      const message = `No se conoce la posición de ${name}: no se comprobó la distancia al primer waypoint`;
+      const message = `The position of ${name} is unknown: the distance to the first waypoint was NOT checked`;
       problems.push({ level: PROBLEM_LEVEL.WARNING, code: 'position_unknown', task, device: name, message });
     } else if (distance > PREFLIGHT_MAX_DISTANCE_M) {
       add(
         'far',
         task,
         name,
-        `${name} está a ${Math.round(distance)} m del primer waypoint (máximo ${PREFLIGHT_MAX_DISTANCE_M} m)`
+        `${name} is ${Math.round(distance)} m from the first waypoint (maximum ${PREFLIGHT_MAX_DISTANCE_M} m)`
       );
     }
   }

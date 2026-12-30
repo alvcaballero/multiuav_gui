@@ -56,7 +56,7 @@ export function Scene3DControlProvider({ children }) {
 export function useScene3DControlContext() {
   const ctx = useContext(Scene3DControlContext);
   if (!ctx) {
-    throw new Error('useScene3DControl debe usarse dentro de <Scene3DControlProvider>');
+    throw new Error('useScene3DControl must be used inside <Scene3DControlProvider>');
   }
   return ctx;
 }

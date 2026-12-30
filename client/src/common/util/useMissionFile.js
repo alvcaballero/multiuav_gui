@@ -17,7 +17,7 @@ export const useMissionFile = () => {
       readTextFile(file, ({ name, data }) => {
         const result = parseMissionFile({ name, data });
         if (!result) {
-          alert('Formato de archivo no soportado');
+          alert('Unsupported file format');
           return;
         }
         dispatch(missionActions.updateMission({ ...result.mission, name: result.name }));

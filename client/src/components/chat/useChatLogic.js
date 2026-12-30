@@ -525,7 +525,7 @@ const useChatLogic = (open = true, options = {}) => {
             // No chat id: it was creating the chat that failed, and the server says why (an agent that is gone, eve off)
             content: !targetChatId
               ? `Error: ${error.message}`
-              : 'Error: No se pudo enviar el mensaje. Por favor verifica la conexión WebSocket.',
+              : 'Error: the message could not be sent. Please check the WebSocket connection.',
             timestamp: new Date().toISOString(),
           },
         }),
@@ -622,14 +622,14 @@ const useChatLogic = (open = true, options = {}) => {
   const startRecording = async () => {
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        alert('Tu navegador no soporta grabación de audio. Por favor, usa un navegador moderno.');
+        alert('Your browser does not support audio recording. Please use a modern browser.');
         return;
       }
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const audioTracks = stream.getAudioTracks();
       if (audioTracks.length === 0) {
         alert(
-          'No se detectó ningún micrófono. Por favor, conecta un micrófono e intenta de nuevo.',
+          'No microphone was detected. Please connect a microphone and try again.',
         );
         stream.getTracks().forEach((track) => track.stop());
         return;
@@ -637,7 +637,7 @@ const useChatLogic = (open = true, options = {}) => {
       const audioTrack = audioTracks[0];
       if (!audioTrack.enabled) {
         alert(
-          'El micrófono está deshabilitado. Por favor, habilítalo en la configuración del sistema.',
+          'The microphone is disabled. Please enable it in the system settings.',
         );
         stream.getTracks().forEach((track) => track.stop());
         return;
@@ -654,7 +654,7 @@ const useChatLogic = (open = true, options = {}) => {
         const average = dataArray.reduce((a, b) => a + b) / dataArray.length;
         if (average < 1) {
           console.warn(
-            '⚠️ No se detecta señal del micrófono. Puede estar desactivado o silenciado.',
+            '⚠️ No microphone signal detected. It may be disabled or muted.',
           );
         }
       }, 500);
@@ -667,7 +667,7 @@ const useChatLogic = (open = true, options = {}) => {
         const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
         if (audioBlob.size < 100) {
           alert(
-            'No se grabó ningún audio. Verifica que el micrófono esté habilitado y no silenciado.',
+            'No audio was recorded. Check that the microphone is enabled and not muted.',
           );
           stream.getTracks().forEach((track) => track.stop());
           audioContext.close();
@@ -681,21 +681,17 @@ const useChatLogic = (open = true, options = {}) => {
       setMediaRecorder(recorder);
       setIsRecording(true);
     } catch (error) {
-      console.error('Error al acceder al micrófono:', error);
+      console.error('Error accessing the microphone:', error);
       if (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError') {
         alert(
-          'Permiso denegado. Por favor, permite el acceso al micrófono en la configuración del navegador.',
+          'Permission denied. Please allow access to the microphone in the browser settings.',
         );
       } else if (error.name === 'NotFoundError' || error.name === 'DevicesNotFoundError') {
-        alert(
-          'No se encontró ningún micrófono. Por favor, conecta un micrófono e intenta de nuevo.',
-        );
+        alert('No microphone was found. Please connect a microphone and try again.');
       } else if (error.name === 'NotReadableError' || error.name === 'TrackStartError') {
-        alert(
-          'El micrófono está siendo usado por otra aplicación o está deshabilitado en el sistema.',
-        );
+        alert('The microphone is being used by another application or is disabled in the system.');
       } else {
-        alert('No se pudo acceder al micrófono: ' + error.message);
+        alert('Could not access the microphone: ' + error.message);
       }
     }
   };
@@ -712,7 +708,7 @@ const useChatLogic = (open = true, options = {}) => {
     dispatch(chatActions.setLoading({ key: 'sendingMessage', value: true }));
     try {
       if (audioBlob.size < 1000) {
-        alert('El audio es demasiado corto. Por favor, graba un mensaje más largo.');
+        alert('The audio is too short. Please record a longer message.');
         dispatch(chatActions.setLoading({ key: 'sendingMessage', value: false }));
         return;
       }
@@ -725,9 +721,9 @@ const useChatLogic = (open = true, options = {}) => {
       const responseData = await transcriptionResponse.json();
       if (!transcriptionResponse.ok) {
         if (responseData.hallucination) {
-          alert(responseData.error || 'No se detectó voz clara en el audio.');
+          alert(responseData.error || 'No clear voice was detected in the audio.');
         } else {
-          throw new Error(responseData.error || 'Error al transcribir el audio');
+          throw new Error(responseData.error || 'Error transcribing the audio');
         }
         dispatch(chatActions.setLoading({ key: 'sendingMessage', value: false }));
         return;
@@ -736,13 +732,13 @@ const useChatLogic = (open = true, options = {}) => {
       if (text && text.trim()) {
         handleSendMessage(text, true);
       } else {
-        alert('No se pudo transcribir el audio. Por favor, intenta de nuevo.');
+        alert('The audio could not be transcribed. Please try again.');
         dispatch(chatActions.setLoading({ key: 'sendingMessage', value: false }));
       }
     } catch (error) {
-      console.error('Error al procesar el audio:', error);
+      console.error('Error processing the audio:', error);
       alert(
-        'Hubo un error al procesar el audio. Asegúrate de hablar claramente y cerca del micrófono.',
+        'There was an error processing the audio. Make sure to speak clearly and close to the microphone.',
       );
       dispatch(chatActions.setLoading({ key: 'sendingMessage', value: false }));
     }

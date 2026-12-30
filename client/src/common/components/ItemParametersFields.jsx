@@ -11,7 +11,7 @@ const toNumber = (raw) => {
  * parameters. The type owns the schema (what parameters exist, their data
  * type/options); the item only owns its values, never the schema itself.
  */
-const ItemParametersFields = ({ parameterDefs, attributes, onChange, title = 'Parámetros' }) => {
+const ItemParametersFields = ({ parameterDefs, attributes, onChange, title = 'Parameters' }) => {
   if (!parameterDefs || parameterDefs.length === 0) return null;
 
   const setValue = (key, rawValue) => {

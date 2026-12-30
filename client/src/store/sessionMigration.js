@@ -126,7 +126,7 @@ export const migratePlanning = (planning, markers) => {
     // Obtener el baseId correspondiente del array de markers
     const baseId = markers.bases[index]?.id;
     if (!baseId) {
-      console.warn(`No se encontró base en markers para índice ${index}`);
+      console.warn(`No base found in markers for index ${index}`);
       return [];
     }
 

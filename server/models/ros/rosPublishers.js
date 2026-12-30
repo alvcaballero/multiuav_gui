@@ -53,10 +53,10 @@ export async function PubRosMsgOnce(params, ros) {
 //   buildMessage — () => message; called every tick so time-varying fields stay fresh
 export function startPeriodic({ key, name, messageType, rateHz, buildMessage }, ros, rosState) {
   if (!rosState || rosState.state != 'connect') {
-    return { state: 'error', msg: 'ROS no conectado' };
+    return { state: 'error', msg: 'ROS not connected' };
   }
   if (!(rateHz > 0)) {
-    return { state: 'error', msg: `rate_hz inválido para ${name}: ${rateHz}` };
+    return { state: 'error', msg: `invalid rate_hz for ${name}: ${rateHz}` };
   }
   // Stop any stale publisher first so a reconnect can't leave two timers feeding the same topic.
   stopPeriodic(key);
@@ -79,11 +79,11 @@ export function startPeriodic({ key, name, messageType, rateHz, buildMessage }, 
 export function stopPeriodic(key) {
   const strKey = String(key);
   const entry = activePublishers[strKey];
-  if (!entry) return { state: 'warning', msg: `${strKey} no estaba publicando` };
+  if (!entry) return { state: 'warning', msg: `${strKey} was not publishing` };
   clearInterval(entry.timer);
   entry.topic.unadvertise();
   delete activePublishers[strKey];
-  return { state: 'success', msg: `Se ha detenido la publicación ${strKey}` };
+  return { state: 'success', msg: `Publication ${strKey} stopped` };
 }
 
 // Stop every periodic publisher (used on ROS disconnect to leave no orphaned timers).

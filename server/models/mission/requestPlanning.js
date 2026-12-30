@@ -142,7 +142,7 @@ export class requestPlanningModel {
       return { status: 'ERROR', requestId, error: { code, message: errorMessage } };
     };
     const missionType = planningController.getMissionType(objetivo);
-    if (!missionType) return refuse(REQUEST_ERROR.UNKNOWN_MISSION_TYPE, `Tipo de misión desconocido: '${objetivo}'`);
+    if (!missionType) return refuse(REQUEST_ERROR.UNKNOWN_MISSION_TYPE, `Unknown mission type: '${objetivo}'`);
     let planner;
     try {
       planner = planningController.selectPlanner(plannerId, missionType);
@@ -162,12 +162,12 @@ export class requestPlanningModel {
       later: schedule != null,
     });
     if (missionRequest == null) {
-      const { id: requestId } = await refused('No hay ningún dispositivo asignado a una base', { planner: planner.id });
+      const { id: requestId } = await refused('No device is assigned to a base', { planner: planner.id });
       return { status: 'ERROR', requestId };
     }
 
     if (missionRequest.devices.length == 0) {
-      const { id: requestId } = await refused('No hay dispositivos disponibles para ejecutar esta misión', {
+      const { id: requestId } = await refused('No devices are available to fly this mission', {
         planner: planner.id,
         devices: [],
       });
@@ -229,7 +229,7 @@ export class requestPlanningModel {
   static async replan(requestId) {
     const request = await missionRequestModel.get(requestId);
     const missionType = request && planningController.getMissionType(request.objective);
-    if (!missionType) throw new Error(`No se puede volver a planificar la solicitud ${requestId}`);
+    if (!missionType) throw new Error(`Request ${requestId} cannot be planned again`);
     const planner = planningController.selectPlanner(request.planner, missionType);
     const jobId = nextPlanningJobId();
     const missionRequest = await this.buildPlannerRequest({
@@ -242,10 +242,10 @@ export class requestPlanningModel {
       assignments: request.assignments ?? undefined,
       later: true,
     });
-    if (!missionRequest?.devices.length) throw new Error('No hay dispositivos asignados que puedan volar la misión');
+    if (!missionRequest?.devices.length) throw new Error('No assigned device can fly the mission');
     const { plan, opts } = await planWith(jobId, planner, missionRequest);
     if (!hasTasks(plan)) {
-      const none = opts.timedOut ? 'El planificador no respondió' : 'El planificador no devolvió tareas válidas';
+      const none = opts.timedOut ? 'The planner did not answer' : 'The planner returned no valid tasks';
       throw new Error(opts.errorMessage ?? none);
     }
     return plan;
@@ -263,7 +263,7 @@ export class requestPlanningModel {
   static async preview({ name, objetivo, locations, planner: plannerId, assignments }) {
     const missionType = planningController.getMissionType(objetivo);
     if (!missionType) {
-      throw new MissionRequestError(REQUEST_ERROR.UNKNOWN_MISSION_TYPE, `Tipo de misión desconocido: '${objetivo}'`);
+      throw new MissionRequestError(REQUEST_ERROR.UNKNOWN_MISSION_TYPE, `Unknown mission type: '${objetivo}'`);
     }
     const planner = planningController.selectPlanner(plannerId, missionType);
     const previewId = nextPlanningJobId();
@@ -278,12 +278,12 @@ export class requestPlanningModel {
       assignments,
     });
     if (missionRequest == null) {
-      throw new MissionRequestError(REQUEST_ERROR.NO_BASES, 'No hay ningún dispositivo asignado a una base');
+      throw new MissionRequestError(REQUEST_ERROR.NO_BASES, 'No device is assigned to a base');
     }
     if (missionRequest.devices.length === 0) {
       throw new MissionRequestError(
         REQUEST_ERROR.NO_DEVICES,
-        `Ningún dispositivo asignado puede volar esta misión con el planificador ${planner.id} (offline, ocupado o sin lo que pide)`
+        `No assigned device can fly this mission with planner ${planner.id} (offline, busy or missing what it requires)`
       );
     }
 
@@ -292,12 +292,12 @@ export class requestPlanningModel {
       if (opts.timedOut) {
         throw new MissionRequestError(
           REQUEST_ERROR.PLANNING_TIMEOUT,
-          `El planificador ${planner.id} no respondió en ${planner.timeoutS} s`
+          `Planner ${planner.id} did not answer within ${planner.timeoutS} s`
         );
       }
       throw new MissionRequestError(
         REQUEST_ERROR.PLANNING_FAILED,
-        opts.errorMessage ?? `El planificador ${planner.id} no devolvió tareas válidas para esta misión`
+        opts.errorMessage ?? `Planner ${planner.id} returned no valid tasks for this mission`
       );
     }
 
@@ -333,8 +333,8 @@ export class requestPlanningModel {
         await fail(
           reason ??
             (timedOut
-              ? 'El planificador no respondió en el tiempo esperado'
-              : 'El planificador no devolvió tareas válidas para esta misión')
+              ? 'The planner did not answer in time'
+              : 'The planner returned no valid tasks for this mission')
         );
         return false;
       }
@@ -376,7 +376,7 @@ export class requestPlanningModel {
         deviceId: null,
         attributes: {
           action: 'Mission',
-          message: `Mission request ${requestId}: el plan espera aprobación. ${outcome.reason}`,
+          message: `Mission request ${requestId}: the plan is waiting for approval. ${outcome.reason}`,
         },
       });
       return { scheduleId: outcome.scheduleId, status: 'OK' };
@@ -384,7 +384,7 @@ export class requestPlanningModel {
       logger.error(`mission request ${requestId}: ${err.message}`, err.stack);
       // From the moment there is a mission, what goes wrong is told by the mission: the request did get its plan.
       if ((missionId ?? err.missionId) != null) await missionRequestModel.markPlanned(requestId);
-      else await fail(`Fallo al inicializar la misión: ${err.message}`);
+      else await fail(`Failed to start the mission: ${err.message}`);
       return false;
     }
   }
@@ -399,9 +399,9 @@ export class requestPlanningModel {
     const errors = checked.problems.filter((p) => p.level === PROBLEM_LEVEL.ERROR);
     const unverified = unverifiedOf(checked.problems);
     let reason = null;
-    if (!scheduleSettings.allowAutomatic) reason = 'El lanzamiento automático está desactivado';
-    else if (errors.length) reason = `No puede despegar: ${errors.map((p) => p.message).join('; ')}`;
-    else if (unverified.length) reason = `Sin verificar: ${unverified.map((p) => p.message).join('; ')}`;
+    if (!scheduleSettings.allowAutomatic) reason = 'Automatic launch is disabled';
+    else if (errors.length) reason = `Cannot take off: ${errors.map((p) => p.message).join('; ')}`;
+    else if (unverified.length) reason = `Not verified: ${unverified.map((p) => p.message).join('; ')}`;
 
     if (!reason) {
       return await missionModel.launchChecked(checked, {

@@ -56,7 +56,7 @@ export class MissionNotWaitingError extends Error {
   }
 }
 
-const EXPIRED_REASON = 'Cancelada: venció el tiempo de espera del comando';
+const EXPIRED_REASON = 'Cancelled: the time to command it ran out';
 const expiryFromNow = () => (MISSION_WAIT_TTL_MS > 0 ? new Date(Date.now() + MISSION_WAIT_TTL_MS) : null);
 
 // Loading, commanding, launching, cancelling, expiring and whatever changes a schedule run one at a time: two loads
@@ -256,7 +256,7 @@ export class missionModel {
 
     // Two tasks ending together both get here: only the one whose update finds the mission still alive closes it.
     const [closed] = await sequelize.models.Mission.update(
-      { status, endTime: new Date(), ...(noneFlown && { errorMessage: 'Ninguna tarea de la misión se completó' }) },
+      { status, endTime: new Date(), ...(noneFlown && { errorMessage: 'No task of the mission was completed' }) },
       { where: { id: missionId, status: { [Op.in]: MISSION_ALIVE_STATUS } } }
     );
     if (!closed) return;
@@ -381,7 +381,7 @@ export class missionModel {
       return { missionId, planId: plan.id, results, warnings };
     } catch (err) {
       logger.error(`launch of plan ${plan.id} failed in mission ${missionId}: ${err.message}`, err.stack);
-      const errorMessage = `Fallo al inicializar la misión: ${err.message}`;
+      const errorMessage = `Failed to start the mission: ${err.message}`;
       await this.editMission({ id: missionId, status: MISSION_STATUS.ERROR, errorMessage });
       throw new MissionLaunchError(missionId, err);
     }
@@ -417,7 +417,7 @@ export class missionModel {
       await this.editTask({
         id: created.get(task.task_id).id,
         status: ok ? TASK_STATUS.LOADED : TASK_STATUS.ERROR,
-        errorMessage: ok ? null : `Fallo al cargar la tarea en el dispositivo: ${response.msg ?? 'error desconocido'}`,
+        errorMessage: ok ? null : `Failed to load the task on the device: ${response.msg ?? 'unknown error'}`,
       });
       results.push({ deviceId: device.id, name: device.name, taskKey: task.task_id, state: response.state, msg: response.msg });
     }
@@ -426,7 +426,7 @@ export class missionModel {
     // Otherwise it stays INIT and command will start the roots that did load.
     const anyLoaded = results.some((r) => r.state !== 'error' && r.deviceId != null);
     if (!anyLoaded) {
-      await this.editMission({ id: missionId, status: MISSION_STATUS.ERROR, errorMessage: 'Ninguna tarea se pudo cargar' });
+      await this.editMission({ id: missionId, status: MISSION_STATUS.ERROR, errorMessage: 'No task could be loaded' });
     }
     return results;
   }
@@ -458,7 +458,7 @@ export class missionModel {
       await this.editTask({
         id: created.get(t.task_id).id,
         status: TASK_STATUS.ERROR,
-        errorMessage: `El dispositivo '${t.device}' no existe`,
+        errorMessage: `Device '${t.device}' does not exist`,
       });
     }
     return created;
@@ -651,7 +651,7 @@ export class missionModel {
       await this.editMission({
         id: mission.id,
         status: MISSION_STATUS.ERROR,
-        errorMessage: 'Misión interrumpida: el servidor se reinició mientras estaba activa',
+        errorMessage: 'Mission interrupted: the server restarted while it was active',
       });
       const openTasks = await this.getTasks({ missionId: mission.id, status: [TASK_STATUS.INIT, ...TASK_ACTIVE_STATUS] });
       for (const task of openTasks) {
@@ -660,8 +660,8 @@ export class missionModel {
           id: task.id,
           status: neverStarted ? TASK_STATUS.SKIPPED : TASK_STATUS.ERROR,
           errorMessage: neverStarted
-            ? 'Tarea no iniciada: el servidor se reinició antes de que se ejecutara'
-            : 'Tarea interrumpida: el servidor se reinició mientras estaba activa',
+            ? 'Task not started: the server restarted before it ran'
+            : 'Task interrupted: the server restarted while it was active',
         });
       }
     }
@@ -705,11 +705,11 @@ export class missionModel {
     const mission = await this.getMissionValue(missionId);
     if (!mission) throw new MissionNotFoundError(missionId);
     if (mission.status !== MISSION_STATUS.INIT) {
-      throw new MissionNotWaitingError(`La misión ${missionId} no está esperando comando (estado: ${mission.status})`);
+      throw new MissionNotWaitingError(`Mission ${missionId} is not waiting for a command (status: ${mission.status})`);
     }
     if (mission.expiresAt && mission.expiresAt <= new Date()) {
       await this._closeWaiting(mission.id, EXPIRED_REASON);
-      throw new MissionNotWaitingError(`La misión ${missionId} venció esperando el comando`);
+      throw new MissionNotWaitingError(`Mission ${missionId} expired while waiting for its command`);
     }
     return mission;
   }
@@ -726,16 +726,16 @@ export class missionModel {
         tasks.some((t) => TASK_ACTIVE_STATUS.includes(t.status)) ||
         missionSMModel.actorsInFlight().some((a) => a.missionId === missionId);
       if (inFlight || waiting.length === 0) {
-        throw new MissionNotWaitingError(`La misión ${missionId} tiene tareas en vuelo: no se puede cancelar`);
+        throw new MissionNotWaitingError(`Mission ${missionId} has tasks in flight: it cannot be cancelled`);
       }
       // Mission first: once it is not alive, closing its tasks cannot close it as something else.
       const [closed] = await sequelize.models.Mission.update(
-        { status: MISSION_STATUS.CANCELLED, errorMessage: 'Cancelada por el operador', endTime: new Date() },
+        { status: MISSION_STATUS.CANCELLED, errorMessage: 'Cancelled by the operator', endTime: new Date() },
         { where: { id: missionId, status: MISSION_STATUS.RUNNING } }
       );
-      if (!closed) throw new MissionNotWaitingError(`La misión ${missionId} ya no está en curso`);
+      if (!closed) throw new MissionNotWaitingError(`Mission ${missionId} is no longer running`);
       for (const task of waiting) {
-        await this.editTask({ id: task.id, status: TASK_STATUS.SKIPPED, errorMessage: 'Cancelada por el operador' });
+        await this.editTask({ id: task.id, status: TASK_STATUS.SKIPPED, errorMessage: 'Cancelled by the operator' });
       }
       const mission = await this.getMissionValue(missionId);
       this._emitMissionUpdated(mission);
@@ -749,8 +749,8 @@ export class missionModel {
       const mission = await this.getMissionValue(missionId);
       if (mission?.status === MISSION_STATUS.RUNNING) return await this._cancelIdle(mission.id);
       await this._getWaiting(missionId);
-      if (!(await this._closeWaiting(missionId, 'Cancelada por el operador'))) {
-        throw new MissionNotWaitingError(`La misión ${missionId} ya no está esperando comando`);
+      if (!(await this._closeWaiting(missionId, 'Cancelled by the operator'))) {
+        throw new MissionNotWaitingError(`Mission ${missionId} is no longer waiting for a command`);
       }
       return await this.getMissionValue(missionId);
     });
@@ -761,7 +761,7 @@ export class missionModel {
     return oneAtATime(async () => {
       await this._getWaiting(missionId);
       if (!(await this._updateWaiting(missionId, { expiresAt: expiryFromNow() }))) {
-        throw new MissionNotWaitingError(`La misión ${missionId} ya no está esperando comando`);
+        throw new MissionNotWaitingError(`Mission ${missionId} is no longer waiting for a command`);
       }
       return await this.getMissionValue(missionId);
     });
@@ -830,11 +830,11 @@ export class missionModel {
     await this._preflightWaiting(mission);
     // Taken before anything is sent: from here it cannot be cancelled nor commanded again.
     if (!(await this._updateWaiting(missionId, { status: MISSION_STATUS.RUNNING, expiresAt: null }))) {
-      throw new MissionNotWaitingError(`La misión ${missionId} ya no está esperando comando`);
+      throw new MissionNotWaitingError(`Mission ${missionId} is no longer waiting for a command`);
     }
     const loaded = await this.getTasks({ missionId, status: TASK_STATUS.LOADED });
     if (loaded.length === 0) {
-      await this.editMission({ id: missionId, status: MISSION_STATUS.ERROR, errorMessage: 'Ninguna tarea cargada para comandar' });
+      await this.editMission({ id: missionId, status: MISSION_STATUS.ERROR, errorMessage: 'No loaded task to command' });
       return { missionId, results: [], state: 'warning', msg: `mission ${missionId} has no loaded tasks` };
     }
 
@@ -856,7 +856,7 @@ export class missionModel {
         await this.editTask({
           id: task.id,
           status: TASK_STATUS.ERROR,
-          errorMessage: `Fallo al comandar la tarea en el dispositivo: ${response.msg ?? 'error desconocido'}`,
+          errorMessage: `Failed to command the task on the device: ${response.msg ?? 'unknown error'}`,
         });
       }
       results.push({ deviceId: task.deviceId, taskKey: task.taskKey, state: response.state, msg: response.msg });
@@ -866,7 +866,7 @@ export class missionModel {
     if (anyCommanded) {
       await taskDispatcher.dispatchReady(missionId);
     } else {
-      await this.editMission({ id: missionId, status: MISSION_STATUS.ERROR, errorMessage: 'Ninguna tarea se pudo comandar' });
+      await this.editMission({ id: missionId, status: MISSION_STATUS.ERROR, errorMessage: 'No task could be commanded' });
     }
 
     logger.info(`commandMissionManual finished mission=${missionId} anyCommanded=${anyCommanded}`);
@@ -887,7 +887,7 @@ export class missionModel {
     for (const stale of staleMissions) {
       const open = await this.getTasks({ missionId: stale.id, status: [TASK_STATUS.INIT, ...TASK_ACTIVE_STATUS] });
       if (!open.some((task) => deviceIds.includes(task.deviceId))) continue;
-      await this._closeWaiting(stale.id, 'Reemplazada por una nueva carga en sus dispositivos');
+      await this._closeWaiting(stale.id, 'Replaced by a new load on its devices');
     }
   }
 

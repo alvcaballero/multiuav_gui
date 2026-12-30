@@ -50,7 +50,7 @@ const upload = multer({
     if (allowedMimeTypes.includes(file.mimetype)) {
       cb(null, true);
     } else {
-      cb(new Error('Tipo de archivo no soportado. Use audio/webm, wav, mp3, etc.'));
+      cb(new Error('Unsupported file type. Use audio/webm, wav, mp3, etc.'));
     }
   },
 });

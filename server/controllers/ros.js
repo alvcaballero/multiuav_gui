@@ -15,7 +15,7 @@ export class rosController {
   static async getTopicType(req, res) {
     const { topic } = req.query;
     if (!topic || typeof topic !== 'string') {
-      return res.status(400).json({ error: 'El parámetro "topic" es obligatorio y debe ser una cadena' });
+      return res.status(400).json({ error: 'The "topic" parameter is required and must be a string' });
     }
     try {
       const response = await rosModel.getTopicType(topic);
@@ -28,7 +28,7 @@ export class rosController {
   static async getMessageDetails(req, res) {
     const { type } = req.query;
     if (!type || typeof type !== 'string') {
-      return res.status(400).json({ error: 'El parámetro "type" es obligatorio y debe ser una cadena' });
+      return res.status(400).json({ error: 'The "type" parameter is required and must be a string' });
     }
     try {
       const response = await rosModel.getMessageDetails(type);
@@ -41,7 +41,7 @@ export class rosController {
   static async getPublishers(req, res) {
     const { topic } = req.query;
     if (!topic || typeof topic !== 'string') {
-      return res.status(400).json({ error: 'El parámetro "topic" es obligatorio y debe ser una cadena' });
+      return res.status(400).json({ error: 'The "topic" parameter is required and must be a string' });
     }
     try {
       const response = await rosModel.getPublishers(topic);
@@ -64,7 +64,7 @@ export class rosController {
   static async getServicesType(req, res) {
     const { service } = req.query;
     if (!service || typeof service !== 'string') {
-      return res.status(400).json({ error: 'El parámetro "service" es obligatorio y debe ser una cadena' });
+      return res.status(400).json({ error: 'The "service" parameter is required and must be a string' });
     }
     try {
       const response = await rosModel.getServicesType(service);
@@ -77,7 +77,7 @@ export class rosController {
   static async getServiceRequestDetails(req, res) {
     const { type } = req.query;
     if (!type || typeof type !== 'string') {
-      return res.status(400).json({ error: 'El parámetro "type" es obligatorio y debe ser una cadena' });
+      return res.status(400).json({ error: 'The "type" parameter is required and must be a string' });
     }
     try {
       const response = await rosModel.getServiceRequestDetails(type);
@@ -91,7 +91,7 @@ export class rosController {
   static async getServiceResponseDetails(req, res) {
     const { type } = req.query;
     if (!type || typeof type !== 'string') {
-      return res.status(400).json({ error: 'El parámetro "type" es obligatorio y debe ser una cadena' });
+      return res.status(400).json({ error: 'The "type" parameter is required and must be a string' });
     }
     try {
       const response = await rosModel.getServiceResponseDetails(type);
