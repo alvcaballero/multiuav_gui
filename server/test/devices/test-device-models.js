@@ -330,9 +330,9 @@ describe('deviceModelsModel', () => {
     assert.equal(deviceModelsModel.get('tug_boat_aerosub').battery.flight_time_min, 120);
     assert.equal(deviceModelsModel.get('tug_boat_aerosub').speeds.max, 5);
     // Concrete models with their own specs keep them
-    assert.equal(deviceModelsModel.get('dji_M210').battery.flight_time_min, 38);
+    assert.equal(deviceModelsModel.get('dji_M210').battery.flight_time_min, 34);
     assert.equal(deviceModelsModel.get('dji_M600').battery.flight_time_min, 38);
-    assert.equal(deviceModelsModel.get('x500').battery.flight_time_min, 20);
+    assert.equal(deviceModelsModel.get('x500').battery.flight_time_min, 18);
     assert.equal(deviceModelsModel.get('x500').speeds.max, 12);
 
     // Per-device overrides win in planningProfileOf and missionRestrictionOf without mutating the model

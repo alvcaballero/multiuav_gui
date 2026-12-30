@@ -21,7 +21,8 @@ import { FLIGHT_PHASE } from '../../config/status.js';
 
 eventsController.addEvent = () => {}; // battery_low events would hit the DB
 
-const device = { id: 920, name: 'x500_1', category: 'px4_mavlink', protocol: 'mavlink', deviceModel: 'x500', attributes: { systemId: 1 } };
+// flightTimeMin pinned: the route budgets below are worked out for 20 min, whatever the x500 model declares
+const device = { id: 920, name: 'x500_1', category: 'px4_mavlink', protocol: 'mavlink', deviceModel: 'x500', attributes: { systemId: 1, flightTimeMin: 20 } };
 const task = { task_id: 'T1', device: 'x500_1' };
 const at = (batteryLevel, flightPhase) => ({ attributes: { batteryLevel, ...(flightPhase ? { flightPhase } : {}) } });
 const MIN = BATTERY_MIN_TAKEOFF_PERCENT;
@@ -62,7 +63,7 @@ describe('batteryProblems', () => {
   });
 
   test('route energy consumption + 20% reserve blocks when the current battery cannot finish the route', () => {
-    // x500 has flight_time_min = 20 → 16 min usable at 100%, 8 min usable at 50%.
+    // flight_time_min = 20 → 16 min usable at 100%, 8 min usable at 50%.
     // Leg of 3000 m at 5 m/s = 600 s = 10 min → needs ceil(10 / 16 * 100) = 63% battery.
     const start = [37.4, -6.0, 30];
     const far = offsetLatLon(start[0], start[1], 3000, 0);

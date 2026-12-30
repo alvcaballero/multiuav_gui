@@ -10,14 +10,9 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
 
 ## ALTO — Cabos sueltos de la planificación por vehículo
 
-- [ ] **Verificar `battery.flight_time_min` de los device models**
-  - El planner_sandbox lo usa para su presupuesto de vuelo (`llm_planner_gcs/docs/insem/temas-abiertos.md` › T18,
-    T19). `dji_M210`, `dji_M300` y `dji_M600` tienen el de la ficha de DJI SIN carga útil (optimista con payload);
-    `x500` un nominal. Los genéricos, `standard_vtol`, `x500_aerosub` y `sjtu_drone` no citan fuente, y los modelos
-    sin valor propio (`catec`, `fuvex`, `griffin`, `bcr_bot`, los `*_aerosub` de superficie) heredan el del genérico
-    de su tipo: un número estimado planifica mal sin avisar
-  - Probar en SITL una misión con `min_battery`: el `taskDispatcher` tiene que dejar la tarea en
-    `Esperando batería` y despacharla sola cuando la telemetría llegue al % pedido
+- [ ] **Medir `battery.flight_time_min` con vuelos reales** (cuando haga falta: hoy alcanza con aproximados)
+  - El GCS y el planner_sandbox presupuestan el vuelo con él. Los valores salen de fichas sin carga útil o son
+    estimaciones (genéricos, `standard_vtol`): con payload son optimistas
 
 - [ ] **Commitear los punteros de los submódulos en `llm_planner_gcs`**
   - `planners/Smart-Flies-MUAVPlanner`, `mcp_server` y `multiuav_gcs` están adelante del puntero que registra el
@@ -176,7 +171,7 @@ Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
     - Ningún device model declara `min_takeoff_battery` todavía: todos usan 30 %. Ponerlo por modelo con la química/capacidad real
     - Sin override en el flujo automático (planner / ExtApp / LLM): un dron bajo (o un simulador/bridge que publique
       0 % fijo) bloquea la tarea. Probarlo con los SITL y simuladores que se usan (sjtu, ArduPilot, PX4)
-    - Verificar `battery.flight_time_min` de los device models (ver ítem en ALTO): el consumo estimado depende de ese dato
+    - El consumo estimado depende de `battery.flight_time_min`, hoy aproximado (ver ítem en ALTO)
 
 - [ ] **Reservas espacio-tiempo entre UAVs (desconflicto 4D)** (Server)
   - Hoy `findInterRouteCollisions` solo detecta cruces con tiempos estimados a velocidad nominal y `detourGenerator`
