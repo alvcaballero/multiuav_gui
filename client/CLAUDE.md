@@ -127,8 +127,9 @@ client/
     │   │                   #   (2D/3D), PlaybackControls, PlaybackDrones. See "Playback of recorded positions"
     │   └── planning/       # PlanningToolbar, ElementsTab, PlanningTab, SettingsTab, BaseList, ElementList
     ├── settings/           # Settings pages (devices, categories, element types, geofences). GeofencesPage is list,
-    │                       #   form and map on ONE screen: a draft, nothing saved before Save. Geofences are drawn on
-    │                       #   the maps only: no flight is checked against them (TODO.md)
+    │                       #   form and map on ONE screen: a draft, nothing saved before Save. Geofences are only DRAWN
+    │                       #   (maps; walls with no ceiling in 3D, scene3d/scene/R3FGeofences): no flight is checked
+    │                       #   against them (TODO.md)
     ├── map/                # Map rendering (MapLibre GL): controls, core, devices, draw, environment, mission, transform
     ├── scene3d/            # 3D visualization (React Three Fiber)
     ├── common/             # Shared by several features — same idea as traccar-web's `common/`

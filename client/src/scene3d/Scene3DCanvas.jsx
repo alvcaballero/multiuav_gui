@@ -5,6 +5,7 @@ import R3FMission from './scene/R3FMission';
 import { Scene3DWaypointReadout } from './scene/R3FWaypointGhost';
 import R3DMarkers from './scene/R3DMarkers';
 import R3FDevices from './scene/R3FDevices';
+import R3FGeofences from './scene/R3FGeofences';
 import SelectDevice3D from './scene/SelectDevice3D';
 import SceneScreenshot from './scene/SceneScreenshot';
 import DownloadYamlButton from './controls/DownloadYamlButton';
@@ -40,6 +41,7 @@ const Scene3DSceneContent = ({
   const shadowsEnabled = useSceneLayer('Shadows');
   const realTimeSun = useSceneLayer('Real-time sun');
   const underwaterView = useSceneLayer('Underwater view');
+  const geofencesVisible = useSceneLayer('Geofences');
 
   return (
     <>
@@ -61,6 +63,7 @@ const Scene3DSceneContent = ({
           <R3FDevices showTrails={trailsVisible} filteredPositions={filteredPositions} />
         )}
         {live && <SelectDevice3D />}
+        {live && geofencesVisible && <R3FGeofences routes={routes} />}
         <Scene3DMapPicker />
         <SceneScreenshot />
         {children}
