@@ -1,567 +1,86 @@
 # TODO
 
-El ÚNICO backlog de `multiuav_gcs/` (server, client y lo que el GCS necesita del dron). Reglas en `CLAUDE.md` ›
-Docs y backlog: lo terminado se borra (queda en `git log`), un plan cerrado no guarda pendientes, nada de TODO
-gitignored. Decisiones y porqués: `docs/decisions/`. Planes activos: `docs/plans/`.
+El ÚNICO backlog de `multiuav_gcs/`. Reglas en `CLAUDE.md` › Docs y backlog. Decisiones: `docs/decisions/`; planes
+activos: `docs/plans/`.
 
-Triage contra el código: 2026-10-26. Las rutas son relativas a `multiuav_gcs/`.
+**Cada ítem: una o dos líneas.** El porqué y el cómo van en `docs/`, el código o el commit. El detalle que tenían los
+ítems de antes está en `git log -p TODO.md`. Rutas relativas a `multiuav_gcs/`.
 
----
+## ALTO
 
-## ALTO — Cabos sueltos de la planificación por vehículo
+- [ ] **Batería real**: Smart-Flies no lee `vehicle.battery.flight_time_min` (el x500 se planifica con 2×80 000 mAh); falta además medirlo en vuelo
+- [ ] **Smart-Flies sin `ardupilot_mavlink` ni `px4_mavros`**: los planifica como `dji_M300`
+- [ ] **LiDAR en x500**: el GCS lo ofrece y `px4_ros2` tiene `compatible_cases: [0, 1]`; habilitarlo o excluirlo
+- [ ] **Pushear `mcp_server` y `multiuav_gcs`** y commitear los punteros de submódulos en `llm_planner_gcs`
 
-- [ ] **Medir `battery.flight_time_min` con vuelos reales** (cuando haga falta: hoy alcanza con aproximados)
-  - El GCS y el planner_sandbox presupuestan el vuelo con él. Los valores salen de fichas sin carga útil o son
-    estimaciones (genéricos, `standard_vtol`): con payload son optimistas
+## Planners
 
-- [ ] **Commitear los punteros de los submódulos en `llm_planner_gcs`**
-  - `planners/Smart-Flies-MUAVPlanner`, `mcp_server` y `multiuav_gcs` están adelante del puntero que registra el
-    repo raíz. Antes de commitearlos, pushear `mcp_server` (`main`) y `multiuav_gcs` (`feat/eve-agent-integration`),
-    que tienen commits locales sin subir; solo Smart-Flies ya está pusheado
-
-- [ ] **Probar un request real GCS → Smart-Flies con `vehicle`**
-  - Los tests de Smart-Flies pasan (`uv run pytest tests/`, 35) pero nunca se corrió el camino completo: el request
-    real ahora lleva `missionProfile` por dron y el planner escribe solo esas claves. Lo que sí se probó: la salida de
-    Smart-Flies, generada con el perfil real de cada interfaz, pasa `missionValidator` (OSDK, PSDK, MAVLink PX4,
-    `v1`, `px4_ros2`); sin el perfil fallaban MAVLink, `v1` y `px4_ros2` en un dron sin gimbal
-  - Un dron MAVLink o `v1` con gimbal pasaría hoy a Smart-Flies si cumple el manifiesto (camera + gimbal): conviene
-    una misión real sobre uno de ellos
-  - Para probarlo sin volar: `POST /api/missions/preview` (o "Plan (preview)" en la página de planning) corre el
-    camino completo y devuelve el plan con lo que dice el validador, sin crear misión ni mandar nada a un dron
-
-- [ ] **Página de planning: lo que quedó tras la revisión** (`client/src/pages/PlanningPage.jsx`, `components/planning/`)
-  - El modo de fin de misión no se elige: `buildPlannerRequest` fija `landing_mode = 2` (aterrizar). Si hace falta
-    otro (volver a casa, quedarse en vuelo), es un setting del tipo de misión en `config.yaml`, y `BaseSettings`
-    solo dibuja campos numéricos (un `select` necesita desplegable)
-  - "Plan (preview)" deja la petición HTTP abierta hasta que el planner contesta (hasta su `timeoutS`, 120 s): con un
-    proxy o un planner lento conviene que sea asíncrono (id + consulta)
-  - Enviar el plan visto en el preview sigue siendo el paso manual del editor (Load + Command); falta un botón "enviar
-    este plan" si se quiere sin pasar por el editor
-
-- [ ] **Planner interno (`builtin`): lo que le falta** (`models/planners/builtin/`)
-  - El mapa no arma un sobrevuelo con todos los tipos de objetivo: el tipo 4 es `type: object` (un punto por
-    objetivo). Para sobrevolar una línea (`path-object`) o un área hace falta que el cliente deje elegir el tipo
-    del objetivo; el planner ya trata cada grupo como un bloque ordenado
-  - Sin aviso de autonomía: no avisa si la ruta no entra en la batería (`settings.battery_level` ni se mira), aunque
-    el modelo ya trae `battery.flight_time_min`
-  - Sin 2-opt por dron: es la mejora barata si el vecino más cercano se queda corto
-
-- [ ] **Planners: callback del planner y cancelación** (`models/planners/`, `docs/decisions/planner-api.md` › Protocolo `v1`)
-  - Hoy el GCS pregunta cada 10 s (`planRunner`) y cancelar una misión que se está planificando solo deja de
-    esperar: el planner sigue calculando. Falta que el planner avise cuando termina (callback) y un `DELETE` que
-    le diga que pare
-  - Hacerlo cuando aparezca un planner lento (minutos) o que deba avisar por su cuenta: con Smart-Flies y el
-    `builtin` el polling alcanza
-  - El protocolo `v1` (planner que se describe solo: `/v1/manifest`, `/v1/plans`) está diseñado y sin implementar;
-    entra con el primer planner que lo hable. Siguen sin decidir si un planner externo puede registrar tipos de
-    misión propios y si el `builtin` puede volver a otra base que la de salida
-
-- [ ] **MAVLink podría mover el gimbal por waypoint, como `psdk`**
-  - `psdk` ofrece solo `mode_gimbal` FREE (lo que hace WaypointV2); `mavlink` podría hacer lo mismo con
-    `DO_MOUNT_CONTROL`. Hoy el perfil `mavlink` no tiene `mode_gimbal` y Smart-Flies lo omite
-
-- [ ] **eve: el planner sandbox manda `mode_gimbal` a drones sin gimbal** (eve repo)
-  - `DEFAULT_PARAMS` (`subagents/planner_sandbox/sandbox/workspace/lib/mission.py`) lleva `mode_gimbal: 0`, que el
-    validador del GCS rechaza en un dron sin `gimbal`
-
-- [ ] **Los planners emiten `route[]`, no `tasks[]`** (mip_planner + mcp_server)
-  - `mip_planner/core/planner.py:603` y `MissionSchemaXYZ` (`mcp_server/src/schemas/missions.ts:76`): el flujo
-    automático no tiene dependencias entre tareas hasta que emitan `tasks[]`
-
----
+- [ ] **Emitir `tasks[]` en vez de `route[]`** (mip_planner + `MissionSchemaXYZ`): sin eso el flujo automático no tiene dependencias
+- [ ] **Página de planning**: elegir el fin de misión (`landing_mode` fijo en 2); preview asíncrono
+- [ ] **`builtin`**: elegir tipo de objetivo (línea, área), aviso de autonomía, 2-opt
+- [ ] **Callback y cancelación del planner**, protocolo `v1` (cuando haya un planner lento)
+- [ ] **`mode_gimbal`**: ofrecer FREE en `mavlink` como en `psdk`; el sandbox de eve lo manda a drones sin gimbal
 
 ## Server — Misiones
 
-- [ ] **Geofences como zonas restringidas (no-fly)** (Server + Client)
-  - Objetivo: una geofence es un lugar por el que ningún vehículo aéreo puede volar
-  - Hoy es solo dibujo y CRUD (`/api/geofences`, `GeofencesPage`, `MapGeofence.js`): ni `missionValidator`, ni
-    `preflight`, ni los planners, ni la telemetría la miran. `area` es texto (`POLYGON ((...))` o `CIRCLE (...)`,
-    formato traccar; ver `geofenceToFeature` en `client/src/map/core/mapUtil.js`)
-  - Validar la misión: rechazar waypoints dentro y TRAMOS que la crucen, en el validador y en el preflight, con la
-    ubicación del problema (tarea, device, waypoint). `models/collision/` hoy modela círculo y rectángulo: falta
-    polígono
-  - Pasarlas al planner (`builtin` y Smart-Flies) para que las esquive en vez de enterarse al validar
-  - Editor de misiones: verlas sobre la ruta y marcar el tramo que las viola
-  - En vuelo: evento y alerta cuando un vehículo entra (o está por entrar)
-  - Decidido: la zona prohíbe volar a CUALQUIER altura (sin techo ni piso): la validación es en 2D, solo lat/lon
-  - Sin decidir: margen de seguridad; si además se suben como fence al autopiloto (PX4/ArduPilot), que las respeta
-    sin enlace
-  - Referencias: `llm_planner_gcs/docs/referencias-gcs/` (QGroundControl, Rotor, Traccar Web)
+- [ ] **Geofences no-fly** (2D, cualquier altura): validador, preflight, planners, editor y alerta en vuelo
+- [ ] **ExtApp (acordar)**: lat/lon cruzadas en `/drones/mission/start`; no se le avisa de error, rechazo ni vencimiento; sin reintento; `all ok` a lo rechazado
+- [ ] **Schedules**: volar `autoLaunch`, replan y aprobación; `far` no se puede saltar; un plan lanzado a mano sale `manual`
+- [ ] **Velocidad por waypoint en el M300**: medir qué tramo controla y confirmar `use_local_cruise_vel`
+- [ ] **`wp_acceptance_radius`** en los modelos de ala fija / VTOL
+- [ ] **Separación y terreno con datos reales**: falsos positivos, `INSPECTION_DWELL`, opentopodata con y sin internet
+- [ ] **DEM local** (offline, más resolución que 25 m) compartido entre validador y 3D; chequear el ascenso de despegue
+- [ ] **Colisiones respetando el grafo de tareas**: comparar tramos paralelos en todo su largo; reservas 4D con esperas
+- [ ] **Gate de energía**: `min_takeoff_battery` por modelo y override en el flujo automático; `low_battery` por modelo
+- [ ] **UAV caído o sin batería**: reanudar/reasignar la tarea, avisar al LLM, el dron sigue volando tras `battery_low`
+- [ ] **Sin evento por `failsafe`** de telemetría
+- [ ] **Replanificación determinista** en el server, expuesta al LLM por MCP (achica `planner.md`)
+- [ ] **Abort y Pause** como commands compuestos del server, con estado `paused`
+- [ ] **Leer parámetros por MAVLink** para verificar el device model
 
-- [ ] **`POST /missions/requests` responde `200 "all ok"` a una solicitud rechazada** (Server, acordar con ExtApp)
-  - Pasa en una solicitud SIN `scheduledAt` cuando no hay bases asignadas o dispositivos disponibles
-    (`requestPlanningModel.request` devuelve `status: 'ERROR'` sin `error`, y el controller solo mira `error`).
-    Sin `scheduledAt` tampoco devuelve el `requestId`, así que quien pide no puede seguir su solicitud
+## Server — Comandos, chat, comunicaciones
 
-- [ ] **Schedules y aprobaciones: lo que queda** (Server + Client, `models/mission/missionScheduler.js`)
-  - Volado en SITL (PX4): cargar y comandar, y una salida agendada y confirmada. Sin volar: `autoLaunch`, replanificar,
-    una solicitud automática que espera aprobación, y nada en un DJI
-  - Un vehículo que llega en barco al punto de despegue no tiene cómo saltarse `far`: el preflight lo rechaza hasta
-    que esté a menos de `PREFLIGHT_MAX_DISTANCE_M` (o se apaga la comprobación para todos)
-  - El plan de una solicitud que se lanza a mano (`/plans/:id/launch`) sale como `manual`: ExtApp no se entera
-
-- [ ] **Verificar en el M300 qué tramo controla la velocidad por waypoint**
-  - Regla del GCS: `wp[i].speed` es la velocidad del tramo `wp[i-1] → wp[i]` (sin ella, `idle_vel`; no se arrastra).
-    En los encoders DJI (PSDK, `ConfigMission` de ROS1) está ASUMIDA, sin probar en hardware
-  - Prueba: misión de 4 waypoints a 3 → 10 → 3 m/s y medir la velocidad de cada tramo. Si DJI la aplica al tramo que
-    SALE del waypoint, desplazar las velocidades en uno en `missionEncodePsdk.js` y `missionEncodeConfig.js`
-  - En la misma prueba, confirmar `use_local_cruise_vel` en vuelo. Ya se corrigió según el header del PSDK
-    (`dji_waypoint_v2_type.h`: 0 = usar la velocidad del waypoint, 1 = la de la misión): el encoder escribía 1 para
-    usarla. Si el M300 vuela a `idle_vel` en el tramo de 10, el header miente: volver a invertirlo
-
-- [ ] **Poner `wp_acceptance_radius` en los device models de ala fija / VTOL**
-  - El campo ya existe (`device_models/*.yaml`, m) y `missionWpTracking` lo lee; sin él cae a `WP_ACCEPTANCE_RADIUS_M`
-    (2). Falta el valor de cada ala: ninguno lo declara todavía. Un número razonable sale de `limits.min_turn_radius`
-    (`standard_vtol`: 19.2 m) y de una misión real, no se adivina
-
-- [ ] **Colisiones respetando el grafo de tareas**
-  - Colisión 2D/3D según el dominio
-  - El tiempo detenido es una estimación: `action.stay` explícito (siempre) + `INSPECTION_DWELL` (3 s) en CADA
-    waypoint de una tarea con `params.mode_trace` 1 o 2 (los modos "+stop"); con 0, 3 o sin `mode_trace` no suma
-    nada, ni por foto ni por gimbal. Medirlo en vuelo real y ajustar la constante
-  - Entre dos tramos EN MOVIMIENTO el tiempo solo se compara en el punto de máximo acercamiento (±`TIME_WINDOW`); un
-    dron detenido sí se compara por todo su intervalo `[arrive, depart]`. Dos UAVs
-    que vuelan en paralelo a menos de `SPATIAL_THRESHOLD` durante un tramo largo se miran en un solo instante
-  - Terreno (`server/models/mission/missionSafety.js`): lo corren el validador de misiones (todo lanzamiento,
-    `/check`, preview) y `POST /missions/validate` (XYZ, necesita `global_origin`). Del `/validate` falta probar con
-    el planner_sandbox real: que el gate de eve lea `terrain` / `valid` y que la espera del proveedor no lo alargue
-  - El terreno usa opentopodata `eudem25m` (solo Europa, 25 m: una torre o un árbol no aparecen). Falta un proveedor
-    local (teselas o GeoTIFF) para offline y más resolución: es una entrada más en `models/terrain/terrainProvider.js`
-    (`PROVIDERS`). Misma decisión que el DEM del mapa 3D, ver "Elevación del terreno en el mapa y en el 3D"
-  - Sin chequear: el ascenso desde el punto de despegue (se mira el primer waypoint, no el suelo bajo los primeros
-    metros) y la rampa de los modos que no vuelan en línea recta
-  - **Pruebas a hacer** (los tests unitarios usan proveedores falsos: nada de esto se probó con datos reales)
-    - Falsos positivos de la separación: ahora es un ERROR que bloquea. Pasar por `POST /missions/check` planes reales de
-      Smart-Flies con 2+ drones (p. ej. dos drones sobre la misma torre) y contar cuántos dan ERROR `separation`. Si
-      bloquea misiones que eran seguras, bajarlo a warning o ajustar `SPATIAL_THRESHOLD` / `TIME_WINDOW`
-    - Dwell y velocidad contra el vuelo real: volar en SITL (`pnpm test:e2e:vtol`, ULog) una misión `mode_trace` 1/2 y
-      comparar el tiempo estimado en cada waypoint con el real; ajustar `INSPECTION_DWELL` (3 s) y la velocidad constante
-    - opentopodata con internet, en Europa: una misión sobre terreno conocido (una ladera) y comprobar que el clearance
-      calculado coincide con la realidad; probar `min_terrain_clearance` distinto de 5 por misión
-    - opentopodata sin internet, fuera de Europa y con `NO_ELEVATION=true` / `TERRAIN_PROVIDER=none`: que la misión cargue
-      y el editor muestre "terrain was NOT checked" (no 0 ni silencio)
-    - Tiempo de carga con una misión grande (~300 puntos = 4 pedidos a 1/s): ver si la carga (`/missions/plans/:id/load`) y el botón Validate
-      del editor se sienten lentos, y si la API pública corta por límite diario (devuelve error → warning)
-    - Una torre o un árbol cerca del camino: el DEM de 25 m no los ve. Probar una inspección pegada a una torre en
-      ladera con clearance 5 m y ver si hay falso negativo; decidir si hace falta un margen mayor o un DEM mejor
-    - Despegue en una ladera o en una meseta con el dron real/SITL: que la elevación del primer waypoint sea de verdad la
-      del punto de despegue (home) y no un waypoint desplazado
-    - Dron con 2 tareas en cadena: que el home sea el de la primera tarea (grafo) y no el de la segunda
-    - El perfil de elevación del mapa (`POST /map/elevation`) tras pasar al proveedor: que siga dibujando, con más de 99
-      puntos (paso a 1 pedido/s) y con `status: warning` cuando no hay datos
-    - `POST /missions/validate` con una misión XYZ del gate del planner_sandbox: ya mira terreno (con `global_origin`);
-      probarlo con datos reales, y que `ENUToGeodetic` con un `global_origin.alt` distinto de 0 no corra la altura relativa
-
-- [ ] **Avisos al sistema externo (ExtApp): lo que falta acordar con ellos** (Server)
-  - **Latitud y longitud salen cruzadas** en `/drones/mission/start` (`ExtApp.startRoutes`: `latitude: pos[1]`, y `pos` es
-    `[lat, lon, h]`). Es así desde 2023: confirmar si el otro lado ya lo compensa antes de tocarlo
-  - Una misión que termina en `error` o `cancelled`, y una solicitud rechazada o sin plan, no avisan nada: el sistema
-    externo queda esperando. Falta saber qué `resolution_code` espera para un fallo (solo se conoce el 0)
-  - Tampoco se le avisa de una solicitud cuyo plan espera a una persona (`MissionSchedule`) y vence (`missed`), se
-    cancela o falla al lanzar: solo oye `start` cuando despega
-  - `finish_errors` (algo no voló) avisa 0, igual que una misión completa
-  - `media` no sale si lo último que pasa en la misión es una tarea que falla cuando las otras ya cerraron: solo
-    `endTask` la manda
-  - Un aviso que falla se loguea y se pierde: sin reintento
-
-- [ ] **Gate de energía: lo que queda** (Server)
-  - Fase 1 y 2 hechas (`flightBudget.js` + `missionValidator.batteryProblems`, `wait_for: { battery }` + compatibilidad
-    con `min_battery`, override `?allowLowBattery=true` y `replaceLoaded` en `load`, `launch` y `schedules/:id/confirm`,
-    y chips unificados en `RouteRouteList.jsx`). Queda:
-    - Ningún device model declara `min_takeoff_battery` todavía: todos usan 30 %. Ponerlo por modelo con la química/capacidad real
-    - Sin override en el flujo automático (planner / ExtApp / LLM): un dron bajo (o un simulador/bridge que publique
-      0 % fijo) bloquea la tarea. Probarlo con los SITL y simuladores que se usan (sjtu, ArduPilot, PX4)
-    - El consumo estimado depende de `battery.flight_time_min`, hoy aproximado (ver ítem en ALTO)
-
-- [ ] **Reservas espacio-tiempo entre UAVs (desconflicto 4D)** (Server)
-  - Hoy `findInterRouteCollisions` solo detecta cruces con tiempos estimados a velocidad nominal y `detourGenerator`
-    desvía en el espacio. No hay reservas de celdas/tramos por ventana de tiempo ni resolución por retardo o espera
-  - Depende de "Colisiones respetando el grafo de tareas": los tiempos tienen que contar `depends_on`
-
-- [ ] **`battery_low` y `connection_lost`: lo que quedó** (Server + Client)
-  - Sin evento por `failsafe` de telemetría (`msgDecode.js:159,424`) (`connection_restored` ya está implementado)
-  - Ningún device model declara todavía `low_battery` (todos usan el default `BATTERY_LOW_PERCENT`, 20 %)
-
-- [ ] **El dispatcher contiene un UAV caído o con batería baja: lo que quedó** (Server + Client)
-  - Hecho (`taskDispatcher._onDeviceEvent`, ver `server/CLAUDE.md` › Dispatcher): la tarea en vuelo pasa a ERROR con el
-    motivo y las dependientes quedan bloqueadas en `init`. Solo cubre la tarea en `RunningMission`: una en carga o en
-    comando falla sola por su timeout, y `stopMission` / `return2home` son inalcanzables (nada les manda eventos)
-  - **No hay cómo reanudar**: la tarea queda en ERROR (terminal) y la misión en `running` hasta que alguien la cancele.
-    Falta la acción de reanudar/reasignar (relanzar la tarea en el mismo dron al volver, o en otro). Sin eso "bloqueadas"
-    es solo "no se saltan"
-  - Falta el punto (3): avisar al chat/LLM. Hoy el evento llega al snackbar y a `GET /events`, pero no se empuja a la
-    conversación ni a un tool del MCP
-  - `battery_low` cierra la tarea en el GCS pero el dron SIGUE volando la misión: el GCS la deja de contar y libera el
-    dron, que otra tarea podría tomar. Conviene que el gate de batería (más abajo) impida lanzar sobre un dron con poca
-  - Replanificar sigue siendo cosa de un humano o del LLM (ver "Replanificación determinista")
-
-- [ ] **Replanificación determinista en el server** (Server)
-  - La reparación vive en el prompt de `planner.md` (CONFLICT RESOLUTION: loop validar→reparar, lote de 6, escalera
-    de rungs) y solo cubre colisiones ANTES de ejecutar. No hay replanificación en vuelo ante un evento
-  - Un reparador en código (reasignar tareas de un UAV caído, insertar retorno por batería) que el LLM solo invoque
-  - **Decisión:** el reparador vive en el server del GCS (`server/models/collision/`, junto a `detourGenerator`) y se
-    expone como tool al LLM por MCP (`mcp_server`). No va en el mcp_server: duplicaría la geometría de
-    `collisionDetector`. Al entrar, `planner.md` se achica (§CONFLICT RESOLUTION pasa a "llamá la tool"); sincronizar
-    `plannerFast.md`. Nunca reasigna ni dropea un target sin avisar (invariante R.4)
-
-- [ ] **Leer los parámetros del vehículo por MAVLink** (`PARAM_REQUEST_READ`)
-  - Para verificar el device model contra el vehículo real. Los números de geometría del `standard_vtol` son de
-    PX4 SITL: un vehículo real con otros parámetros da avisos equivocados. Con eso la geometría en ala podría pasar
-    de warning a error
-
-- [ ] **Abort y Pause como commands compuestos del server** (Server + Client)
-  - `client/src/pages/device/useMissionActions.js` encadena StopMission + ReturnHome y guarda `paused` en local:
-    la UI y el LLM no ven lo mismo. Hace falta un command compuesto y un estado `paused` en la tarea
-
----
-
-## Server — Comandos
-
-- [ ] **Gimbal DJI: OSDK sin verificar, y el comando de psdk con la convención espejada**
-  - Telemetría de psdk_ros2 arreglada: la interfaz declara `axes` + `yaw_frame: enu` y `msgDecode` los aplica
-    (`dji_M300_PSDK.yaml`). Falta verificar el eje de cada ángulo en dji_osdk_ros (`/dji_osdk_ros/gimbal_angle`,
-    hoy se lee como `x`=pitch, `y`=roll, `z`=yaw sin mapear)
-  - **A REVISAR, puede ser el comportamiento normal.** El COMANDO de psdk (`psdk_wrapper/src/modules/gimbal.cpp:199-208`)
-    hace `pitch` = −msg.pitch y, en modo absoluto, yaw = 90° − msg.yaw (convención ROS/ENU). `msgEncode.js`
-    (`psdk_interfaces/msg/GimbalRotation`) manda el pitch y el yaw del dominio tal cual (pitch arriba-positivo, yaw desde
-    el norte). Leído solo en el código, nunca probado en el dron: si el mensaje del wrapper ya espera esa convención de
-    dominio por otro lado (otra capa, otra versión del wrapper), no hay bug. Hay dos copias del wrapper en la máquina
-    (`M300/app_ros2/psdk_ros2` y `dji/psdk_ros2_wp2`): ver cuál usa el M300. Si es un bug, un `pitch: -30` apunta 30° hacia
-    ARRIBA. Probar con el M300 (o el simulador) antes de tocar el encoder
-
-- [ ] **Límites de los commands**
-  - Los `# TODO límites` de Takeoff `altitude` y MoveRelative `dx/dy/dz/dyaw` en `server/config/devices/command_schema.yaml`
-    (decisión del usuario)
-  - Gimbal: ninguna interfaz declara `commands: { Gimbal: … }` y el cliente hardcodea -90/0
-    (`client/src/pages/device/manualControl.js:15-16`): leerlos de `/api/commands/types`. Dos drones de la misma
-    interfaz con gimbals distintos necesitan override por modelo o device
-
-- [ ] **Verificar los params `SUPUESTO` contra los .srv**
-  - `SetupCamera` (dji_osdk_ros/SetupCameraStream), `CameraFileList` (dji_osdk_ros/FileList), `UploadMission`
-    (psdk UploadWaypointV2Mission) en `server/config/devices/command_schema.yaml`
-
-- [ ] **Preconditions por estado** (diferido a propósito)
-  - Arm solo desarmado, Takeoff solo en tierra. Hoy no hay nada en `models/commands/`
-
-- [ ] **Migrar `attributes.action` viejos** (condicional)
-  - Solo si un reporte empieza a agrupar o filtrar por `action`; hoy solo se muestra
-
----
-
-## Server — Chat (orquestador legacy)
-
-eve tiene su propio plan activo: `docs/plans/eve.md`.
-
-- [ ] **Lo que sigue fuera del puerto de motores del chat** (Server)
-  - `getChatHistory` llama a `EveOrchestrator.resumeChat` en TODOS los chats (no hace nada si no es eve) y
-    `getSubAgentsStatus` mezcla `EveOrchestrator.listChildSessions` con `SubAgentManager.listSubAgents` (legacy): el puerto (`chatEngines.js`)
-    no tiene `resume` ni `listChildren`. Se agregan cuando haya un tercer motor, no antes
-  - `processMessage` sin `chatId` crea el chat con `MessageOrchestrator.createChat()`, o sea siempre legacy
-
-- [ ] **Probar el chat contra un MCP y un proveedor reales que fallan** (P1)
-  - Con fakes: el MCP que no está al arrancar se reintenta con backoff, un turno sin tools avisa, `executeTool`
-    reintenta una vez, el deadline del turno (`CHAT_TURN_DEADLINE_MS`, 10 min) libera el lock. Sin probar: apagar el
-    `mcp_server` en caliente, el `timeout` de los SDK (`LLM_REQUEST_TIMEOUT_MS`, 5 min: `timeout` en OpenAI y
-    Anthropic, `httpOptions.timeout` en Gemini) contra la API real, y que un planner de 18 iteraciones entre en los
-    10 min
-
-- [ ] **Registro de corridas: lo que falta** (P3)
-  - Guardado: `latencyMs` y `promptHash` por request (`ChatUsage`), duración, estado y tipo de error por tool
-    (`ChatToolRun`, en `GET /chats/:id/usage`), agente + prompt de la corrida que guardó un plan
-    (`MissionPlan.provenance`, vía el `inject` del subagente)
-  - Falta: sellar un plan que NO pasa por `inject` (`POST /missions/plans` directo); guardar los
-    errores del proveedor LLM por tipo (hoy solo los de tools); mostrar en el cliente la latencia y las tools
-    (los tokens ya se ven en la barra del chat)
-
-- [ ] **Tool loop y subagentes fire-and-forget** (P3)
-  - No sobreviven a un reinicio (las aprobaciones sí, por la DB). Evaluar una cola persistente (sin exigir Redis)
-    o reanudar turnos desde la DB al arrancar
-
----
-
-## Server — MQTT
-
-Decisiones y diseño del lado dron: `docs/decisions/mqtt.md`.
-
-- [ ] **Probar la presencia LWT con un broker y un dron MQTT reales**
-  - Un `offline` retenido marca el device OFFLINE al instante (`DeviceHealthMonitor.setPresence`) y solo una posición
-    posterior o un `online` lo levanta: probado con un cliente falso. Falta ver que mosquitto publique el last will al
-    matar el bridge del dron y que el chip del cliente cambie sin esperar el timeout
-
-- [ ] **Probar un comando PX4 por MQTT de punta a punta** (Server + dron)
-  - El lado GCS publica los `publishers` en `muav/<device>/cmd/<key>` (sobre `{id, ts, ttlMs, message, nan?}`; NaN como
-    `null` + `nan` con JSON Pointers: `docs/decisions/mqtt.md` › Pieza 2b). El fork ya trae `bridge.cmd` (commit local
-    `738cfb9`, ver `mqtt_client` más abajo), pero nada de esto corrió contra un broker real: falta ver con un SITL que un
-    Gimbal (CONFIGURE y PITCHYAW, en orden) mueva el gimbal con las velocidades en NaN, y que un comando más viejo que
-    `ttlMs` se descarte
-  - El heartbeat de la GCS (`heartbeat:` de `px4_ros2`, que PX4 pide para armar con `NAV_DLL_ACT > 0`) solo lo publica
-    el camino ROS: un dron por MQTT no lo recibe. Decidir si va por el mismo puente
-
----
-
-## Server — MAVLink
-
-Decisiones y mediciones en SITL: `docs/decisions/mavlink.md`.
-
-- [ ] **Enlace por device y enlaces serie (SiK)**
-  - Hoy los enlaces son del SERVER (`MAVLINK_LINKS`) y el vehículo se encuentra por sysid en cualquiera. Atarlo a
-    un enlace serviría para rechazar un sysid que llegue por otro
-  - Serie sin implementar (`links.js:29` lo rechaza) hasta tener las radios. Con ella: `UPLOAD_STEP_MS = 1500`
-    fijo (`MavlinkServer.js:61`) dará timeouts por SiK (~1-2 KB/s); SiK multipunto; `serialport` en el Dockerfile
-
----
+- [ ] **Gimbal DJI**: verificar ejes en OSDK y si el comando psdk sale espejado (probar antes de tocar)
+- [ ] **Commands**: límites de Takeoff y MoveRelative, límites de gimbal en el cliente, params `SUPUESTO` contra los .srv
+- [ ] **Preconditions por estado** (Arm, Takeoff)
+- [ ] **Chat**: probar fallos reales de MCP y proveedor; sellar planes sin `inject`; errores del LLM por tipo; turnos tras reinicio
+- [ ] **MQTT con broker y dron reales**: LWT, comando PX4 de punta a punta, heartbeat de GCS
+- [ ] **`mqtt_client`**: compilar, probar y pushear `bridge.cmd`; ACL, NTP, sobre sin `ts`
+- [ ] **MAVLink serie (SiK)** y enlace por device
+- [ ] **Radio**: umbrales con vuelo real, ver `LinkChip` en navegador, `ping` en la imagen `node:20`, historial
 
 ## Server — Arquitectura
 
-- [ ] **Enlace de radio (Ubiquiti): lo que quedó sin hacer**
-  - Los umbrales de SNR (`linkQuality.js`: bueno ≥25 dB, regular ≥15, pobre debajo, histéresis 2 dB) son una primera
-    aproximación: ajustarlos con vuelo real, a distancia, antes de creerle al color
-  - `device.link` llega con el broadcast de 10 s (`DEVICE_UPDATED` periódico) y de inmediato solo al CAMBIAR de nivel:
-    el SNR del chip puede ir 10 s atrasado. Si molesta, mandar el enlace por su propio batcher como las posiciones
-  - Un solo AP (`RADIO_AP_HOST`). Con más de uno hay que poder indicar a cuál se asocia cada device
-  - AirOS 8 de 2018 contesta SNMP v1 (v2c da timeout), por eso es el default; no probado en AirOS más nuevo ni en línea
-    Wave/airFiber. La community va en `RADIO_AP_COMMUNITY`; con SNMPv3 habría que cambiar `ubiquitiSnmp.js`
-  - Sin leer: CCQ (col. 6, vale 333 en AirOS 8 AC y no se sabe qué es), distancia (parece el mínimo del AP, no la real)
-    ni los contadores de bytes (Counter64, SNMPv1 no los tiene)
-  - Falta la mirada desde el otro lado: el radio del dron ve su propia señal (la potencia de tx es distinta en cada
-    extremo). Haría falta un slot publicado por la companion (ROS/MQTT)
-  - Ping a la computadora de a bordo (`hostPingMonitor.js`): sus umbrales (bueno <50 ms y ≤5 % de pérdida, regular
-    <150 ms y ≤15 %) también son estimaciones. Es ICMP de iputils en Linux: verificar que `ping` exista en la imagen
-    `node:20` de `compose.base.yaml` (no lo comprobé) y que el contenedor llegue a la red de los radios
-  - El ping mide el camino hasta la companion, no la latencia de los comandos/telemetría que ve el piloto (ese
-    número saldría del propio tráfico: heartbeat MAVLink, roundtrip de servicios ROS)
-  - **`LinkChip` no está verificado en el navegador** (`LatencyChip` de `StatusCard` y los tres campos de
-    `DeviceIdentityEditor` ya se verificaron en el navegador; `LinkChip` requiere el AP en `RADIO_AP_HOST`)
-  - Los chips viven solo en `StatusCard`. No están en la lista de devices (`DeviceRow`), ni en el mapa/3D, ni en la
-    página del device: decidir dónde se quiere ver el enlace sin abrir la tarjeta
-  - Sin historia: el nivel y el SNR no se guardan, solo queda el Event cuando el enlace es pobre o se pierde. Para
-    correlacionar una caída de enlace con un vuelo (replay, reporte de misión) habría que muestrearlo como
-    `positionHistorySampler`
-  - Los umbrales están fijos en código (`linkQuality.js`, `pingStats.js`). Una antena omni y una direccional no
-    deberían medirse igual: evaluar ponerlos por device model o por env
-  - Costo del ping: un proceso `ping` por device cada 2 s, y los dos monitores llaman a `DevicesModel.getAll()` (una
-    consulta a la DB) en cada tick. Con una flota grande, ICMP propio o compartir la lista de devices
-  - SNMP v1 va con la community en claro: aceptable en la red aislada de los radios, no si el AP se expone
-
-- [ ] **Renombrar `category` → `interface`**
-  - `category` (`config/devices/interfaces/`, `Device.category`) es la INTERFAZ, el conjunto de mensajes + topics +
-    encoders de un stack, nunca fue una categoría de dispositivo. NO reutilizar "categoría" para el tipo de vehículo
-  - Toca DB (migración de columna), API, cliente, MCP y los prompts de los agentes, que todavía nombran categorías
-
-- [ ] **Slots de posición satelital: nombres y datum**
-  - El slot `position` (GNSS) y `position_rtk` se arbitran por `priority`/`fresh_ms` (`positionReducers.js`); cada
-    fuente guarda su fix en `attributes.position_gnss` / `position_rtk`, pero el SLOT sigue llamándose `position`:
-    renombrarlo junto con `category` → `interface`
-  - ALTITUD: se toma tal como viene. RTK y GPS pueden estar en datums distintos (elipsoide vs MSL, ~50 m en
-    España): al cambiar de fuente salta la altitud en el mapa 3D y en `missionSignals`. Verificar con M210/M300
-  - Calidad del fix RTK: solo frescura + lat/lon 0; `NavSatFix.status.status` no se lee y no está verificado qué
-    rellena el OSDK
-  - Sin histéresis al volver el RTK: la posición salta. Si molesta, exigir N mensajes seguidos. El cambio de fuente
-    NO genera Event a propósito (un chip en el cliente con `positionSource` sería mejor)
-
-- [ ] **Robofleet con los mismos topics y mensajes que ROS/MQTT → borrar `simulationFB` y `decodeFbMsg`**
-  - El bridge robofleet publica sus propios nombres (`/<uav>/configureMission`…): un M300 por robofleet necesita
-    una interfaz aparte (`simulationFB`). Que publique los nombres de las interfaces (`'/<device>' + name`) y los
-    `.msg` tal cual, como ya espera `decodeFbViaCategory`
-  - Entonces: quitar el fallback `decodeFbMsg` (`models/flatbuffer/fbDecode.js:60`, `models/flatbuffer/FlatbufferServer.js:166-184`)
-    y los nombres propios de `fbEncode.js`, borrar `simulationFB` y sacarlo de `dji_M300.interfaces`
-  - Condición: que el warning de decoder legacy no aparezca con los devices reales. Nada verificado contra un
-    device robofleet real (LoadMission por Flatbuffer, marco del `imu`, `velocity` ×0.01)
-
-- [ ] **Editor de categorías**
-  - Pierde los comentarios del archivo (`models/interfaces/interfaceStore.js:52` regenera el YAML)
-
-- [ ] **Versionado de migraciones** (`server/common/sequelize.js`)
-  - En cada arranque corren 4 migraciones de esquema (`common/migrations/`, idempotentes) y una lista de
-    `ALTER TABLE ... ADD COLUMN` que detecta "ya aplicada" por el error. Cada feature suma una. Al menos una tabla
-    `schema_version`, o Sequelize migrations
-
-- [ ] **Repository layer para la DB**
-  - Los models usan Sequelize directo (`sequelize.models.Device.findAll(...)`). `DeviceRepository`,
-    `MissionRepository` con métodos nombrados: facilita testing y desacopla del ORM
-
-- [ ] **Esquema de error HTTP consistente**
-  - Mezcla `{ error: JSON.parse(...) }`, `{ error: string }` y status codes al azar. Un formato
-    `{ success: false, error: { code, message } }` y un handler global en `middlewares/errorHandler.js`
-
----
+- [ ] **Renombrar `category` → `interface`** (DB, API, cliente, MCP, prompts), con los slots de posición
+- [ ] **Datum de altitud GNSS vs RTK** e histéresis al volver el RTK
+- [ ] **Robofleet con los mismos topics que ROS** → borrar `simulationFB` y `decodeFbMsg`
+- [ ] **Refactors**: migraciones versionadas, repository layer, errores HTTP consistentes, editor de categorías sin perder comentarios
 
 ## Client
 
-- [ ] **Replay de vuelos** (`client/src/pages/other/ReplayPage.jsx`)
-  - La ruta `/replay` existe y la página está vacía (solo muestra el texto "ReplayPage")
-  - El server ya tiene los datos: `positionHistorySampler` guarda el historial y
-    `GET /api/positions?deviceId&from&to` lo devuelve (un device por consulta; corta en 10 000 filas y avisa con
-    `truncated`; la tabla tiene retención, `MAX_ROWS` 500 000)
-  - `MissionDetailReportPage` ya consulta ese historial y dibuja el recorrido volado (`routeTracks`): reutilizarlo
-  - Falta: elegir device y período (o entrar desde un reporte de misión), barra de tiempo con reproducir y pausar,
-    telemetría del instante (altura, velocidad, batería) y eventos del período
-  - Con varios devices a la vez hay que pedir uno por uno y alinear por tiempo
-  - Referencia: `llm_planner_gcs/docs/referencias-gcs/traccar-web/`
+- [ ] **Replay de vuelos** (`ReplayPage` está vacía; los datos ya están en `/api/positions`)
+- [ ] **Device**: altura fuera de límites en el semáforo, RADIO_STATUS, satélites/fix/IMU en el detalle, toast de ACK con Gimbal
+- [ ] **Mapa y 3D**: relieve en 2D, batimetría, marcador de waypoint de inspección, icono `rover`, GLB para los genéricos
+- [ ] **`markersbase` → `bases`** (contrato WS y YAML, en un commit)
+- [ ] **Reasignar `deviceModel`** al subir un modelo nuevo
 
-- [ ] **Semáforo de estado por device** (Client + Server)
-  - Batería unificada y `telemetryWatchdog` (stale/missing) ya están en `deviceHealth.js` (`DeviceRow`); falta incluir
-    altura fuera de límites cuando se defina de dónde sale el límite
+## Flota y lado dron
 
-- [ ] **RSSI / calidad de enlace** (Client + Server)
-  - Nada implementado. MAVLink trae RADIO_STATUS (SiK): decodificarlo en `server/models/msgDecode.js` y mostrarlo.
-    En ROS/DJI confirmar si el hardware lo publica
-
-- [ ] **Telemetría extendida en el detalle** (Client + Server)
-  - Satélites y fix GPS, presión, IMU, latencia: no llegan del server (`msgDecode.js`, `positionReducers.js`) ni se
-    muestran en `TelemetryGrid.jsx`
-
-- [ ] **Probar en el navegador el toast del ACK** (Client)
-  - Dos `Arm` seguidos ya verificados en `vtol_px4` (`Arm — sent` → `Arm — accepted` en ambos). Falta probar con un
-    Gimbal (`CONFIGURE`, luego `PITCHYAW`, requiere SITL con gimbal habilitado)
-
-- [ ] **Formato markers en red y YAML: `markersbase` → `bases`** (Client + Server)
-  - El storage ya está separado (`server/models/markers/*.js`), pero la forma `{markersbase, elements}` sigue en
-    `server/models/markers/markers.js:65-83`, `server/controllers/websocket.js:133`,
-    `client/src/pages/PlanningPage.jsx:144-190`, `client/src/pages/Scene3DEditorPage.jsx:401`,
-    `server/data/*.yaml` y lo que consumen planner y MCP. Todo en un commit (contrato WS)
-
-- [ ] **Marcador distinto para waypoints de inspección en el mapa 2D**
-  - En 3D ya llevan aro (`scene3d/primitives/NumberedSphere.jsx`); en 2D pide una variante de icono por color de ruta
-    (`map/core/mapInstance.js`)
-
-- [ ] **Elevación del terreno en el mapa 2D, DEM local en 3D y batimetría bajo el agua** (Client + Server)
-  - Mapa MapLibre: hoy es plano. No hay fuente `raster-dem`, ni `setTerrain`, ni hillshade (`client/src/map/core/`,
-    estilo en `martinStyle.js`). Falta una fuente de elevación (DEM) y activar el relieve en 3D con el pitch
-  - Vista 3D (`scene3d/`): el relieve DEM (`MapTerrainGround.jsx`, que ya sigue a la cámara) y el asentamiento de
-    waypoints, marcadores y devices sobre el terreno (`terrainHeight.js`) ya existen, pero el DEM está fijo en las
-    teselas públicas AWS Terrarium (online). Falta una fuente local/offline compartida con el server
-    (`server/models/terrain/terrainProvider.js`, hoy opentopodata y `none`)
-  - Bajo el agua: la vista submarina ya tiene agua translúcida, recorte stencil en `MapVectorGround.jsx`, cámara que
-    bucea y fondo plano en `y = -20 m` (`R3FCanvas.jsx`). Falta batimetría real para el fondo y que la vista
-    submarina funcione también sobre el suelo `terrain` (hoy oculta el fondo marino cuando
-    `groundStyle.type === 'terrain'`)
-
-- [ ] **Modelos 3D propios para los genéricos de cada tipo** (Client + Server)
-  - `generic_multirotor`, `generic_flapping_wing` y `generic_ugv` (`server/config/devices/device_models/`) usan
-    `model3d: dji_M300` como placeholder: un rover o un ala batiente sin modelo propio se dibuja como un multirotor
-    en la vista 3D. `generic_usv` tiene el suyo (`tug_boat_aerosub`), `generic_vtol` usa el de `standard_vtol` y
-    `generic_fixed_wing` ya tiene el suyo (`generic_fixed_wing/model.glb`: un rc_cessna simplificado de ~1k
-    triángulos, hecho en Blender con las medidas del completo)
-  - Falta un GLB por tipo (carpeta `generic_<tipo>/model.glb`) y apuntar el `model3d` ahí. Con licencia que permita
-    redistribuirlo en el repo; si no, va a `server/data/device-models/`
-
-- [ ] **Iconos del mapa por tipo de vehículo: pulirlos** (`client/src/map/core/preloadImages.js`)
-  - `rover.svg` (ugv) es un dibujo simple hecho de relleno; falta uno de diseño
-  - `vtol` (viewBox cuadrado), `multirotor` y `usv` verificados en el navegador; falta ver el `rover` con posición
-    en el mapa
-
-- [ ] **Reasignación de `deviceModel` al subir modelos nuevos**
-  - Subida (`model.yaml` + `model.glb`), `RELOAD CATALOG` y borrado desde `/settings/deviceModels` ya verificados en
-    el navegador. Pendiente de diseño: los devices ya creados guardan su `deviceModel` en la DB y al aparecer un modelo
-    nuevo no se reasignan solos (siguen dibujando el genérico hasta cambiarlo a mano)
-
----
-
-## Flota y lado dron (fuera de este repo)
-
-- [ ] **M300 por OSDK: el nodo WaypointV2 ignora `mode_gimbal` y no manda pitch 0** (`multiUAV_system/onboard_dji`)
-  - `dji_waypointV2_node.cpp:768` solo imprime `gimbalPitchMode`: un `mode_gimbal: 1` (interpolar el pitch) que el
-    perfil `v2` acepta vuela como FREE sin avisar. En el GCS, `dji_M300` podría ofrecer solo FREE como `psdk`
-    (pide un `mission:` propio o separar el perfil, `v2` lo comparten `px4_ros2` y M210)
-  - `:282` emite el gimbal solo si el pitch `!= 0`: el pitch es absoluto, 0 = nivelado. Mismo bug que tenía
-    `missionEncodePsdk.js` (ya arreglado: se emite cuando cambia, 0 incluido)
-
-- [ ] **Probar el translation node de PX4 con el GCS en SITL**
-  - Decisión y uso en `infra/external.md` › Versiones de mensajes de PX4: una sola interfaz `px4_ros2` (`px4_msgs`
-    `main`) y el nodo en cada dron con otro PX4. Solo está leído en el código, nunca probado
-  - Entorno para el firmware viejo: `px4_ros2_docker` (PX4 1.15.4 + `px4_msgs` `release/1.15`, A PROPÓSITO: es el
-    que permite probar versiones viejas). Sin el translation node, el GCS no recibe su telemetría (sus topics no
-    llevan `_vN`)
-  - Probar: ese PX4 1.15 en SITL con namespace (`/uav_1`) + translation node compilado desde PX4 `main`, contra
-    el GCS con `px4_msgs` `main`. Ver que lleguen `status`, `battery`, `local_position` y `vehicle_command_ack`
-    (el watchdog de slots marca `missing` si no) y que un comando (Arm) llegue al firmware viejo
-  - Si funciona: sumarlo al despliegue del companion de cada dron (al lado del Agent XRCE-DDS)
-
-- [ ] **Completar `infra/external.md` con los repos `MUAV_*` del lado dron**
-  - `MUAV_px4_offboard` y `MUAV_psdk_offboard` ya están. Faltan `MUAV_GCS_gz` y `MUAV_psdk_gz` (en
-    `px4_ros2_docker`): decir si hacen falta para que un dron (o su simulación) hable con el GCS y sumarlos al
-    `.repos` de su distro (`ros2_px4.repos` Jazzy, `ros2_psdk_humble.repos` Humble)
-
-- [ ] **Imagen del ROS bridge: `muavgcs:ros1` vs `muavgcs:noetic`**
-  - `compose.ros1.yaml` espera `muavgcs:ros1`; la imagen local es `muavgcs:noetic` (no verificado que tenga
-    `/root/catkin_ws` con `aerialcore_gui`). Retaggearla o poner `ROS1_IMAGE` en `infra/local.env`
-
-- [ ] **Construir `infra/docker/ardupilot-sitl`** (reconstruido de las capas de `muav-arducopter-sitl:4.7.2`, nunca
-  compilado así) y probar la variante `rover`
-
-- [ ] **Pasar `vtol_1` a `standard_vtol`** (quedó como `x500`) y cambiar el launch del relay del dron a
-  `/<device>/slow/<topic completo>`
-
-- [ ] **Habilitar las capacidades opcionales en las unidades que tienen el hardware**
-  - `rtk` en los M210/M300 con módulo; `gimbal` / `camera` / `camera_stream` / `lidar_3d` en los x500 que los
-    tengan. Sin `camera` un x500 no entra en los tipos de misión de inspección
-
-- [ ] **Verificar los datos físicos de los device models**
-  - `config/devices/device_models/_dji_rotorcraft.yaml` (y `dji_M600`): masa, rotores, coeficientes, batería,
-    y sensores copiados TAL CUAL del viejo `devices.yaml` (todos 7.2 kg, rotor 0.226 m…). Las velocidades ya no:
-    `max` 15 / `navigation` 12 / `mission` 5 son valores de operación elegidos por el equipo (2026-12-21). Los usa el
-    modelo de energía de Smart-Flies: un dato falso planifica mal sin avisar. Contrastar con las fichas de DJI
-  - Mientras tanto los devices están en modelos genéricos: el planner no gana nada hasta cargar los reales
-
-- [ ] **Verificar la interfaz `sjtu` contra el simulador**
-  - sjtu_drone (github.com/NovoG93/sjtu_drone), copia en `/home/grvc/work/sjtu_drone`; arranque
-    `tmuxinator start -p /home/grvc/work/sjtu_drone/tmuxinator.yaml` (ROS 2 Iron + rosbridge en el contenedor)
-  - Según su README `~/gps/vel` es `TwistStamped` (la interfaz dice `Vector3Stamped`); el estado de vuelo es
-    `~/state` (`Int8`) y la interfaz usa `/joint_states`; namespace `/simple_drone` vs `/drone`; messageType sin
-    `/msg/`. Expone `~/takeoff`, `~/land`, `~/cmd_vel`, `~/posctrl` y la interfaz no declara ninguno
-
-- [ ] **PX4: publicar la actitud del gimbal**
-  - `/fmu/out/gimbal_device_attitude_status` en el `dds_topics.yaml` del dron y `pub/gimbal` en el `mqtt_client`
-    (el GCS ya lo suscribe, `px4_ros2.yaml:25-27`). Sin eso, el eje que falta queda desconocido (`null`) y un Gimbal tiene que traer los dos ejes
-
-- [ ] **`mqtt_client` (fork `arpoma16/mqtt_client`, rama `muav/service-bridge`, en `~/ros2_px4_ws/src/work/mqtt_client`)**
-  - Hecho en el fork: puente de servicios `bridge.srv` (`56e1e29`) y, en `738cfb9` (commit LOCAL, sin push): `bridge.cmd`
-    (`muav/<device>/cmd/<key>` → topic ROS, sobre `{id, ts, ttlMs, message, nan?}`), vencimiento por `ts`/`ttlMs` (los
-    servicios responden `expired`) y `nan` como JSON Pointers (`docs/decisions/mqtt.md` › Pieza 2 y 2b). Leído, **no
-    compilado ni probado**: compilar y correr `test_cmd_and_envelope.cpp`, y hacer push
-  - Revisar en el fork: un sobre sin `ts` nunca vence (`isEnvelopeExpired` da `false`); si `bridge.cmd` despacha en el
-    ejecutor ROS o directo desde el hilo de Paho (el orden FIFO del Gimbal CONFIGURE → PITCHYAW depende de ello)
-  - Config con las keys snake_case (`srv/command_mission`, `pub/imu`…) y los tipos ROS 1 normalizados a `srv/`; los topics
-    de `bridge.srv` y `bridge.cmd` van explícitos (`request_topic`/`response_topic`, `mqtt_topic`), no se derivan
-  - Seguridad: ACL en mosquitto (solo el GCS escribe `srv/+/request` y `cmd/+`), relojes sincronizados (NTP/chrony) para
-    el descarte por `ts`, LWT. Un request de `command_mission` arma un dron
-
----
+- [ ] **M300 OSDK**: el nodo WaypointV2 ignora `mode_gimbal` y no manda pitch 0
+- [ ] **Translation node de PX4** en SITL con PX4 1.15 (`infra/external.md`)
+- [ ] **Infra**: repos `MUAV_*` en `external.md`, imagen `muavgcs:ros1` vs `noetic`, compilar `ardupilot-sitl`
+- [ ] **Configurar unidades**: `vtol_1` → `standard_vtol`, capacidades opcionales (`gimbal`, `camera`, `rtk`, `lidar_3d`)
+- [ ] **Verificar los datos físicos** de los device models DJI (hoy copiados, iguales para todos)
+- [ ] **Interfaz `sjtu`** contra el simulador
+- [ ] **PX4: publicar la actitud del gimbal** (uXRCE-DDS y `mqtt_client`)
 
 ## Pruebas en SITL / hardware
 
-- [ ] **Latencia y escalabilidad en SITL**: nada la mide hoy (`hostPingMonitor` es salud de enlace, no latencia de
-  comandos/planificación). Medir con N = 1, 2, 4, 8… UAVs: latencia comando→ack, telemetría→cliente, carga de misión y
-  tiempo de planificación; y consumo del server (CPU, eventos WS). Guardar las corridas en un formato comparable
-- [ ] **PX4 SITL — gimbal**: yaw absoluto (YAW_LOCK) con `MNT_DO_STAB=0`; signos del cuaternión y qué yaw reporta
-  según los flags (`msgDecode.js:231-257`); gimbal manager v2 por MAVLink (nunca volado)
-- [ ] **PX4 SITL — pausa/resume** (`pause_resume.mjs px4`; en ArduCopter está verificado)
-- [ ] **PX4 SITL — `stay` (hold) en ala fija**
-- [ ] **MQTT de punta a punta en SITL**: QoS `best_effort` de `px4_msgs`, respuestas con tipos anidados, misión
-  cargada y ejecutada
-- [ ] **OSDK (M210/M300) — gimbal absoluto**: pitch -30 dos veces (el segundo no debe mover); yaw de referencia
-  heading del dron o norte
-- [ ] **`wp_reached` en devices `muav_state_machine` (CATEC/DJI)**: desde que `getByDeviceId` es sincrónico
-  completa tareas en todos los protocolos, nunca corrió con ellos: vigilarlo en la próxima misión real
-- [ ] **Planner externo de `planning.js` (`/get_plan`)**: en qué referencia de altura manda (sin marca se toma
-  relativa)
-- [ ] **PSDK (M300) — estado y eventos de la misión WaypointV2 en el GCS** (`server/CLAUDE.md` › Control authority…)
-  - Que lleguen `mission_state` / `mission_event` / `control_mode` / `flight_status` / `display_mode` por rosbridge
-    (antes del commit `4d41295` de psdk_ros2 los dos de misión dependen de `mission_notifier`)
-  - `waypoint_index` del evento 0x10: base 0 supuesta (`wp_reached = index + 1`); si es base 1 la task se completa
-    un waypoint antes
-  - Un Stop desde el RC o un preempt (setpoint joystick en pausa) cierra la task en ERROR y libera el dron; un
-    `waypointV2_stopMission` la deja CANCELLED
-  - Si el evento 0x03 también llega con reason 0 en un final normal (hoy se ignora: el fin lo da `mission_notifier`)
+- [ ] Latencia y escalabilidad con 1–8 UAVs
+- [ ] PX4: gimbal (yaw, cuaternión, manager v2), pausa/resume, `stay` en ala fija; MQTT de punta a punta
+- [ ] DJI: gimbal absoluto, `wp_reached` en CATEC/DJI, estado y eventos WaypointV2 por PSDK
+- [ ] `/get_plan` de `planning.js`: confirmar la referencia de altura
 
----
+## BAJO — sin unidad que lo use todavía
 
-## BAJO — Vehículos sin unidad que los use todavía
-
-- [ ] **ArduPlane**: sus modos en `vehicleStates.js` (hoy caen en `OTHER`)
-- [ ] **VTOL por ROS**: `vtolState` y `vtol_transition` por `px4_ros2` / `px4_mavros` (su encoder descarta la
-  acción con un warning; solo MAVLink la manda)
-- [ ] **USV / UGV**: `flightPhase` de superficie; `pos[2]` sigue viajando en la misión (el editor ya lo oculta). La
-  misión MAVLink sin takeoff/land y los modos de ArduRover no se probaron en SITL
-- [ ] **Cooperación UAV↔USV** sobre el DAG de tareas (base móvil, aterrizar sobre un vehículo)
+- [ ] ArduPlane, VTOL por ROS, USV/UGV (`flightPhase`, MAVLink sin takeoff), cooperación UAV↔USV
