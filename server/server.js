@@ -58,6 +58,7 @@ import { taskDispatcher } from './models/mission/taskDispatcher.js';
 import { missionSMModel } from './models/mission/missionSM.js';
 import { missionLanding } from './models/mission/missionLanding.js';
 import { missionControl } from './models/mission/missionControl.js';
+import { obstacleAssist } from './models/mission/obstacleAssist.js';
 import { missionScheduler } from './models/mission/missionScheduler.js';
 import { plannersRegistry } from './models/planners/plannersRegistry.js';
 
@@ -235,6 +236,8 @@ missionSMModel.init();
 missionLanding.init();
 // Pause / resume / abort: confirms each order by telemetry.
 missionControl.init();
+// Manoeuvres for a vehicle stopped by an obstacle.
+obstacleAssist.init();
 
 // What happens by the clock: a loaded mission nobody commands expires (see missionScheduler.js).
 missionScheduler.start();

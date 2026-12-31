@@ -2,6 +2,7 @@ import { missionModel } from '../models/mission/mission.js';
 import { missionCoverageModel } from '../models/mission/missionCoverage.js';
 import { taskDispatcher } from '../models/mission/taskDispatcher.js';
 import { missionControl } from '../models/mission/missionControl.js';
+import { obstacleAssist } from '../models/mission/obstacleAssist.js';
 import { missionPlanModel } from '../models/mission/missionPlan.js';
 import { missionRequestModel } from '../models/mission/missionRequest.js';
 import { missionScheduler } from '../models/mission/missionScheduler.js';
@@ -363,6 +364,12 @@ class missionController {
     answer(res, 'resumeMission', req.params.id, (id) => missionControl.resumeMission(id));
   static abortMission = (req, res) =>
     answer(res, 'abortMission', req.params.id, (id) => missionControl.abortMission(id));
+
+  // A vehicle stopped by an obstacle (models/mission/obstacleAssist.js).
+  static getObstacleContext = (req, res) =>
+    answer(res, 'getObstacleContext', req.params.id, (id) => obstacleAssist.context(id));
+  static obstacleManoeuvre = (req, res) =>
+    answer(res, 'obstacleManoeuvre', req.params.id, (id) => obstacleAssist.execute(id, req.body));
 
   static cancelMission = (req, res) =>
     answer(res, 'cancelMission', req.params.id, (id) => missionModel.cancelMission(id));

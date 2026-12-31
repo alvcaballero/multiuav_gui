@@ -117,6 +117,33 @@ class LidarStream {
     this._drop(String(deviceId), clientId);
   }
 
+  /**
+   * One cloud, for a reader that keeps no stream open (obstacle assistance): it shares the viewers' subscription when
+   * there is one and closes the topic otherwise. Null when the device has no lidar, or nothing arrives in `timeoutMs`.
+   * @returns {Promise<object|null>} the parsed cloud ({ count, xyz, intensity })
+   */
+  async snapshot(deviceId, timeoutMs) {
+    if (!this._deps) return null;
+    const device = await this._deps.getDevice(deviceId);
+    if (!device || !this._deps.supports(device)) return null;
+
+    const key = String(deviceId);
+    const id = Symbol('snapshot');
+    const { entry, isNew } = this._entryOf(key, device);
+    return new Promise((resolve) => {
+      let timer = null;
+      const done = (cloud) => {
+        if (!entry.readers.delete(id)) return;
+        clearTimeout(timer);
+        this._release(key, entry);
+        resolve(cloud);
+      };
+      entry.readers.set(id, done);
+      timer = setTimeout(() => done(null), timeoutMs);
+      if (!this._retune(key, entry, isNew)) done(null);
+    });
+  }
+
   /** The socket of a client closed: its viewers die with it. */
   removeClient(clientId) {
     for (const key of [...(this._byClient.get(clientId) ?? [])]) this._drop(key, clientId);
@@ -130,6 +157,7 @@ class LidarStream {
         device,
         clients: new Map(),
         inspectors: new Set(),
+        readers: new Map(), // one-shot: snapshot()
         lastSent: new Map(),
         lastInspected: 0,
         throttleMs: 0,
@@ -166,6 +194,7 @@ class LidarStream {
   _retune(key, entry, force) {
     const intervals = [...entry.clients.values()].map((level) => LIDAR_LEVELS[level].intervalMs);
     if (entry.inspectors.size > 0) intervals.push(INSPECT_INTERVAL_MS);
+    if (entry.readers.size > 0) intervals.push(LIDAR_LEVELS[DEFAULT_LIDAR_LEVEL].intervalMs);
     const throttleMs = Math.min(...intervals);
     if (!force && throttleMs === entry.throttleMs) return true;
     const result = this._deps.open(entry.device, {
@@ -187,8 +216,13 @@ class LidarStream {
     const held = this._byClient.get(clientId);
     held?.delete(key);
     if (held?.size === 0) this._byClient.delete(clientId);
-    if (!entry) return;
-    if (entry.clients.size === 0 && entry.inspectors.size === 0) {
+    if (entry) this._release(key, entry);
+  }
+
+  // Closes the topic when nobody reads it any more.
+  _release(key, entry) {
+    if (this._devices.get(key) !== entry) return;
+    if (entry.clients.size === 0 && entry.inspectors.size === 0 && entry.readers.size === 0) {
       this._devices.delete(key);
       this._deps.close(entry.device);
     } else {
@@ -210,6 +244,16 @@ class LidarStream {
         transport: 'ros',
         raw: sampleOfPointCloud(msg),
       });
+    }
+
+    if (entry.readers.size > 0) {
+      let cloud = null;
+      try {
+        cloud = parsePointCloud2(msg);
+      } catch (error) {
+        logger.warn(`Lidar snapshot of ${entry.device.name}: ${error.message}`);
+      }
+      for (const done of [...entry.readers.values()]) done(cloud);
     }
 
     // Cheap test first: most of the arrivals are not due for any level, and parsing is the cost.

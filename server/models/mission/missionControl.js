@@ -86,6 +86,9 @@ export class missionControl {
   static _missionOrders = new Map(); // missionId -> token
   static _reconciling = new Set(); // deviceId
 
+  static orderListeners = new Set(); // (task, kind, origin): told of every order, before anything is sent
+  static busyDevices = new Map(); // deviceId -> promise of a command in flight that an order must not overtake
+
   /** Call once at server startup (server.js). */
   static init() {
     eventBus.onSafe(EVENTS.TELEMETRY_PATCH, (patch) => this._onTelemetry(patch));
@@ -286,6 +289,7 @@ export class missionControl {
 
   /** The device's answer, `null` when it gave none in time. */
   static async _send(deviceId, type) {
+    await this.busyDevices.get(deviceId);
     let timer;
     const timeout = new Promise((resolve) => {
       timer = setTimeout(() => resolve(null), this.confirmTimeoutMs);
@@ -316,7 +320,8 @@ export class missionControl {
    * supersedes it: the old one stops writing.
    * @returns {Promise<{ taskId, deviceId, result, message, action?, resumable? }>}
    */
-  static _order(task, kind, { restore } = {}) {
+  static _order(task, kind, { restore, origin } = {}) {
+    for (const listener of this.orderListeners) listener(task, kind, origin);
     const token = Symbol(kind);
     const order = { token, kind };
     this._orders.set(task.id, order);
@@ -558,16 +563,16 @@ export class missionControl {
     return { ...result, missionId: task.missionId, controlState: task.controlState ?? null, warnings };
   }
 
-  static async pauseTask(taskId) {
+  static async pauseTask(taskId, { origin } = {}) {
     const { task, mission } = await this._task(taskId);
     this._requireInFlight(task, mission);
     this._refuseAborting(task, mission);
-    const result = await this._order(task, 'pause');
+    const result = await this._order(task, 'pause', { origin });
     const warnings = result.result === UNSUPPORTED ? [] : await this._separationOfPaused(task);
     return this._taskAnswer(result, warnings);
   }
 
-  static async resumeTask(taskId) {
+  static async resumeTask(taskId, { origin } = {}) {
     const { task, mission } = await this._task(taskId);
     this._refuseAborting(task, mission);
     if (![PAUSING, PAUSED, RESUMING].includes(task.controlState)) {
@@ -587,7 +592,7 @@ export class missionControl {
         throw new MissionControlError(`Not resumed: ${problems.join('; ')}`, 409, 'RESUME_REFUSED', problems);
       }
     }
-    return this._taskAnswer(await this._order(task, 'resume'));
+    return this._taskAnswer(await this._order(task, 'resume', { origin }));
   }
 
   static async abortTask(taskId) {

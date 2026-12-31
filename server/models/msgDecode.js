@@ -19,6 +19,7 @@ import {
   djiGpsFix,
   navSatFix,
 } from './vehicleStates.js';
+import { PlannedTrajectorySchema, TRAJECTORY_MAX_POINTS } from '../schemas/zod/positions.js';
 
 // ROS message -> internal telemetry patch (`TelemetryPatch`, models/positions/positionReducers.js).
 //
@@ -434,6 +435,17 @@ register(
   ['dji_osdk_ros/ObstacleInfo', 'psdk_interfaces/msg/RelativeObstacleInfo'],
   ({ msg, deviceId }) => ({ deviceId, obstacle_info: msg })
 );
+
+// The trajectory computed on board: points kept in the message's own frame (ROS: ENU), thinned to a budget.
+register('planned_trajectory', ['nav_msgs/Path', 'nav_msgs/msg/Path'], ({ msg, deviceId }) => {
+  const poses = msg.poses ?? [];
+  const every = Math.ceil(poses.length / TRAJECTORY_MAX_POINTS) || 1;
+  const points = poses
+    .filter((_, i) => i % every === 0 || i === poses.length - 1)
+    .map(({ pose }) => [pose?.position?.x, pose?.position?.y, pose?.position?.z]);
+  const parsed = PlannedTrajectorySchema.safeParse({ frame: msg.header?.frame_id ?? '', points });
+  return parsed.success ? { deviceId, trajectory: parsed.data } : null;
+});
 
 register('obstacle_info', 'sensor_msgs/Range', ({ msg, deviceId }) => ({
   deviceId,

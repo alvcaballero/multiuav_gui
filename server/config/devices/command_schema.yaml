@@ -76,11 +76,13 @@ commands:
     description: 'Move relative to the UAV: forward/right/up in meters, yaw in degrees.'
     group: flight
     params:
-      # Body frame: dx adelante, dy derecha, dz arriba; dyaw horario. TODO límites
-      dx: { name: 'Forward', type: number, unit: m, default: 0 }
-      dy: { name: 'Right', type: number, unit: m, default: 0 }
-      dz: { name: 'Up', type: number, unit: m, default: 0 }
-      dyaw: { name: 'Yaw clockwise', type: number, unit: deg, default: 0 }
+      # Body frame: dx adelante, dy derecha, dz arriba; dyaw horario.
+      dx: { name: 'Forward', type: number, unit: m, min: -50, max: 50, default: 0 }
+      dy: { name: 'Right', type: number, unit: m, min: -50, max: 50, default: 0 }
+      dz: { name: 'Up', type: number, unit: m, min: -30, max: 30, default: 0 }
+      dyaw: { name: 'Yaw clockwise', type: number, unit: deg, min: -360, max: 360, default: 0 }
+      # Sin default: el autopiloto usa su velocidad. ArduCopter SIN VERIFICAR que la respete.
+      speed: { name: 'Ground speed', type: number, unit: m/s, min: 0.5, max: 10 }
   NavigateToPose:
     label: 'Go to pose local'
     description: 'Navigate to a pose in the map frame.'

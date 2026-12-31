@@ -284,6 +284,26 @@ export const TAKEOFF_STABLE_MS = zeroOr('TAKEOFF_STABLE_MS', 5000);
 export const CONTROL_CONFIRM_TIMEOUT_MS = Number(process.env.CONTROL_CONFIRM_TIMEOUT_MS) || 10000;
 export const CONTROL_STILL_MS = Number(process.env.CONTROL_STILL_MS) || 3000;
 export const ABORT_RETURN_INTERVAL_MS = zeroOr('ABORT_RETURN_INTERVAL_MS', 15000);
+// Obstacle assistance (models/mission/obstacleAssist.js): the steps the GCS may propose to a blocked multirotor, their
+// bounds (m, m/s) and timings.
+export const MANOEUVRE_LIMITS = Object.freeze({
+  stepM: Math.min(Number(process.env.MANOEUVRE_STEP_M) || 5, 10), // sidestep
+  climbM: Math.min(Number(process.env.MANOEUVRE_CLIMB_M) || 5, 10),
+  speedMs: Math.min(Number(process.env.MANOEUVRE_SPEED_MS) || 1, 3),
+  sensorMarginM: Number(process.env.MANOEUVRE_SENSOR_MARGIN_M) || 3, // free distance beyond the step
+  sensorMaxAgeMs: Number(process.env.MANOEUVRE_SENSOR_MAX_AGE_MS) || 2000, // sensor and pose telemetry
+  maxHeightM: Number(process.env.MANOEUVRE_MAX_HEIGHT_M) || 120, // over home
+  maxClimbM: Number(process.env.MANOEUVRE_MAX_CLIMB_M) || 15, // over where it was blocked
+  maxOffsetM: Number(process.env.MANOEUVRE_MAX_OFFSET_M) || 15, // from where it was blocked
+  separationM: Number(process.env.MANOEUVRE_SEPARATION_M) || 10, // to other vehicles and their routes
+  obstacleClearanceM: Number(process.env.MANOEUVRE_OBSTACLE_CLEARANCE_M) || 3, // to catalog obstacles
+  maxAttempts: Number(process.env.MANOEUVRE_MAX_ATTEMPTS) || 4, // per block (task + waypoint)
+  stillMs: Number(process.env.MANOEUVRE_STILL_MS) || 3000, // stopped this long = holding
+  proposalTtlMs: Number(process.env.MANOEUVRE_PROPOSAL_TTL_MS) || 30000,
+  timeoutMs: Number(process.env.MANOEUVRE_TIMEOUT_MS) || 20000, // to reach the target
+  waitMs: Number(process.env.MANOEUVRE_WAIT_MS) || 15000, // the `wait` manoeuvre
+  lidarWaitMs: Number(process.env.MANOEUVRE_LIDAR_WAIT_MS) || 1500,
+});
 export const SCHEDULE_TICK_MS = Number(process.env.SCHEDULE_TICK_MS) || 5000; // how often missionScheduler looks at the clock
 // Whether a plan may take off without a person confirming it (a request's plan, or a schedule with `autoLaunch`).
 export const allowLaunchAutomaticMission = process.env.ALLOW_LAUNCH_AUTOMATIC_MISSION?.trim() !== 'false';

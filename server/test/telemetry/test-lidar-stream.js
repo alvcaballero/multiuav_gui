@@ -176,6 +176,18 @@ test('the raw inspector opens the topic and gets a summary, never the cloud', as
   assert.equal(closed.length, 1, 'the topic closes with the last reader');
 });
 
+test('a snapshot opens the topic for one cloud, and a silent lidar answers null', async () => {
+  const taken = stream.snapshot(2, 1000);
+  await new Promise((resolve) => setImmediate(resolve));
+  onMessage(cloud(10));
+  assert.equal((await taken).count, 10);
+  assert.equal(closed.length, 1);
+
+  assert.equal(await stream.snapshot(2, 5), null);
+  assert.equal(closed.length, 2);
+  assert.equal(await stream.snapshot(9, 5), null, 'no such device');
+});
+
 test('the inspector ignores other slots and shares the topic with a viewer', async () => {
   await stream.inspect('a', 2, 'battery');
   assert.equal(opened.length, 0);

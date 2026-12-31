@@ -344,6 +344,10 @@ export const REDUCERS = [
     },
   },
   {
+    when: (p) => has(p, 'trajectory'),
+    apply: (pos, p, _effects, now) => (pos.attributes.trajectory = { ...p.trajectory, at: now }),
+  },
+  {
     when: (p) => has(p, 'radio'),
     apply: (pos, p, _effects, now) => (pos.attributes.radio = { ...p.radio, at: now }),
   },
