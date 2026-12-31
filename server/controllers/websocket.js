@@ -61,9 +61,11 @@ export class websocketController {
 
   // A frame the browser cannot keep up with is dropped, not queued: the socket's buffer would grow
   // by the whole stream (a lidar frame is up to ~200 KB) and the viewer would fall seconds behind.
-  // The camera pushes ~10 MB/s down the same socket and is never dropped, so the limit has to leave
-  // room for a few of its frames or the lidar would starve behind them.
+  // The camera pushes ~10 MB/s down the same socket, so the lidar limit has to leave room for a few
+  // of its frames or the lidar would starve behind them. The camera limit is the lower one for the
+  // same reason.
   static MAX_BUFFERED_BYTES = 4_000_000;
+  static MAX_CAMERA_BUFFERED_BYTES = 1_000_000;
 
   /** Unicast binario por id de conexión. false si el cliente no está o va atrasado (el frame se descarta). */
   sendBinaryToClient(clientId, buffer) {
@@ -78,11 +80,16 @@ export class websocketController {
     return this.wsManager.getClient(clientId)?.client.readyState === 1;
   }
 
-  sendBinary(buffer, client = null) {
-    if (client) {
-      client.send(buffer);
-    } else {
-      this.wsManager.broadcast(buffer);
+  sendBinary(buffer, client) {
+    client.send(buffer);
+  }
+
+  /** A live camera frame to every client that is keeping up; the others skip this one. */
+  broadcastCameraFrame(buffer) {
+    for (const { client: socket } of this.wsManager.clients.values()) {
+      if (socket.readyState !== 1) continue;
+      if (socket.bufferedAmount > websocketController.MAX_CAMERA_BUFFERED_BYTES) continue;
+      socket.send(buffer);
     }
   }
 

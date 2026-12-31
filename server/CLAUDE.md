@@ -116,7 +116,7 @@ Camera follows the same per-message shape, binary instead of JSON:
 
 ```
 positionsController.updateCamera() → eventBus.emitSafe(CAMERA_RECEIVED) → CameraStreamSubscriber
-→ encodeCameraFrame() → wsController.sendBinary() → Clients
+→ encodeCameraFrame() → wsController.broadcastCameraFrame() → Clients (a client with >1 MB buffered skips the frame)
 ```
 
 `CAMERA_RECEIVED` fires per-message, straight from the ROS ingestion callback
@@ -1039,7 +1039,7 @@ frame to the next and a dense near wall is not crushed by the far points; stride
 guess left 720 of 4000 points and flickered right at the ceiling, which `test-point-cloud.js` now pins) and sent as a BINARY WS frame only to the clients of that level (`encodeLidarFrame`, type 2, floats aligned;
 wire format in `lidarFrame.js`, mirrored by `client/src/common/util/lidarFrame.js`). A message that is not due for any
 level is not even parsed. `sendBinaryToClient` DROPS the frame when the client's socket has >4 MB buffered (the camera
-pushes ~10 MB/s down the same socket and is never dropped, so a tight limit starved the lidar). The slot belongs to the
+pushes ~10 MB/s down the same socket, so a tight limit starved the lidar; the camera's own limit is the lower one, 1 MB). The slot belongs to the
 capability **`lidar_3d`** itself (one capability: having the lidar is what lets the GCS watch it; no separate "stream"
 switch). It is `onboard`, so a generic `'*'` model on px4_ros2 does NOT get the slot, and an x500 turns it on in
 `attributes.capabilities`. Slots are named by what they carry (`lidar_3d_points`, a `PointCloud2`); a 2D lidar will

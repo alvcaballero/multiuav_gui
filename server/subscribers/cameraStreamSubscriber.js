@@ -39,7 +39,7 @@ export class CameraStreamSubscriber {
 
   forward(payload) {
     try {
-      this.wsController.sendBinary(encodeCameraFrame(payload));
+      this.wsController.broadcastCameraFrame(encodeCameraFrame(payload));
     } catch (error) {
       logger.error('CameraStreamSubscriber forward error', {
         error: error.message,
