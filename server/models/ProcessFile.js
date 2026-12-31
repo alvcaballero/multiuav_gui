@@ -5,7 +5,7 @@ import util from 'util';
 import { processThermalImg, processThermalScript } from '../config/config.js';
 import { logger } from '../common/logger.js';
 
-const exec = util.promisify(child_process.exec);
+const execFile = util.promisify(child_process.execFile);
 
 /*
 / convert from DMS to DD
@@ -69,9 +69,15 @@ export async function ProcessThermalImage(input, output) {
     return false;
   }
   try {
-    const { stdout, stderr } = await exec(` ${processThermalScript} -i "${input}" -o "${output}" `, {
-      shell: '/bin/bash',
-    });
+    // The script is a command line from the config; the paths come from a request or a drone, so they
+    // travel as arguments of bash, which never parses them.
+    const { stdout, stderr } = await execFile('/bin/bash', [
+      '-c',
+      `${processThermalScript} -i "$1" -o "$2"`,
+      'thermal',
+      input,
+      output,
+    ]);
     logger.debug(`stdout: ${stdout}`);
     if (stderr) logger.debug(`stderr: ${stderr}`);
   } catch (e) {
