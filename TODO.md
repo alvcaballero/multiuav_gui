@@ -38,7 +38,6 @@ activos: `docs/plans/`.
 - [ ] **UAV caído o sin batería**: avisar al LLM; el dron que vuela sigue su ruta tras `battery_low` (no se le ordena nada)
 - [ ] **Relevo, plan B**: pedir al planner solo los objetivos que faltan (`requestPlanning` + `target_id`, enlazado al padre)
 - [ ] **Replanificación determinista** en el server, expuesta al LLM por MCP (achica `planner.md`)
-- [ ] **Abort y Pause** como commands compuestos del server, con estado `paused`
 - [ ] **Leer parámetros por MAVLink** para verificar el device model
 
 ## Server — Comandos, chat, comunicaciones
@@ -61,7 +60,7 @@ activos: `docs/plans/`.
 
 ## Client
 
-- [ ] **UI de supervisión**: probar en el navegador con SITL (órdenes, decisión de fallo, relevo, obstáculo)
+- [ ] **UI de supervisión**: probar con SITL (en el navegador solo se probó con drones simulados)
 - [ ] **Abort de una tarea cerrada**: el server no expone `isHolding` ni las misiones cerradas con drones en el aire; tras recargar no hay botón
 - [ ] **Eventos sin tarea**: `Event` no guarda `taskId`; el reporte de misión los reparte por hora y uno del borde puede caer en otra tarea
 - [ ] **Device**: toast de ACK con Gimbal; probar GPS, actitud (signos en DJI) y RADIO_STATUS con equipo real

@@ -11,6 +11,7 @@ import { needsConfirmation, resultStyle } from '../../common/util/supervisionRul
 import { errorsActions, supervisionActions } from '../../store';
 
 let lastRequest = 0;
+const CONFIRMED_SHOWN_MS = 10000;
 
 const NO_ANSWER = 'No answer from the server: the order may still be running. Check the vehicle.';
 
@@ -42,6 +43,8 @@ export const sendOrder = async ({ scope, id, order }, dispatch) => {
           `${order} NOT done: ${failed.map((r) => `${resultStyle(r.result).label} (${r.message})`).join('; ')}`,
         ),
       );
+    } else if (!answer.warnings?.length) {
+      setTimeout(() => dispatch(supervisionActions.expireOrder(requestId)), CONFIRMED_SHOWN_MS);
     }
     return answer;
   } catch (error) {

@@ -21,7 +21,9 @@ const MenuRightGroup = ({
   is3D,
   hasMission,
   loadingMission,
-  isRunning,
+  canPause,
+  canResume,
+  canAbort,
   unseenErrorsCount,
   unseenMissionsCount,
   waitingCount,
@@ -35,7 +37,7 @@ const MenuRightGroup = ({
   onNavigateSchedules,
   onPauseMission,
   onResumeMission,
-  onStopMission,
+  onAbortMission,
   onNavigatePlanning,
   onNavigateMission,
   onToggleView,
@@ -80,39 +82,42 @@ const MenuRightGroup = ({
 
     <div className={classes.vDivider} />
 
-    <Tooltip title="Pause mission" placement="bottom">
+    <Tooltip title="Pause every robot of the selected mission" placement="bottom">
       <span>
         <IconButton
+          aria-label="Pause mission"
           className={classes.pauseBtn}
           size="small"
           onClick={onPauseMission}
-          disabled={!isRunning}
+          disabled={!canPause}
         >
           <PauseIcon sx={{ fontSize: 17 }} />
         </IconButton>
       </span>
     </Tooltip>
 
-    <Tooltip title="Resume mission" placement="bottom">
+    <Tooltip title="Resume every robot of the selected mission" placement="bottom">
       <span>
         <IconButton
+          aria-label="Resume mission"
           className={classes.resumeBtn}
           size="small"
           onClick={onResumeMission}
-          disabled={!isRunning}
+          disabled={!canResume}
         >
           <PlayArrowIcon sx={{ fontSize: 17 }} />
         </IconButton>
       </span>
     </Tooltip>
 
-    <Tooltip title="Stop mission" placement="bottom">
+    <Tooltip title="Abort the selected mission (asks first)" placement="bottom">
       <span>
         <IconButton
+          aria-label="Abort mission"
           className={classes.stopBtn}
           size="small"
-          onClick={onStopMission}
-          disabled={!isRunning}
+          onClick={onAbortMission}
+          disabled={!canAbort}
         >
           <StopIcon sx={{ fontSize: 17 }} />
         </IconButton>

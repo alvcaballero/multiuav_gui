@@ -227,7 +227,8 @@ export class missionIncidents {
   static start(ctx, attributes) {
     if (tasks.get(ctx.deviceId)?.ctx.taskId === ctx.taskId) return this.update(ctx.deviceId, ctx);
     this.end(ctx.deviceId);
-    const entry = { ctx: { ...ctx }, conditions: new Map(), flew: false, progress: null };
+    // Tracking that starts past the first waypoint (a server restart) is of a vehicle already flying
+    const entry = { ctx: { ...ctx }, conditions: new Map(), flew: ctx.currentWp > 0, progress: null };
     tasks.set(ctx.deviceId, entry);
     if (attributes?.failsafe === true) set(entry, 'FAILSAFE', true, config.clock());
   }
@@ -295,7 +296,9 @@ export class missionIncidents {
     const { currentWp, totalWp } = entry.ctx;
     const seen = new Set(anomalies);
 
-    if (attributes.flightPhase === FLIGHT_PHASE.IN_AIR || currentWp > 0) entry.flew = true;
+    // A first waypoint on the takeoff point counts as reached on the ground: the waypoint only tells for a vehicle that
+    // does not report its phase.
+    if (known(attributes.flightPhase) ? attributes.flightPhase === FLIGHT_PHASE.IN_AIR : currentWp > 0) entry.flew = true;
     // Before the first takeoff, at the end of the route and once aborted, being disarmed, landed or landing is normal
     const normal =
       !entry.flew ||

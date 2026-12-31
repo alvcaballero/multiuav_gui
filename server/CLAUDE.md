@@ -308,7 +308,7 @@ validation (pure functions, tested in `test/mission/test-task-graph.js`).
   the GCS did not see that waypoint reached. `target_id` never reaches the vehicle encoders. The builtin planner sets
   it (the request item's `target_id`, else `g<group>-p<point>`, `g<group>` for an area); Smart-Flies does not say which
   target a waypoint is for, so it is absent. A relief mission links back with `Mission.parentMissionId` /
-  `relation: 'relief'`; the coverage of the parent does not yet add what the relief flew.
+  `relation: 'relief'`, and its coverage adds what the relief flew.
 - **`params.mode_speed` is the ONE switch of per-waypoint speed**, stored in the mission: 1 (`SPEED_MODE_WAYPOINT`)
   flies each `wp.speed`; 0 (`SPEED_MODE_IDLE`) **and absent** (the catalog default) fly the whole route at `idle_vel`,
   every `wp.speed` ignored. `max_vel` stays the ceiling in both (validation, and DJI V2's `max_flight_speed`). Every
@@ -521,7 +521,8 @@ its dependents are skipped instead of waiting forever.
 - **Relief** (`missionRelief.js` + `reliefRoute.js`, tests `test-mission-failure.js`, `test-relief-route.js`):
   `POST /missions/tasks/:id/relief/proposal {deviceId?, includeUnproven?}` stores a NEW plan with what is left (plus the
   dependents it blocked); `…/relief/launch {planId, confirmFailedUnknown?}` flies exactly that one, after preflight and
-  separation against what is still in the air, as a mission with `relation: 'relief'`. Moved tasks are `skipped` in the
+  separation against what is still in the air, as a mission with `relation: 'relief'`. Without `deviceId` it takes the
+  nearest eligible one, never the one that failed (a person may still pick it, with a warning). Moved tasks are `skipped` in the
   parent, whose coverage adds what the relief flew (`plan.relief.tasks` maps waypoints back).
 - Every read-decide-dispatch runs in a **per-mission serialized queue**: that, not a DB
   claim, is what prevents a child from being dispatched twice when two parents complete

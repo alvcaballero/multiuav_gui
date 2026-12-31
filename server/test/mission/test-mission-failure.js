@@ -406,6 +406,16 @@ describe('relief', () => {
     assert.ok((await missionRelief.launch(tasks[0].id, { planId, confirmFailedUnknown: true })).missionId);
   });
 
+  test('the vehicle that failed is never chosen by itself, and has a warning when a person asks for it', async () => {
+    const { tasks, spare, a } = await failed();
+    await land(a.id);
+    const proposal = await missionRelief.propose(tasks[0].id);
+    assert.equal(proposal.candidates.find((c) => c.deviceId === a.id).eligible, true, 'nearer and free');
+    assert.equal(proposal.device.id, spare.id);
+    const same = await missionRelief.propose(tasks[0].id, { deviceId: a.id });
+    assert.ok(same.problems.some((p) => p.code === 'same_vehicle' && p.level === 'warning'));
+  });
+
   test('says why each device cannot, and refuses a task that did not fail', async () => {
     const { tasks, spare } = await failed();
     await tell(spare.id, { batteryLevel: 5 });

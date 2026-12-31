@@ -158,6 +158,16 @@ describe('missionIncidents: normal at takeoff and at the end', () => {
     assert.deepEqual(log(), []);
   });
 
+  test('a first waypoint reached while still on the ground is not a flight', () => {
+    start({ currentWp: 0 });
+    missionIncidents.update(DEVICE, { currentWp: 1, totalWp: 5 });
+    fly(5, ['DISARMED', 'ON_GROUND'], { attributes: grounded });
+    assert.deepEqual(log(), []);
+    see([]);
+    fly(5, ['ON_GROUND'], { attributes: grounded });
+    assert.deepEqual(log(), ['ON_GROUND:raised']);
+  });
+
   test('the same after it flew is', () => {
     start({ currentWp: 0 });
     see([]);

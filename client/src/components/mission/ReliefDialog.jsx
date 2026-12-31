@@ -188,6 +188,12 @@ const ReliefDialog = ({ taskId, decisionId, deviceId: preferred, onClose }) => {
                 {p.message}
               </Alert>
             ))}
+            {!proposal.device &&
+              proposal.candidates.map((c) => (
+                <Typography key={c.deviceId} variant="caption" color="error">
+                  {`${c.name}: ${c.reason}`}
+                </Typography>
+              ))}
           </>
         )}
         {confirming && (
@@ -217,7 +223,8 @@ const ReliefDialog = ({ taskId, decisionId, deviceId: preferred, onClose }) => {
               variant="contained"
               color="error"
               disabled={!launchable || (proposal.needsConfirmation && !confirmUnknown)}
-              onClick={launch}
+              // It takes the place of "Launch relief…": the second click of a double click must not take off.
+              onClick={(e) => e.detail < 2 && launch()}
             >
               {`Take off ${proposal.device?.name}`}
             </Button>

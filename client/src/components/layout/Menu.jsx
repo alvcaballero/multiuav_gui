@@ -6,12 +6,8 @@ import { makeStyles } from 'tss-react/mui';
 import { map } from '../../map/core/mapInstance';
 import { usePreference } from '../../common/util/preferences';
 import { useMissionFile } from '../../common/util/useMissionFile';
-import {
-  commandStopMission,
-  commandPauseMission,
-  commandResumeMission,
-} from '../../common/util/fetchs';
-import { useCatchCallback } from '../../reactHelper';
+import { missionActions as supervisionOrders } from '../../common/util/supervisionRules';
+import { requestOrder } from '../mission/supervisionRequests';
 import { missionActions, sessionActions, getCommandBlock, schedulesActions } from '../../store';
 import { isWaitingForPerson, screenPlanBlock } from '../../common/util/scheduleRules';
 import LaunchConfirm from '../schedule/LaunchConfirm';
@@ -198,18 +194,19 @@ const MenuComponent = () => {
     loading: loadingMission,
     lowBatteryDialog,
   } = useLoadMission();
-  const handleStopMission = useCatchCallback(
-    () => commandStopMission(store.getState().devices.items),
-    [store],
+  // The selected mission only, through the server: never a raw command to the whole fleet.
+  const orderSelected = useCallback(
+    (order) => {
+      const { items, selectedMissionId: id } = store.getState().activeMissions;
+      if (!items[id]) return;
+      const { resumes } = supervisionOrders(items[id]);
+      requestOrder({ scope: 'mission', id, order, resumes }, dispatch);
+    },
+    [store, dispatch],
   );
-  const handlePauseMission = useCatchCallback(
-    () => commandPauseMission(store.getState().devices.items),
-    [store],
-  );
-  const handleResumeMission = useCatchCallback(
-    () => commandResumeMission(store.getState().devices.items),
-    [store],
-  );
+  const handleAbortMission = useCallback(() => orderSelected('abort'), [orderSelected]);
+  const handlePauseMission = useCallback(() => orderSelected('pause'), [orderSelected]);
+  const handleResumeMission = useCallback(() => orderSelected('resume'), [orderSelected]);
 
   const hasMission = Boolean(missionName && missionName !== NO_PLAN_NAME);
 
@@ -217,7 +214,7 @@ const MenuComponent = () => {
   // the controls stay meaningful when nothing is explicitly selected.
   const selectedMission = selectedMissionId != null ? activeMissions[selectedMissionId] : null;
   const currentStatus = selectedMission?.status ?? null;
-  const isRunning = currentStatus === 'running';
+  const orders = selectedMission ? supervisionOrders(selectedMission) : null;
   const wpProgress = missionWpProgress(selectedMission);
 
   const [eventsLastSeen, setEventsLastSeen] = useState(() => Date.now());
@@ -313,7 +310,9 @@ const MenuComponent = () => {
         is3D={is3D}
         hasMission={hasMission}
         loadingMission={loadingMission}
-        isRunning={isRunning}
+        canPause={Boolean(orders?.pause)}
+        canResume={Boolean(orders?.resume)}
+        canAbort={Boolean(orders?.abort)}
         unseenErrorsCount={unseenErrors.length}
         unseenMissionsCount={unseenMissions.length}
         waitingCount={waitingCount}
@@ -331,7 +330,7 @@ const MenuComponent = () => {
         onNavigateSchedules={() => navigate('/schedules')}
         onPauseMission={handlePauseMission}
         onResumeMission={handleResumeMission}
-        onStopMission={handleStopMission}
+        onAbortMission={handleAbortMission}
         onNavigatePlanning={navigateToPlanning}
         onNavigateMission={navigateToMission}
         onToggleView={toggleView}

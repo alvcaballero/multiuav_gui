@@ -80,7 +80,10 @@ const SocketController = () => {
         new Audio(alarm).play();
       }
       events.forEach((event) => {
-        enqueueSnackbar(event.attributes.message ? event.attributes.message : 'unknow error', {
+        const message = event.attributes.message || 'unknow error';
+        const who =
+          event.type === 'mission_incident' && store.getState().devices.items[event.deviceId]?.name;
+        enqueueSnackbar(who ? `${who}: ${message}` : message, {
           variant: eventSeverity(event.type),
           autoHideDuration: 3000,
           persist: false,

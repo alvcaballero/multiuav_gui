@@ -68,6 +68,12 @@ const { reducer: supervisionReducer, actions: supervisionActions } = createSlice
     dismissOrder(state, { payload }) {
       delete state.orders[payload];
     },
+    // A confirmed order is old news soon, and next to a later state it misleads. Newer orders stay.
+    expireOrder(state, { payload: requestId }) {
+      for (const [key, entry] of Object.entries(state.orders)) {
+        if (entry.requestId === requestId) delete state.orders[key];
+      }
+    },
     openDialog(state, { payload }) {
       state.dialog = payload;
     },

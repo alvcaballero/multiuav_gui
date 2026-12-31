@@ -4,12 +4,10 @@
 Objetivo: que un agente vigile la misión como un operador, y que la GCS sepa pausar, reanudar, abortar y completar lo que un robot dejó pendiente.
 Principio: autopiloto (failsafe) → reglas de la GCS (~1 s) → agente (casos ambiguos) → operador (aprueba lo riesgoso). El LLM nunca está en el lazo de seguridad.
 
-## Qué falta hoy (leído en el código, sin ejecutar)
-- `cancelMission` responde 409 con tareas en vuelo; nadie envía `stopMission` ni `cancelMission` a la máquina de estados.
-- Un RTL a mitad de misión puede dejar la tarea abierta: `missionLanding.js` exige haber alcanzado el último waypoint.
-- Con `battery_low` se cierra la tarea, pero al dron no se le ordena nada.
-- Las anomalías de `missionSignals.js` solo van por WebSocket; el failsafe no genera evento; muchos eventos no llevan `missionId`.
-- El `monitor` de eve es un cascarón: 3 tools de lectura, instrucciones de plantilla y nada que lo despierte.
+## Estado
+- Las 7 fases están escritas, con tests y probadas en el navegador con drones simulados.
+- **Nada se probó en SITL, con hardware ni con el agente en vivo**: es lo que falta para cerrar el plan (sección Pruebas).
+- El monitor arranca en modo sombra. Lo pendiente de cada parte está en `TODO.md`.
 
 ## Fases
 1. **Pause, resume y abort**, por robot (`/missions/tasks/:id/...`) y por misión (`/missions/:id/...`).

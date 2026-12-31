@@ -373,7 +373,8 @@ them — see `server/CLAUDE.md` › Mission Planning System). The client side:
   task or mission while its vehicle reports armed or airborne (the server may still refuse). `SupervisionHost`, once in
   `App.jsx`: `DecisionPanel` (pending `missionDecision`, floating, not modal, under popovers) and the confirm, relief
   (launch behind its own confirmation) and obstacle dialogs. Incidents come from `mission_incident` Events, seeded from
-  `/status` on every socket connection. No request here has a client timeout.
+  `/status` on every socket connection. No request here has a client timeout. The toolbar's pause / resume / abort are
+  the same mission orders on the SELECTED mission: never send raw Pause/Resume/StopMission commands to the fleet.
 - **A mission waiting for its command** (`WaitingMission`, in the tracking panel): its expiry (`expiresAt`), Cancel, and
   Extend in the last 5 minutes. The store keeps `planId`, `expiresAt` and `errorMessage` of each mission.
 - **Launch and Schedules** (`components/schedule/`, `pages/SchedulesPage.jsx` at `/schedules`, pure rules in

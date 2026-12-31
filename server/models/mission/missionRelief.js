@@ -308,7 +308,7 @@ export class missionRelief {
   /**
    * Stores a relief plan and says what it found. Launches nothing.
    * @param {number} taskId the failed task
-   * @param {{ deviceId?: number, includeUnproven?: boolean }} [options] without a device: the nearest eligible one
+   * @param {{ deviceId?: number, includeUnproven?: boolean }} [options] without a device: the nearest eligible one, never the one that failed
    */
   static async propose(taskId, { deviceId, includeUnproven = false } = {}) {
     const context = await this._context(taskId);
@@ -335,9 +335,16 @@ export class missionRelief {
     const chosen =
       deviceId != null
         ? evaluated.find((c) => c.device.id === Number(deviceId))
-        : evaluated.filter((c) => c.eligible).sort((a, b) => a.distance - b.distance)[0];
+        : // Never the one that failed: only a person may say it is fit to fly again.
+          evaluated
+            .filter((c) => c.eligible && c.device.id !== task.deviceId)
+            .sort((a, b) => a.distance - b.distance)[0];
 
     const problems = [...issues, ...(chosen?.problems ?? [])];
+    if (chosen?.device.id === task.deviceId) {
+      const message = `${chosen.device.name} is the vehicle that failed (${task.errorMessage ?? 'no reason given'}): check it first`;
+      problems.push(warning('same_vehicle', chosen.device.name, message));
+    }
     if (chosen && !chosen.data) problems.push(error('device', chosen.device.name, chosen.reason));
     const needsConfirmation = !failedVehicle.known && chosen?.device.id !== task.deviceId;
     if (needsConfirmation) {
