@@ -23,7 +23,6 @@ activos: `docs/plans/`.
 
 ## Server — Misiones
 
-- [ ] **Geofences no-fly** (2D, cualquier altura): validador, preflight y planners (hoy se dibujan y avisan al entrar o salir)
 - [ ] **ExtApp (acordar)**: lat/lon cruzadas en `/drones/mission/start`; no se le avisa de error, rechazo ni vencimiento; sin reintento; `all ok` a lo rechazado
 - [ ] **Schedules**: volar `autoLaunch`, replan y aprobación; `far` no se puede saltar; un plan lanzado a mano sale `manual`
 - [ ] **Velocidad por waypoint en el M300**: medir qué tramo controla y confirmar `use_local_cruise_vel`
@@ -85,3 +84,7 @@ activos: `docs/plans/`.
 ## BAJO — sin unidad que lo use todavía
 
 - [ ] ArduPlane, VTOL por ROS, USV/UGV (`flightPhase`, MAVLink sin takeoff), cooperación UAV↔USV
+
+## Desarrollo a futuro — decidido no trabajarlo ahora
+
+- [ ] **Geofences no-fly** (2D, cualquier altura): validador, preflight y planners (hoy se dibujan y avisan al entrar o salir)
