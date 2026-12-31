@@ -204,8 +204,10 @@ export const ChatTurnDeadlineMs = positiveMs('CHAT_TURN_DEADLINE_MS', 600_000, {
 // explicit list of the tools that move a real aircraft.
 export const TOOL_APPROVAL_REQUIRED = (
   process.env.TOOL_APPROVAL_REQUIRED ??
-  // Pausing is not here: it only stops, and the monitor may need it at once.
-  'load_mission_to_uav,start_mission,request_mission,resume_mission,abort_mission,resume_task,abort_task'
+  // Pausing is not here: it only stops, and the monitor may need it at once. Nor waiting at an obstacle or
+  // proposing a relief: they move nothing. answer_failure_decision is here because one answer is abort_all.
+  'load_mission_to_uav,start_mission,request_mission,resume_mission,abort_mission,resume_task,abort_task,' +
+    'execute_obstacle_manoeuvre,launch_relief,answer_failure_decision'
 )
   .split(',')
   .map((name) => name.trim())
@@ -309,7 +311,8 @@ export const MANOEUVRE_LIMITS = Object.freeze({
   obstacleClearanceM: Number(process.env.MANOEUVRE_OBSTACLE_CLEARANCE_M) || 3, // to catalog obstacles
   maxAttempts: Number(process.env.MANOEUVRE_MAX_ATTEMPTS) || 4, // per block (task + waypoint)
   stillMs: Number(process.env.MANOEUVRE_STILL_MS) || 3000, // stopped this long = holding
-  proposalTtlMs: Number(process.env.MANOEUVRE_PROPOSAL_TTL_MS) || 30000,
+  // Time for a person to approve. Not what keeps it safe: everything is checked again right before the order.
+  proposalTtlMs: Number(process.env.MANOEUVRE_PROPOSAL_TTL_MS) || 120000,
   timeoutMs: Number(process.env.MANOEUVRE_TIMEOUT_MS) || 20000, // to reach the target
   waitMs: Number(process.env.MANOEUVRE_WAIT_MS) || 15000, // the `wait` manoeuvre
   lidarWaitMs: Number(process.env.MANOEUVRE_LIDAR_WAIT_MS) || 1500,
