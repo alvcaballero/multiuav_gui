@@ -36,6 +36,7 @@ const VOLATILE_HYDRATE_KEYS = [
   'obstacle_info',
   'obstacleAt',
   'batteryAt',
+  'trajectory',
 ];
 
 // Patch keys the server itself writes (mission reset, "set home"): a patch with nothing else is not telemetry.

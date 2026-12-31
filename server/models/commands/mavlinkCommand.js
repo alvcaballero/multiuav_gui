@@ -126,7 +126,7 @@ function px4Command(type, attributes, position) {
       const t = relativeTarget(position, attributes);
       return int(MAV_CMD.DO_REPOSITION, {
         frame: MAV_FRAME_GLOBAL,
-        params: [REPOSITION_DEFAULT_SPEED, REPOSITION_CHANGE_MODE, 0, t.yaw], // yaw in rad (see header)
+        params: [attributes.speed ?? REPOSITION_DEFAULT_SPEED, REPOSITION_CHANGE_MODE, 0, t.yaw], // yaw in rad (see header)
         lat: t.latitude,
         lon: t.longitude,
         alt: t.altitude,
@@ -187,7 +187,7 @@ function ardupilotCommand(type, attributes, position) {
       const t = relativeTarget(position, attributes);
       const reposition = int(MAV_CMD.DO_REPOSITION, {
         frame: MAV_FRAME_GLOBAL,
-        params: [REPOSITION_DEFAULT_SPEED, REPOSITION_CHANGE_MODE, 0, NaN],
+        params: [attributes.speed ?? REPOSITION_DEFAULT_SPEED, REPOSITION_CHANGE_MODE, 0, NaN],
         lat: t.latitude,
         lon: t.longitude,
         alt: t.altitude,

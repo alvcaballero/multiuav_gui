@@ -14,6 +14,8 @@ export const createMissionRouter = () => {
   missionRouter.post('/tasks/:id/pause', missionController.pauseTask);
   missionRouter.post('/tasks/:id/resume', missionController.resumeTask);
   missionRouter.post('/tasks/:id/abort', missionController.abortTask);
+  missionRouter.get('/tasks/:id/obstacle-context', missionController.getObstacleContext);
+  missionRouter.post('/tasks/:id/obstacle-manoeuvre', missionController.obstacleManoeuvre);
   missionRouter.post('/:id/pause', missionController.pauseMission);
   missionRouter.post('/:id/resume', missionController.resumeMission);
   missionRouter.post('/:id/abort', missionController.abortMission);

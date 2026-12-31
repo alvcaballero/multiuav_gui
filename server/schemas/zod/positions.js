@@ -31,12 +31,19 @@ export const ObstacleInfoSchema = z.object({
 
 const NO_DATA = [null, null, null, null, null, null];
 
+export const TRAJECTORY_MAX_POINTS = 100;
+export const PlannedTrajectorySchema = z.object({
+  frame: z.string(), // the frame the robot publishes it in; points are not converted
+  points: z.array(z.tuple([z.number(), z.number(), z.number()])).max(TRAJECTORY_MAX_POINTS + 1),
+});
+
 export const PositionAttributesSchema = z.object({
   batteryLevel: z.number().nullable().default(null),
   gimbal: z.array(z.number().nullable()).nullable().default(null),
   obstacle_info: z.array(z.number().nullable()).default(NO_DATA),
   obstacleAt: z.array(z.number().nullable()).default(NO_DATA), // server ms of each reading
   batteryAt: z.number().optional(),
+  trajectory: PlannedTrajectorySchema.extend({ at: z.number() }).optional(),
   takeoff_height: z.number().default(400),
   wp_reached: z.number().nullable().default(null),
   armState: ARM_STATE.default(ARM.UNKNOWN),

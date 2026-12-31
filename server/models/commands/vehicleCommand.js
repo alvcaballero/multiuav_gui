@@ -171,7 +171,7 @@ export function buildVehicleCommand({ type, attributes = {}, position }) {
       requirePosition(position, type);
       const target = relativeTarget(position, attributes);
       return vehicleMessage(VEHICLE_CMD.VEHICLE_CMD_DO_REPOSITION, {
-        param1: -1, // default ground speed
+        param1: attributes.speed ?? -1, // -1 = default ground speed
         param2: REPOSITION_CHANGE_MODE,
         param4: target.yaw,
         param5: target.latitude,

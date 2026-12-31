@@ -71,6 +71,12 @@ obstacle_sensing:
   label: 'Obstacle sensing'
   slots: [obstacle_info]
 
+# Declared by no interface nor model yet: a robot that publishes what its avoidance plans needs both.
+onboard_trajectory:
+  label: 'Onboard trajectory'
+  description: 'Publishes the trajectory it computes on board'
+  slots: [planned_trajectory]
+
 threat_detection:
   label: 'Threat detection'
   description: 'Reports threats and takes their confirmation / defuse'

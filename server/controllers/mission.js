@@ -4,6 +4,7 @@ import { taskDispatcher } from '../models/mission/taskDispatcher.js';
 import { missionControl } from '../models/mission/missionControl.js';
 import { missionStatusModel } from '../models/mission/missionStatus.js';
 import { missionRecords, assessmentSchema } from '../models/mission/missionRecords.js';
+import { obstacleAssist } from '../models/mission/obstacleAssist.js';
 import { missionPlanModel } from '../models/mission/missionPlan.js';
 import { missionRequestModel } from '../models/mission/missionRequest.js';
 import { missionScheduler } from '../models/mission/missionScheduler.js';
@@ -389,6 +390,12 @@ class missionController {
     }
     return answer(res, 'addAssessment', req.params.id, (id) => missionRecords.addAssessment(id, parsed.data));
   };
+
+  // A vehicle stopped by an obstacle (models/mission/obstacleAssist.js).
+  static getObstacleContext = (req, res) =>
+    answer(res, 'getObstacleContext', req.params.id, (id) => obstacleAssist.context(id));
+  static obstacleManoeuvre = (req, res) =>
+    answer(res, 'obstacleManoeuvre', req.params.id, (id) => obstacleAssist.execute(id, req.body));
 
   static cancelMission = (req, res) =>
     answer(res, 'cancelMission', req.params.id, (id) => missionModel.cancelMission(id));

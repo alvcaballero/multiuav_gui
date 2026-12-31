@@ -560,6 +560,20 @@ its dependents are skipped instead of waiting forever.
   - Pause warns and resume refuses (409 `RESUME_REFUSED`) on separation: horizontal only, a stopped device against
     what the others have left to fly (10 m). Resume also asks for online, fresh telemetry, armed, battery.
   - A pause or resume from the RC is followed from telemetry. A restart leaves no `controlState`.
+- **Obstacle assistance** (`obstacleAssist.js`; pure checks `obstacleManoeuvres.js`, geometry and frames
+  `obstacleGeometry.js`; tests `test-obstacle-*.js`): `GET /missions/tasks/:id/obstacle-context` and
+  `POST .../obstacle-manoeuvre` `{ manoeuvreId, resume? }`. Nobody pilots: `wait`, `climb`, `sidestep_left|right`,
+  `abort` (`skip_waypoint` is always refused: no command for it). Env `MANOEUVRE_*` (`config.js`).
+  - Only for a task with an `OBSTACLE_BLOCKED` block at its current waypoint. A move needs an armed multirotor in the
+    air, stopped, with fresh telemetry and a fresh sensor on that side. Never backwards nor down.
+  - 409 `PROPOSAL_UNKNOWN` | `PROPOSAL_EXPIRED` | `REFUSED` | `EXHAUSTED` | `BUSY` | `CHANGED`. A move holds the
+    task first (`controlState: paused`), sends one `MoveRelative`, confirms by telemetry and holds it on a silent
+    sensor or timeout. Operator orders cancel it (`missionControl.orderListeners`) and are sent after it
+    (`busyDevices`).
+  - **PX4 over ROS 2 cannot resume after it** (no resume command; `DO_REPOSITION` leaves offboard). The autopilot flies
+    the move: an avoidance that runs in the offboard program does not act during it. Not tried in SITL.
+  - Attempts per block are in memory. Hooks: `onAttemptsExhausted`, `onNotResumable`.
+  - Slot `planned_trajectory` (`nav_msgs/Path`, capability `onboard_trajectory`): no interface declares it yet.
 - Full XState definition: states `LoadMission`, `Commadmission`, `RunningMission`,
   `DecideDownload`, `UAVDownloadFiles`, `DownloadFailed`, `FinishWithoutDownload`, `DownloadFilesGCS`,
   `resetUAV`, `return2home`, `stopMission`, `END` — not a simple linear pipeline.

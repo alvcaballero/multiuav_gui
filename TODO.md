@@ -25,6 +25,8 @@ activos: `docs/plans/`.
 
 - [ ] **Supervisión de misiones, fallos y relevo**: plan activo en `docs/plans/mission-supervision.md`
 - [ ] **Monitor (fase 6)**: probarlo en vivo (eve + MCP + SITL), aviso en la UI de una aprobación suya, comparar `agent_assessment` con `mission_order`
+- [ ] **Obstáculos, probar en SITL** (`px4_ros2`): si `DO_REPOSITION` saca al nodo offboard, si éste retoma solo, y si su evitación sigue actuando
+- [ ] **Obstáculos, falta**: `on_failure` en `onAttemptsExhausted`, resto de la ruta como plan nuevo (`onNotResumable`), saltar waypoint (sin comando), tools MCP
 - [ ] **ExtApp (acordar)**: lat/lon cruzadas en `/drones/mission/start`; no se le avisa de error, rechazo ni vencimiento; sin reintento; `all ok` a lo rechazado
 - [ ] **Schedules**: volar `autoLaunch`, replan y aprobación; `far` no se puede saltar; un plan lanzado a mano sale `manual`
 - [ ] **Velocidad por waypoint en el M300**: medir qué tramo controla y confirmar `use_local_cruise_vel`
@@ -41,7 +43,7 @@ activos: `docs/plans/`.
 ## Server — Comandos, chat, comunicaciones
 
 - [ ] **Gimbal DJI**: verificar ejes en OSDK y si el comando psdk sale espejado (probar antes de tocar)
-- [ ] **Commands**: límites de Takeoff y MoveRelative, límites de gimbal en el cliente, params `SUPUESTO` contra los .srv
+- [ ] **Commands**: límites de Takeoff, límites de gimbal en el cliente, params `SUPUESTO` contra los .srv
 - [ ] **Preconditions por estado** (Arm, Takeoff)
 - [ ] **Chat**: probar fallos reales de MCP y proveedor; sellar planes sin `inject`; errores del LLM por tipo; turnos tras reinicio
 - [ ] **MQTT con broker y dron reales**: LWT, comando PX4 de punta a punta, heartbeat de GCS

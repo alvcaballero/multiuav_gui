@@ -69,6 +69,8 @@ export const SubscriberKey = Object.freeze({
   // A 3D lidar's point cloud. `on_demand` in the interface: it is opened for a viewer (models/lidar/),
   // never with the device.
   LIDAR_3D_POINTS: 'lidar_3d_points',
+  // The trajectory the robot computes on board. No interface publishes one yet.
+  PLANNED_TRAJECTORY: 'planned_trajectory',
 });
 
 // subscriberKey → { decoded }. Indexado por SubscriberKey (el enum es la fuente de
@@ -102,6 +104,7 @@ export const SUBSCRIBER_CATALOG = {
   [SubscriberKey.HOME_POSITION]: { decoded: true },
   [SubscriberKey.GPS]: { decoded: true },
   [SubscriberKey.RADIO_STATUS]: { decoded: true },
+  [SubscriberKey.PLANNED_TRAJECTORY]: { decoded: true },
   [SubscriberKey.LIDAR_3D_POINTS]: { decoded: false }, // ignore() en msgDecode.js: lo consume models/lidar, no el decode
   // Válidos/suscribibles pero sin decodificador (deshabilitados o de ciclo action).
   [SubscriberKey.HEIGHT_ABOVE_TAKEOFF]: { decoded: false }, // ignore() en msgDecode.js
