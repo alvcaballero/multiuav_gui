@@ -76,10 +76,24 @@ activos: `docs/plans/`.
 
 ## Pruebas en SITL / hardware
 
-- [ ] Latencia y escalabilidad con 1–8 UAVs
 - [ ] PX4: gimbal (yaw, cuaternión, manager v2), pausa/resume, `stay` en ala fija; MQTT de punta a punta
 - [ ] DJI: gimbal absoluto, `wp_reached` en CATEC/DJI, estado y eventos WaypointV2 por PSDK
 - [ ] `/get_plan` de `planning.js`: confirmar la referencia de altura
+
+### Pruebas para la tesis
+
+- [ ] **Escalabilidad y latencia de la GCS en SITL (Cap. 3, T10)**: medir latencia de telemetría, RTT de comandos y CPU/RAM del servidor escalando 1–8+ UAVs
+- [ ] **Misión heterogénea con grafo de tareas (Cap. 3/7, T8)**: ejecutar en Gazebo/SITL una misión coordinada USV + UAV con `depends_on` (AEROSUB) verificando una sola tarea activa por vehículo
+- [ ] **Pérdida y recuperación de enlace (Cap. 3/7)**: probar en SITL desconexión GCS–UAV y GCS–CC durante misión precargada (continuación autónoma, pausa de telemetría, timeout y aviso al CC)
+- [ ] **Pruebas de propiedades del gate 4D (Cap. 4, T2b–T2e)**: contrastar `collisionDetector.js` con miles de pares de tramos y obstáculos (cilindro/prisma/OBB) frente a la forma cerrada y la cota de discretización (0 falsos negativos)
+- [ ] **Escalabilidad, ablación y cruce VRP del gate (Cap. 4, T2/T0)**: curvas de tiempo de `validate_mission` frente a UAVs/tramos/obstáculos, ablación frente al gate sin energía ni cota, y validación de las misiones VRP guardadas
+- [ ] **Flujo de punta a punta bajo `eve` (Cap. 5, T6)**: probar en vivo operador → `planner`/`planner_sandbox`/`planner_tools` → aprobación de vuelo → gate → plan mostrado y cargado en la GCS
+- [ ] **Banco T12 y escalabilidad LLM (Cap. 5, T0/T1b/T6/T7)**: lanzar tandas reproducibles (tag, hash de prompt, `mip_config`, ≥2 LLMs) para P-plan/P-tools/P-code/P-spec y pruebas de 8/16/24/32 torres
+- [ ] **Degradación ante fallo de LLM/MCP (Cap. 5)**: provocar fallos reales, timeouts o salidas inválidas del proveedor o `mcp_server` y medir el tiempo de degradación segura al operador o a reglas rápidas (sin colgar la GCS)
+- [ ] **Desconflicto estratégico 4D (Cap. 6, T15)**: medir en simulación reservas de espacio-tiempo (retardo vs. retardo + altura vs. sin desconflicto/prioridad fija): tiempo de cómputo y 0 conflictos residuales
+- [ ] **Eventos en vuelo y replanificación residual (Cap. 6, T13b/T14)**: inyectar en SITL UAV caído, batería baja, tarea nueva del CC y cambio de objetivo; medir % resuelto sin LLM, tiempo de recuperación, chequeo de frescura del estado y misión completada frente a replanificar desde cero
+- [ ] **Evitación reactiva a bordo (DWA) con la GCS en SITL (Cap. 7, T3/T16)**: medir por UAV contra obstáculos no mapeados (cuasi-colisiones, desvío, sobrecoste) y, al existir T16, el gancho parar-y-consultar en inspección frente a tránsito y timeout sin operador
+- [ ] **Validación integrada SITL y campo (Cap. 7, T8/T9)**: flujo completo NL → gate → ejecución multi-UAV (y USV+UAV si hay campaña AEROSUB) en SITL y vuelo real, midiendo la brecha simulación-realidad (latencias, error de seguimiento ε, consumo real de batería)
 
 ## BAJO — sin unidad que lo use todavía
 
