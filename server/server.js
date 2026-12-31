@@ -57,6 +57,7 @@ import { missionWpTracking } from './models/mission/missionWpTracking.js';
 import { taskDispatcher } from './models/mission/taskDispatcher.js';
 import { missionSMModel } from './models/mission/missionSM.js';
 import { missionLanding } from './models/mission/missionLanding.js';
+import { missionControl } from './models/mission/missionControl.js';
 import { missionScheduler } from './models/mission/missionScheduler.js';
 import { plannersRegistry } from './models/planners/plannersRegistry.js';
 
@@ -232,6 +233,8 @@ missionSMModel.init();
 
 // A vehicle that landed and disarmed after its last waypoint has finished its task, whether it says so or not.
 missionLanding.init();
+// Pause / resume / abort: confirms each order by telemetry.
+missionControl.init();
 
 // What happens by the clock: a loaded mission nobody commands expires (see missionScheduler.js).
 missionScheduler.start();

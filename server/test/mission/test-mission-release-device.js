@@ -88,14 +88,22 @@ describe('a vehicle that lands without saying it finished', () => {
     assert.equal(free(deviceId), false);
   });
 
-  test('is not released when it disarms before its last waypoint', async () => {
-    const { deviceId } = await fly();
+  // An RTL mid-route used to leave the task open and the device busy for ever.
+  test('that disarms before its last waypoint closes the task as ERROR and frees the device', async () => {
+    const edits = [];
+    missionController.editTask = async (task) => edits.push(task);
+    const { deviceId, taskId } = await fly();
     arm.set(deviceId, ARM_STATE.ARMED);
     await missionLanding.check(deviceId, 0);
     arm.set(deviceId, ARM_STATE.DISARMED);
     await missionLanding.check(deviceId, 1);
-    assert.equal(await missionLanding.check(deviceId, 10 * LANDED_SETTLE_MS), false);
-    assert.equal(free(deviceId), false);
+    assert.equal(free(deviceId), false, 'not before it has stayed down');
+    assert.equal(await missionLanding.check(deviceId, 10 * LANDED_SETTLE_MS), true);
+    assert.ok(await until(() => free(deviceId)));
+    assert.equal(edits[0].id, taskId);
+    assert.equal(edits[0].status, T.ERROR);
+    assert.match(edits[0].errorMessage, /landed before finishing/);
+    assert.deepEqual(log, [], 'a cut route downloads nothing');
   });
 
   test('changes nothing for one that did say it', async () => {

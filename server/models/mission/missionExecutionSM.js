@@ -48,6 +48,8 @@ const LoadMissionSM = async (context) => {
 const CommandMissionSM = async (context) => {
   logger.info('service command mission');
   sleep(2000);
+  // Paused or aborted while it was being loaded: it must not take off. The actor is gone, nothing else to do.
+  if (await missionController.holdLaunch(context.taskId)) return { state: 'held' };
   let response = await commandsController.sendCommandDevice({
     deviceId: context.uavId,
     type: CommandType.COMMAND_MISSION,
@@ -305,9 +307,11 @@ export const deviceSM = createMachine(
           onError: [{ target: 'END' }],
         },
       },
+      // Aborted: the device stays busy until it is down. A cut route downloads nothing, like DeviceStopped.
       return2home: {
         on: {
-          landing: { target: 'DecideDownload' },
+          landing: { target: 'DeviceStopped', actions: assign({ stop: ({ event }) => event.value }) },
+          abortFailed: { target: 'RunningMission' },
         },
       },
       stopMission: {

@@ -69,6 +69,15 @@ const MissionSchema = {
     type: DataTypes.DATE,
     allowNull: true,
   },
+  // CONTROL_STATE (config/status.js) of an order on the whole mission; nothing new takes off while it is set.
+  controlState: {
+    type: DataTypes.STRING,
+    allowNull: true,
+  },
+  controlMessage: {
+    type: DataTypes.STRING,
+    allowNull: true,
+  },
   // The operator's "take off anyway" given when it was loaded: the command's preflight respects it.
   allowLowBattery: {
     type: DataTypes.BOOLEAN,

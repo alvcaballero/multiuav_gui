@@ -6,7 +6,8 @@ import { devicesController } from '../../controllers/devices.js';
 import { missionModel } from './mission.js';
 import { missionSMModel } from './missionSM.js';
 
-// The end of a task as the GCS sees it: its last waypoint reached and the vehicle, which flew, disarmed. Some vehicles
+// The end of a task as the GCS sees it: the vehicle, which flew, disarmed. After its last waypoint it completed; before
+// it (an RTL or a landing mid-route) it is an ERROR, or CANCELLED when the operator aborted it. Some vehicles
 // say it themselves (`/GCS/GCSCommand`, MAVLink's own detection), but the PX4 offboard node never does, and a call can
 // be lost: without this the task waits in RunningMission and its device stays busy for the dispatcher until a restart.
 
@@ -51,12 +52,22 @@ export class missionLanding {
       return false;
     }
     // `flew`: a waypoint counts as reached whatever the height, so a task whose waypoints are all over the base has
-    // its last one "reached" before the vehicle even arms.
-    if (armState !== ARM_STATE.DISARMED || !watched.flew || !watched.lastWp) return false;
+    // its last one "reached" before the vehicle even arms. Aborted before it armed, disarmed is all there is to wait.
+    const aborted = missionSMModel.stateOf(watched.taskId) === 'return2home';
+    if (armState !== ARM_STATE.DISARMED || !(watched.flew || aborted)) return false;
     watched.disarmedAt ??= now;
     if (now - watched.disarmedAt < LANDED_SETTLE_MS) return false;
 
     _watched.delete(deviceId);
+    if (aborted) {
+      missionSMModel.abortLanded(watched.taskId, 'Aborted by the operator');
+      return true;
+    }
+    // No plan format has a landing in the middle of a route: down and disarmed before the end, it will not fly on.
+    if (!watched.lastWp) {
+      const message = 'The vehicle landed before finishing its route';
+      return missionSMModel.holdDeviceTask({ deviceId, message }) === watched.taskId;
+    }
     if (!missionSMModel.isTaskRunning(watched.taskId)) return false; // the vehicle said it first
     const device = await devicesController.getDevice(deviceId);
     if (!device) return false;

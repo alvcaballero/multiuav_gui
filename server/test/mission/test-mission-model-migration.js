@@ -31,7 +31,7 @@ async function oldDatabase(missions) {
   await db.sync();
   await db.query('DROP TABLE `Mission`');
   await db.query(
-    'CREATE TABLE `Mission` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `name` VARCHAR(255) NOT NULL, `planId` INTEGER REFERENCES `MissionPlan` (`id`), `trigger` VARCHAR(255), `uav` JSON, `status` VARCHAR(255) NOT NULL, `initTime` DATETIME NOT NULL, `endTime` DATETIME, "request" JSON, `results` JSON, `mission` JSON, `errorMessage` VARCHAR(255), `expiresAt` DATETIME, `allowLowBattery` BOOLEAN NOT NULL DEFAULT false, externalId INTEGER DEFAULT NULL)'
+    'CREATE TABLE `Mission` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `name` VARCHAR(255) NOT NULL, `planId` INTEGER REFERENCES `MissionPlan` (`id`), `trigger` VARCHAR(255), `uav` JSON, `status` VARCHAR(255) NOT NULL, `initTime` DATETIME NOT NULL, `endTime` DATETIME, "request" JSON, `results` JSON, `mission` JSON, `errorMessage` VARCHAR(255), `expiresAt` DATETIME, `allowLowBattery` BOOLEAN NOT NULL DEFAULT false, `controlState` TEXT, `controlMessage` TEXT, externalId INTEGER DEFAULT NULL)'
   );
   // As the server does before sync(): the columns added later to Mission.
   await migrateMissionCoverage(db, logger);

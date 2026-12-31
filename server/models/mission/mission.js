@@ -15,6 +15,7 @@ import {
   TASK_ACTIVE_STATUS,
   TASK_TERMINAL_STATUS,
   TASK_FAILED_STATUS,
+  CONTROL_STATE,
 } from '../../config/status.js';
 import { missionRequestModel } from './missionRequest.js';
 import { missionScheduleModel } from './missionSchedule.js';
@@ -203,7 +204,7 @@ export class missionModel {
     return task;
   }
 
-  static async editMission({ id, uav, status, initTime, endTime, results, errorMessage }) {
+  static async editMission({ id, uav, status, initTime, endTime, results, errorMessage, controlState, controlMessage }) {
     let myMission = await sequelize.models.Mission.findOne({ where: { id: id } });
     if (!myMission) {
       return null;
@@ -214,6 +215,8 @@ export class missionModel {
     if (endTime) myMission.endTime = endTime;
     if (results) myMission.results = results;
     if (errorMessage != null) myMission.errorMessage = errorMessage;
+    if (controlState !== undefined) myMission.controlState = controlState;
+    if (controlMessage !== undefined) myMission.controlMessage = controlMessage;
     await myMission.save();
     this._emitMissionUpdated(myMission);
     return myMission;
@@ -233,6 +236,8 @@ export class missionModel {
       waitState,
       takeoffAt,
       autoTakeoff,
+      controlState,
+      controlMessage,
     },
     signals = {}
   ) {
@@ -240,6 +245,17 @@ export class missionModel {
     if (!task) {
       return null;
     }
+    // An aborted task makes no more progress: a return path over its last waypoint must not complete it (that would
+    // launch its dependents). It closes when it lands.
+    if (task.controlState === CONTROL_STATE.ABORTING && [TASK_STATUS.RUNNING, TASK_STATUS.COMPLETED].includes(status)) {
+      [status, currentWp, wpReachedAt, endTime] = [undefined, undefined, undefined, undefined];
+    }
+    // A task that will not fly again holds no order.
+    if (TASK_TERMINAL_STATUS.includes(status) && status !== TASK_STATUS.COMPLETED) {
+      [controlState, controlMessage] = [null, null];
+    }
+    if (controlState !== undefined) task.controlState = controlState;
+    if (controlMessage !== undefined) task.controlMessage = controlMessage;
     // Every task is created together with the graph, so `initTime` would be the creation of the mission, not the
     // start of the task: the reports (events, flown track) of two tasks of one device would overlap. It is
     // restamped the first time the task is commanded, when it really starts.
@@ -276,13 +292,16 @@ export class missionModel {
 
     const failed = tasks.filter((t) => TASK_FAILED_STATUS.includes(t.status));
     const noneFlown = failed.length === tasks.length;
+    const aborted = mission.controlState === CONTROL_STATE.ABORTING;
     let status = MISSION_STATUS.COMPLETED;
-    if (noneFlown) status = MISSION_STATUS.ERROR;
+    let errorMessage = null;
+    if (aborted) [status, errorMessage] = [MISSION_STATUS.CANCELLED, 'Aborted by the operator'];
+    else if (noneFlown) [status, errorMessage] = [MISSION_STATUS.ERROR, 'No task of the mission was completed'];
     else if (failed.length > 0) status = MISSION_STATUS.COMPLETED_WITH_ERRORS;
 
     // Two tasks ending together both get here: only the one whose update finds the mission still alive closes it.
     const [closed] = await sequelize.models.Mission.update(
-      { status, endTime: new Date(), ...(noneFlown && { errorMessage: 'No task of the mission was completed' }) },
+      { status, endTime: new Date(), controlState: null, controlMessage: null, ...(errorMessage && { errorMessage }) },
       { where: { id: missionId, status: { [Op.in]: MISSION_ALIVE_STATUS } } }
     );
     if (!closed) return;
@@ -697,6 +716,30 @@ export class missionModel {
         });
       }
     }
+    // No order survives a restart: nothing is confirming it any more. Also on completed tasks and closed missions.
+    for (const model of [sequelize.models.Mission, sequelize.models.MissionTask]) {
+      await model.update({ controlState: null, controlMessage: null }, { where: { controlState: { [Op.ne]: null } } });
+    }
+  }
+
+  /**
+   * The last gate before a vehicle is told to take off: true when a pause or abort holds the task, which is then
+   * cancelled (abort) or goes back to `init` for the dispatcher to launch on resume.
+   */
+  static async holdLaunch(taskId) {
+    const task = await this.getTask(taskId);
+    const mission = task && (await this.getMissionValue(task.missionId));
+    const orders = [mission?.controlState, task?.controlState].filter(Boolean);
+    if (orders.length === 0) return false;
+    if (missionSMModel.hasActor(taskId)) missionSMModel.DeleteActor(taskId);
+    if (orders.includes(CONTROL_STATE.ABORTING)) {
+      const errorMessage = 'Aborted by the operator before it took off';
+      await this.editTask({ id: taskId, status: TASK_STATUS.CANCELLED, errorMessage });
+    } else {
+      await this.editTask({ id: taskId, status: TASK_STATUS.INIT, errorMessage: 'Held: paused before takeoff' });
+    }
+    eventBus.emitSafe(EVENTS.TASK_DEVICE_RELEASED, { deviceId: task.deviceId, missionId: task.missionId, taskId });
+    return true;
   }
 
   /**
@@ -872,6 +915,11 @@ export class missionModel {
 
     const results = [];
     for (const task of loaded) {
+      // A pause or abort that arrived while the others were being commanded.
+      if (await this.holdLaunch(task.id)) {
+        results.push({ deviceId: task.deviceId, taskKey: task.taskKey, state: 'held', msg: 'paused or aborted' });
+        continue;
+      }
       let response;
       try {
         response = await commandsController.sendCommandDevice({
