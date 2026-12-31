@@ -517,12 +517,13 @@ export class ChatHistoryManager {
   }
 
   /**
-   * Get message count for a chat
-   * @param {string} chatId - Chat identifier
-   * @returns {Promise<number>} Number of messages
+   * Message count of several chats in one query: the history list asks for hundreds at once.
+   * @param {string[]} chatIds
+   * @returns {Promise<Map<string, number>>} A chat without messages is not in the map
    */
-  static async getMessageCount(chatId) {
-    return await sequelize.models.ChatMessage.count({ where: { chatId } });
+  static async getMessageCounts(chatIds) {
+    const rows = await sequelize.models.ChatMessage.count({ where: { chatId: chatIds }, group: ['chatId'] });
+    return new Map(rows.map(({ chatId, count }) => [chatId, count]));
   }
 
   /**

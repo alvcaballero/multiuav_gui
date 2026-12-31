@@ -1200,11 +1200,13 @@ export class MessageOrchestrator {
         if (parent) subagentCounts.set(parent, (subagentCounts.get(parent) ?? 0) + 1);
       }
 
+      const messageCounts = await ChatHistoryManager.getMessageCounts(dbChats.map((chat) => chat.id));
+
       // `dbChats` is newest-first, so the first PREVIEW_CHATS top-level chats are the recent ones.
       let previewsLeft = PREVIEW_CHATS;
       for (const dbChat of dbChats) {
         const parentChatId = dbChat.metadata?.parentChatId ?? null;
-        const messageCount = await ChatHistoryManager.getMessageCount(dbChat.id);
+        const messageCount = messageCounts.get(dbChat.id) ?? 0;
         let preview = null;
         if (!parentChatId && previewsLeft > 0) {
           previewsLeft -= 1;

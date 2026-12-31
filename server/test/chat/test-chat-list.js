@@ -87,6 +87,21 @@ describe('listChats: parent, subagent count and preview', () => {
     assert.equal(byId(first.id).subagentCount, 0);
   });
 
+  it('counts the messages of each chat, the empty ones included', async () => {
+    const busy = await make('busy');
+    const empty = await make('empty');
+    for (const content of ['one', 'two']) {
+      await ChatHistoryManager.saveMessage(busy.id, {
+        from: 'user',
+        message: { role: 'user', content, type: 'text' },
+      });
+    }
+
+    const listed = await MessageOrchestrator.listChats();
+    assert.equal(listed.find((c) => c.id === busy.id).messageCount, 2);
+    assert.equal(listed.find((c) => c.id === empty.id).messageCount, 0);
+  });
+
   it('previews the last text of a top-level chat and none for a subagent', async () => {
     const parent = await make('with-preview');
     const sub = await make('sub', { parentChatId: parent.id });
