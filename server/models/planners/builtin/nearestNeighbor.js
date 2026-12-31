@@ -10,6 +10,7 @@
 
 import { flightTimeMin, RESERVE, taskEnergyBudget } from '../../mission/flightBudget.js';
 import { SPEED_MODE } from '../../mission/missionSymbols.js';
+import { targetIdOf } from '../../mission/taskGraph.js';
 import { sweepArea } from './areaSweep.js';
 import { gap, improveOrder } from './twoOpt.js';
 
@@ -68,20 +69,26 @@ function fit(def, value) {
   return { value };
 }
 
-/** The targets of the request as blocks: every group of `locations` is one block, visited whole and in order. */
-function blocksOf(locations, warnings) {
+/**
+ * The targets of the request as blocks: every group of `locations` is one block, visited whole and in order. Each
+ * target keeps the `target_id` the request gives it, else one from its place in `locations`: `g2-p3` (third point of
+ * the second group), or `g2` for a whole area.
+ */
+function blocksOf(locations, warnings, isArea) {
   const blocks = [];
   let dropped = 0;
-  for (const group of locations ?? []) {
+  for (const [g, group] of (locations ?? []).entries()) {
     const points = [];
-    for (const item of group?.items ?? []) {
+    for (const [i, item] of (group?.items ?? []).entries()) {
       if (finite(item?.latitude) && finite(item?.longitude)) {
-        points.push({ lat: Number(item.latitude), lon: Number(item.longitude) });
+        const targetId = targetIdOf(item.target_id) ?? `g${g + 1}-p${i + 1}`;
+        points.push({ lat: Number(item.latitude), lon: Number(item.longitude), targetId });
       } else {
         dropped += 1;
       }
     }
-    if (points.length > 0) blocks.push({ name: group.name ?? 'target', points });
+    const targetId = isArea ? (targetIdOf(group?.target_id) ?? `g${g + 1}`) : null;
+    if (points.length > 0) blocks.push({ name: group.name ?? 'target', points, targetId });
   }
   if (dropped > 0) warnings.push(`${dropped} target(s) without a valid latitude/longitude were ignored`);
   return blocks;
@@ -122,7 +129,7 @@ function sweepBlocks(blocks, { spacing, from, toGeo, warnings }) {
       warnings.push(
         `area '${block.name}': ${sweep.uncovered} corner(s) are more than ${spacing} m from any pass: use a smaller spacing`
       );
-    return { ...block, points: sweep.points.map(toGeo) };
+    return { ...block, points: sweep.points.map((point) => ({ ...toGeo(point), targetId: block.targetId })) };
   });
 }
 
@@ -156,7 +163,7 @@ export function planNearestNeighbor(request) {
   if (!mode) throw new BuiltinPlanError(`the builtin planner does not plan case ${request.case}`);
   const warnings = [];
 
-  let blocks = blocksOf(request.locations, warnings);
+  let blocks = blocksOf(request.locations, warnings, request.targetType === 'area');
   const targets = blocks.reduce((sum, block) => sum + block.points.length, 0);
   if (targets === 0) throw new BuiltinPlanError('there is no target with a valid position to plan');
   if (targets > MAX_TARGETS)
@@ -286,6 +293,7 @@ function taskOf({ drone, mode, request, warnings, number }) {
         pos: [point.lat, point.lon, height],
         ...(speed != null ? { speed } : {}),
         notes: block.name,
+        target_id: point.targetId,
         ...(Object.keys(action).length > 0 ? { action } : {}),
       });
     }

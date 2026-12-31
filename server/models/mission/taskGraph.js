@@ -48,6 +48,35 @@ export function routeToTask(route, index) {
   };
 }
 
+/**
+ * The element a waypoint inspects or overflies (`wp.target_id`), as the one type it is kept in: a non-empty string
+ * (planners use catalog ids, which are numbers, and names). Null when there is none, undefined when it is not one.
+ */
+export function targetIdOf(value) {
+  if (value == null) return null;
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : undefined;
+  if (typeof value !== 'string') return undefined;
+  return value.trim() || undefined;
+}
+
+const withTargetId = (wp) => {
+  if (wp?.target_id === undefined) return wp;
+  const { target_id, ...rest } = wp;
+  const id = targetIdOf(target_id);
+  if (id === null) return rest;
+  return { ...rest, target_id: id ?? target_id };
+};
+
+const withTargetIdsOf = (item) => (Array.isArray(item?.wp) ? { ...item, wp: item.wp.map(withTargetId) } : item);
+
+/** A mission (tasks[] or route[], shape kept) with every valid `wp.target_id` as a string and no null ones. */
+export function withTargetIds(missionData) {
+  const out = { ...missionData };
+  if (Array.isArray(out.tasks)) out.tasks = out.tasks.map(withTargetIdsOf);
+  if (Array.isArray(out.route)) out.route = out.route.map(withTargetIdsOf);
+  return out;
+}
+
 export function normalizeMission(missionData) {
   if (missionData == null || typeof missionData !== 'object') {
     throw new TaskGraphError(['mission must be an object']);
@@ -70,7 +99,7 @@ export function normalizeMission(missionData) {
   const errors = validateTaskGraph(normalizedTasks);
   if (errors.length > 0) throw new TaskGraphError(errors);
 
-  return { ...rest, version: TASK_GRAPH_VERSION, tasks: normalizedTasks };
+  return { ...rest, version: TASK_GRAPH_VERSION, tasks: normalizedTasks.map(withTargetIdsOf) };
 }
 
 /**
@@ -110,6 +139,12 @@ export function validateTaskGraph(tasks) {
     }
     if (!Array.isArray(task?.wp) || task.wp.length === 0) {
       errors.push(`${label}: wp must be a non-empty array`);
+    } else {
+      for (const [w, wp] of task.wp.entries()) {
+        if (targetIdOf(wp?.target_id) === undefined) {
+          errors.push(`${label}: wp ${w + 1}: target_id must be a non-empty string or a number`);
+        }
+      }
     }
     if (!Array.isArray(task?.depends_on)) {
       errors.push(`${label}: depends_on must be an array`);

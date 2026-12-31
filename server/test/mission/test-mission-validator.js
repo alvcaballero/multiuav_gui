@@ -299,3 +299,12 @@ describe('missionValidator: speed bounds and cross-field consistency', () => {
     }
   });
 });
+
+describe('missionValidator: wp.target_id', () => {
+  test('optional, and an invalid one is an error', async () => {
+    const valid = mission('x500_1', { wps: [wp(null, { target_id: 3 }), wp(null, { target_id: null, tag: 'x' })] });
+    assert.deepEqual(await errorsOf(valid), []);
+    const [problem] = await errorsOf(mission('x500_1', { wps: [wp(null, { target_id: {} }), wp()] }));
+    assert.match(problem.message, /target_id must be a non-empty string or a number/);
+  });
+});

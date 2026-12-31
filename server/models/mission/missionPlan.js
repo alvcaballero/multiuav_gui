@@ -5,7 +5,7 @@ import { devicesController } from '../../controllers/devices.js';
 import { positionsController } from '../../controllers/positions.js';
 import { terrainProvider } from '../terrain/terrainProvider.js';
 import { convertMissionXYZToLatLong } from './coordinateConverter.js';
-import { normalizeMission, TaskGraphError, TASK_GRAPH_VERSION } from './taskGraph.js';
+import { normalizeMission, withTargetIds, TaskGraphError, TASK_GRAPH_VERSION } from './taskGraph.js';
 import { assertMissionValid, missionProblems, PROBLEM_LEVEL } from './missionValidator.js';
 
 // Plans are stored as received, tagged with their format: consumers (client RuteConvert)
@@ -37,7 +37,7 @@ export class missionPlanModel {
   static async create(missionData, { name = null, source = 'manual', requestId = null } = {}) {
     normalizeMission(missionData);
     return await sequelize.models.MissionPlan.create({
-      missionData: withFormatVersion(missionData),
+      missionData: withFormatVersion(withTargetIds(missionData)),
       name,
       source,
       requestId,

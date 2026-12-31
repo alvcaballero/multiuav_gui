@@ -1,4 +1,5 @@
 import { missionModel } from '../models/mission/mission.js';
+import { missionCoverageModel } from '../models/mission/missionCoverage.js';
 import { taskDispatcher } from '../models/mission/taskDispatcher.js';
 import { missionPlanModel } from '../models/mission/missionPlan.js';
 import { missionRequestModel } from '../models/mission/missionRequest.js';
@@ -356,6 +357,9 @@ class missionController {
 
   static extendMission = (req, res) =>
     answer(res, 'extendMission', req.params.id, (id) => missionModel.extendMission(id));
+
+  static getMissionCoverage = (req, res) =>
+    answer(res, 'getMissionCoverage', req.params.id, (id) => missionCoverageModel.ofMission(id));
 
   static editMission = (payload) => {
     return missionModel.editMission(payload);

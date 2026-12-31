@@ -26,6 +26,17 @@ export function acceptanceRadiusM(deviceModel) {
   return deviceModelsModel.wpAcceptanceRadiusOf(deviceModel) ?? WP_ACCEPTANCE_RADIUS_M;
 }
 
+/**
+ * MissionTask.wpReachedAt after going from waypoint `from` to `to`: only the last one was reached now, the ones a jump
+ * went over are null.
+ * @returns {(string|null)[]} one entry per reached index
+ */
+export function reachedTimes(times, from, to, now = new Date()) {
+  const next = Array.from({ length: to }, (_, i) => (i < from ? (times?.[i] ?? null) : null));
+  next[to - 1] = now.toISOString();
+  return next;
+}
+
 const TRACKABLE_STATUSES = [TASK_STATUS.COMMANDED, TASK_STATUS.RUNNING];
 
 // Diagnostics-only updates (no WP/status change) are capped to this interval per
@@ -96,6 +107,7 @@ export class missionWpTracking {
       existing.status = task.status;
       existing.currentWp = task.currentWp ?? existing.currentWp;
       existing.totalWp = task.totalWp ?? existing.totalWp;
+      existing.wpReachedAt = task.wpReachedAt ?? existing.wpReachedAt;
       existing.initTime = task.initTime ?? existing.initTime;
       return;
     }
@@ -123,6 +135,7 @@ export class missionWpTracking {
       status: task.status,
       currentWp: task.currentWp ?? 0,
       totalWp: task.totalWp ?? taskDef.wp.length,
+      wpReachedAt: task.wpReachedAt,
       initTime: task.initTime,
       waypoints: taskDef.wp,
       params: taskDef.params,
@@ -180,6 +193,7 @@ export class missionWpTracking {
         {
           id: taskId,
           currentWp: jumpTarget,
+          wpReachedAt: reachedTimes(tracked.wpReachedAt, currentWp, jumpTarget),
           status: isLast ? TASK_STATUS.COMPLETED : TASK_STATUS.RUNNING,
           endTime: isLast ? new Date() : undefined,
         },
@@ -198,6 +212,7 @@ export class missionWpTracking {
         {
           id: taskId,
           currentWp: nextWp,
+          wpReachedAt: reachedTimes(tracked.wpReachedAt, currentWp, nextWp),
           status: isLast ? TASK_STATUS.COMPLETED : TASK_STATUS.RUNNING,
           endTime: isLast ? new Date() : undefined,
         },

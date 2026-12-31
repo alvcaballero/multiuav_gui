@@ -722,3 +722,21 @@ describe('PlannersRegistry with the shipped file', () => {
     );
   });
 });
+
+describe('planNearestNeighbor: target_id', () => {
+  const ids = (task) => task.wp.map((w) => w.target_id);
+
+  test('every target waypoint names its target, by its own id or its place in the request', () => {
+    const locations = [group('far', at(9)), group('near', { ...at(1), target_id: 42 }, at(2))];
+    const [task] = planNearestNeighbor(request({ locations })).tasks;
+    // takeoff, climb and return inspect nothing
+    assert.deepEqual(ids(task), [undefined, undefined, '42', 'g2-p2', 'g1-p1', undefined]);
+  });
+
+  test('every pass over an area names the area', () => {
+    const area = group('field', at(1, 0), at(3, 0), at(3, 1), at(1, 1));
+    const [task] = planNearestNeighbor(request({ targetType: 'area', locations: [area] })).tasks;
+    const targets = task.wp.filter((w) => !NOT_TARGETS.includes(w.notes));
+    assert.ok(targets.length > 0 && targets.every((w) => w.target_id === 'g1'));
+  });
+});

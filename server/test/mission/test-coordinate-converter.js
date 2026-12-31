@@ -131,3 +131,11 @@ describe('devicesOutOfReach (T19: to the nearest target and back on the battery 
     assert.doesNotMatch(outOfReachMessage([r], 1), /full battery/); // already full: changing it does not help
   });
 });
+
+describe('convertMissionXYZToLatLong: waypoint identity', () => {
+  test('target_id and tag come through', () => {
+    const task = { task_id: 'T1', device: 'u', wp: [{ pos: [0, 0, 10], target_id: 'A3', tag: 'tower/base' }] };
+    const [converted] = convertMissionXYZToLatLong({ global_origin: origin, tasks: [task] }).tasks;
+    assert.deepEqual([converted.wp[0].target_id, converted.wp[0].tag], ['A3', 'tower/base']);
+  });
+});

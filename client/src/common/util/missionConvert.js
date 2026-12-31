@@ -130,6 +130,9 @@ export const RuteConvertv3 = (route) => {
         if (wpSrc.type != null && wpSrc.type !== '') wpDst.type = wpSrc.type;
         if (wpSrc.notes != null && wpSrc.notes !== '') wpDst.notes = wpSrc.notes;
         if ('action' in wpSrc) wpDst.action = wpSrc.action;
+        // What it inspects (coverage and relief are counted by it) and the planner's own label: kept as they come.
+        if (wpSrc.target_id != null) wpDst.target_id = wpSrc.target_id;
+        if (wpSrc.tag != null) wpDst.tag = wpSrc.tag;
         dst.wp.push(wpDst);
       }
     }

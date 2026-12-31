@@ -168,6 +168,8 @@ export class missionModel {
     results = [],
     errorMessage = null,
     allowLowBattery = false,
+    parentMissionId = null,
+    relation = null,
   }) {
     if (name == null) name = `automatic_${initTime.getTime()}`;
 
@@ -184,6 +186,8 @@ export class missionModel {
         results,
         errorMessage,
         allowLowBattery,
+        parentMissionId,
+        relation,
       });
     } catch (err) {
       logger.error(`createMission: could not persist mission '${name}' (planId=${planId}): ${err.message}`);
@@ -216,7 +220,20 @@ export class missionModel {
   }
 
   static async editTask(
-    { id, status, initTime, endTime, result, currentWp, totalWp, errorMessage, waitState, takeoffAt, autoTakeoff },
+    {
+      id,
+      status,
+      initTime,
+      endTime,
+      result,
+      currentWp,
+      totalWp,
+      wpReachedAt,
+      errorMessage,
+      waitState,
+      takeoffAt,
+      autoTakeoff,
+    },
     signals = {}
   ) {
     const task = await this.getTask(id);
@@ -239,6 +256,7 @@ export class missionModel {
     if (result) task.result = result;
     if (currentWp !== undefined) task.currentWp = currentWp;
     if (totalWp !== undefined) task.totalWp = totalWp;
+    if (wpReachedAt !== undefined) task.wpReachedAt = wpReachedAt;
     if (errorMessage != null) task.errorMessage = errorMessage;
     await task.save();
     this._emitTaskUpdated(task, signals);
@@ -346,6 +364,7 @@ export class missionModel {
    *   by THIS call. The tasks the dispatcher loads (dependents, and a mission that starts on its own) are always
    *   checked.
    * @param {boolean} [options.replaceLoaded] cancel the loaded mission of these devices (a load always does)
+   * @param {number} [options.parentMissionId] the mission this one continues, with `relation` ('relief')
    * @returns {Promise<{ missionId: number, planId: number, results: object[], warnings: object[] }>} `results`: one
    *   per root loaded (empty when it starts on its own); `warnings`: the ones that did not stop it
    * @throws {MissionLaunchError} once there is a mission
@@ -359,6 +378,8 @@ export class missionModel {
       awaitCommand = true,
       allowLowBattery = false,
       replaceLoaded = false,
+      parentMissionId = null,
+      relation = null,
     } = {}
   ) {
     const uav = [...devices.values()].map((d) => d.id);
@@ -374,6 +395,8 @@ export class missionModel {
       uav,
       status: awaitCommand ? MISSION_STATUS.INIT : MISSION_STATUS.RUNNING,
       allowLowBattery,
+      parentMissionId,
+      relation,
     });
     try {
       const created = await this._createTasks(missionId, graph.tasks, devices);

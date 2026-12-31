@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Sequelize } from 'sequelize';
 import { setupModels } from '../../schemas/database/index.js';
 import { migrateMissionModel, objectiveOf } from '../../common/migrations/missionModel.js';
+import { migrateMissionCoverage } from '../../common/migrations/missionCoverage.js';
 
 const logger = { info() {}, warn() {}, error() {} };
 const all = (db, sql) => db.query(sql, { type: db.QueryTypes.SELECT });
@@ -32,6 +33,8 @@ async function oldDatabase(missions) {
   await db.query(
     'CREATE TABLE `Mission` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `name` VARCHAR(255) NOT NULL, `planId` INTEGER REFERENCES `MissionPlan` (`id`), `trigger` VARCHAR(255), `uav` JSON, `status` VARCHAR(255) NOT NULL, `initTime` DATETIME NOT NULL, `endTime` DATETIME, "request" JSON, `results` JSON, `mission` JSON, `errorMessage` VARCHAR(255), `expiresAt` DATETIME, `allowLowBattery` BOOLEAN NOT NULL DEFAULT false, externalId INTEGER DEFAULT NULL)'
   );
+  // As the server does before sync(): the columns added later to Mission.
+  await migrateMissionCoverage(db, logger);
   for (const m of missions) {
     if (m.saved) await db.models.MissionPlan.create({ id: m.planId, missionData: m.saved, source: m.trigger });
     await db.query(
