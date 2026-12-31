@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import { missionFolderStamp } from '../common/utils.js';
+import { resolveInside } from '../common/paths.js';
 import { SFTPClient } from '../common/SFTPClient.js';
 import { FTPClient } from '../common/FTPClient.js';
 import { devicesController } from '../controllers/devices.js';
@@ -187,9 +188,9 @@ export class filesModel {
   */
 
   static checkFileRoute(path) {
-    let dir = missionDataPath + path.replaceAll('-', '/');
-    if (!fs.existsSync(dir)) {
-      logger.warn(`file path does not exist: ${dir}`);
+    const dir = resolveInside(missionDataPath, path.replaceAll('-', '/'));
+    if (dir === null || !fs.existsSync(dir)) {
+      logger.warn(`file path does not exist: ${path}`);
       return null;
     }
     return dir;

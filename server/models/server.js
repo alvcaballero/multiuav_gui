@@ -10,12 +10,15 @@ import {
   EveDefaultAgent,
 } from '../config/config.js';
 import * as ServerSetting from '../config/config.js';
+import { fileURLToPath } from 'node:url';
 import { checkFile, readDataFile } from '../common/utils.js';
+import { resolveInside } from '../common/paths.js';
 import { MessageOrchestrator } from './chat/legacy/chat.js';
 import { INTER_ROUTE_DEFAULTS } from './collision/collisionDetector.js';
 import { logger } from '../common/logger.js';
 
 const buildingImages = readDataFile('../data/elements.json');
+const resourcesDir = fileURLToPath(new URL('../resources', import.meta.url));
 export class serverModel {
   static DateTime() {
     const dateObject = new Date();
@@ -90,6 +93,7 @@ export class serverModel {
   }
 
   static checkFileRoute(path) {
-    return checkFile('../resources/' + path.replaceAll('-', '/'));
+    const file = resolveInside(resourcesDir, path.replaceAll('-', '/'));
+    return file === null ? null : checkFile(file);
   }
 }
