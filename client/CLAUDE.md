@@ -184,6 +184,8 @@ client/
 - `mission`: Mission editing — the plan being edited, as routes (each route = one task of the server's task graph, see below)
 - `activeMissions`: Live tracking of missions and their tasks, fed by `GET /api/missions/tasks` + WS `taskUpdated`
 - `chat`: LLM conversation histories
+- `supervision`: failure decisions, open incidents, orders given here with each vehicle's result, coverage, and the
+  supervision dialog (see "Mission supervision")
 - `events`, `geofences`, `errors`: Supporting state slices
 
 ### Frontend Structure
@@ -361,6 +363,17 @@ them — see `server/CLAUDE.md` › Mission Planning System). The client side:
   tasks), `TaskTrackingRow` and the device page's `MissionControlCard`. The countdown is the server's; the client only
   draws it (`useSecondsLeft`), from `takeoffInMs` when the event brings it so a skewed clock does not matter. The
   editor's "Auto takeoff" box is `wait_for.auto_takeoff`, shown only with a battery wait.
+- **Mission supervision** (server/CLAUDE.md › Pause/resume/abort, Relief, Obstacle assistance). Rules (which buttons,
+  what asks first, incidents, decisions, texts) are pure in `common/util/supervisionRules.js`, tested from
+  `server/test/client/test-supervision-rules-client.js`; calls in `components/mission/supervisionRequests.js`, state in
+  `store/supervision.js`. `TaskSupervision` (task row and the device page's card): `controlState`, `OrderControls`,
+  open incidents, "Obstacle options" (`OBSTACLE_BLOCKED`), "Relieve" (task `error`/`cancelled`). The tracking panel
+  adds "Pause/Resume/Abort all", incidents and coverage (from `GET /missions/:id/status`). Pause is one click; abort
+  and a resume of several ask first; a result that is not `confirmed` is never shown as success. Abort stays on a closed
+  task or mission while its vehicle reports armed or airborne (the server may still refuse). `SupervisionHost`, once in
+  `App.jsx`: `DecisionPanel` (pending `missionDecision`, floating, not modal, under popovers) and the confirm, relief
+  (launch behind its own confirmation) and obstacle dialogs. Incidents come from `mission_incident` Events, seeded from
+  `/status` on every socket connection. No request here has a client timeout.
 - **A mission waiting for its command** (`WaitingMission`, in the tracking panel): its expiry (`expiresAt`), Cancel, and
   Extend in the last 5 minutes. The store keeps `planId`, `expiresAt` and `errorMessage` of each mission.
 - **Launch and Schedules** (`components/schedule/`, `pages/SchedulesPage.jsx` at `/schedules`, pure rules in

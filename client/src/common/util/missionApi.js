@@ -151,6 +151,35 @@ export const extendMission = (missionId, fetchFn = fetch) =>
 export const takeoffAction = (taskId, action, fetchFn = fetch) =>
   post(fetchFn, `/api/missions/tasks/${taskId}/${action}`);
 
+// Supervision. No timeout on any of them: a mission abort answers when every vehicle was told, which takes minutes.
+// `scope` is 'task' or 'mission'; `order` is 'pause', 'resume' or 'abort'.
+export const controlOrder = (scope, id, order, fetchFn = fetch) =>
+  post(fetchFn, `/api/missions/${scope === 'task' ? 'tasks/' : ''}${id}/${order}`);
+
+const get = (fetchFn, url) => send(fetchFn, url, { method: 'GET' });
+
+export const getPendingDecisions = (fetchFn = fetch) =>
+  get(fetchFn, '/api/missions/decisions?status=pending');
+
+export const answerDecision = (id, choice, fetchFn = fetch) =>
+  post(fetchFn, `/api/missions/decisions/${id}`, { choice });
+
+export const proposeRelief = (taskId, body, fetchFn = fetch) =>
+  post(fetchFn, `/api/missions/tasks/${taskId}/relief/proposal`, body);
+
+/** IT TAKES OFF. `body`: `{ planId, confirmFailedUnknown }`. */
+export const launchRelief = (taskId, body, fetchFn = fetch) =>
+  post(fetchFn, `/api/missions/tasks/${taskId}/relief/launch`, body);
+
+export const getMissionStatus = (missionId, fetchFn = fetch) =>
+  get(fetchFn, `/api/missions/${missionId}/status`);
+
+export const getObstacleContext = (taskId, fetchFn = fetch) =>
+  get(fetchFn, `/api/missions/tasks/${taskId}/obstacle-context`);
+
+export const runManoeuvre = (taskId, body, fetchFn = fetch) =>
+  post(fetchFn, `/api/missions/tasks/${taskId}/obstacle-manoeuvre`, body);
+
 // For the server the PRESENCE of `scheduledAt` is what tells "later" from "now", and JSON drops an undefined: a
 // scheduling call with no date must never leave.
 const requireDate = (body) => {

@@ -19,6 +19,9 @@ const taskFields = (t) => ({
   totalWp: t.totalWp,
   missionId: t.missionId,
   errorMessage: t.errorMessage,
+  // What was ORDERED (server CONTROL_STATE), apart from `status`. The signals-only updates do not carry it.
+  controlState: t.controlState,
+  controlMessage: t.controlMessage,
   // The takeoff held after a battery wait (server TAKEOFF_WAIT). `takeoffInMs` comes with a countdown that has just
   // started: counted from this browser's clock, so a skewed one does not show the wrong seconds.
   minBattery: t.minBattery,
@@ -40,6 +43,8 @@ const missionFields = (m) => ({
   planId: m.planId ?? null,
   expiresAt: m.expiresAt ?? null,
   errorMessage: m.errorMessage ?? null,
+  controlState: m.controlState ?? null,
+  controlMessage: m.controlMessage ?? null,
 });
 
 const { reducer: activeMissionsReducer, actions: activeMissionsActions } = createSlice({

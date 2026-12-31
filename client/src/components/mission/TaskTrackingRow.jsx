@@ -9,6 +9,7 @@ import {
 } from '../../common/util/styles/missionStatus';
 import { useSecondsLeft } from '../../common/util/useSecondsLeft';
 import TakeoffControls from './TakeoffControls';
+import { TaskSupervision } from './TaskSupervision';
 
 const DONE = ['complete', 'end'];
 
@@ -45,7 +46,10 @@ const TaskTrackingRow = ({ task, devicesMap }) => {
             ),
         )
       : [];
-  const style = effectiveTaskStyle(task, { linkLost: isLinkLost });
+  const style = effectiveTaskStyle(task, {
+    linkLost: isLinkLost,
+    paused: task.controlState === 'paused',
+  });
   const secondsLeft = useSecondsLeft(
     isHeld && task.waitState === 'countdown' ? task.takeoffAt : null,
   );
@@ -129,6 +133,7 @@ const TaskTrackingRow = ({ task, devicesMap }) => {
         }
         sx={{ height: 4, borderRadius: 2 }}
       />
+      <TaskSupervision task={task} />
     </Box>
   );
 };

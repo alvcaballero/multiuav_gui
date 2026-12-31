@@ -7,6 +7,7 @@ import {
   TASK_ANOMALY_LABEL,
 } from '../../common/util/styles/missionStatus';
 import TakeoffControls from '../../components/mission/TakeoffControls';
+import { TaskSupervision } from '../../components/mission/TaskSupervision';
 
 const useStyles = makeStyles()((theme) => ({
   root: {
@@ -31,11 +32,6 @@ const useStyles = makeStyles()((theme) => ({
   progress: {
     height: 6,
     '& .MuiLinearProgress-bar': { transition: 'transform .8s' },
-  },
-  buttons: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-    gap: theme.spacing(1),
   },
 }));
 
@@ -96,31 +92,15 @@ const MissionControlCard = ({ mission, task, paused, linkLost = false, actions }
           className={classes.progress}
         />
       </div>
-      <div className={classes.buttons}>
-        <Button
-          variant="outlined"
-          disabled={!active || !(paused ? actions.resume : actions.pause)}
-          onClick={paused ? actions.resume : actions.pause}
-        >
-          {paused ? 'Resume' : 'Pause'}
-        </Button>
-        <Button
-          variant="outlined"
-          color="inherit"
-          disabled={!active || !actions.stop}
-          onClick={actions.stop}
-        >
-          Stop
-        </Button>
-        <Button
-          variant="contained"
-          color="error"
-          disabled={!active || !actions.abort}
-          onClick={actions.abort}
-        >
-          Abort
-        </Button>
-      </div>
+      <TaskSupervision task={task} />
+      <Button
+        variant="outlined"
+        color="inherit"
+        disabled={!active || !actions.stop}
+        onClick={actions.stop}
+      >
+        Stop
+      </Button>
     </Paper>
   );
 };

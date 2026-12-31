@@ -6,6 +6,8 @@ import { missionStyle } from '../../common/util/styles/missionStatus';
 import { useShowMissionPlan } from './useShowMissionPlan';
 import TaskTrackingRow from './TaskTrackingRow';
 import WaitingMission from './WaitingMission';
+import { MissionOrders } from './OrderControls';
+import { MissionSupervision } from './TaskSupervision';
 
 // One mission row, extracted (like TaskTrackingRow) so it only re-renders
 // when its own mission/selection data changes, not on every telemetry tick
@@ -39,6 +41,8 @@ const MissionTrackingRow = React.memo(({ mission, isSelected, devicesMap, onSele
       </ListItemButton>
 
       {mission.status === 'init' && <WaitingMission mission={mission} />}
+      <MissionOrders mission={mission} />
+      <MissionSupervision mission={mission} expanded={isSelected} />
       {mission.errorMessage && (
         <Typography variant="caption" color="error" sx={{ px: 2, pb: 0.5, display: 'block' }}>
           {mission.errorMessage}

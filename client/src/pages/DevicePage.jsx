@@ -173,8 +173,6 @@ const DevicePage = () => {
     vehicleMissionState: attributes.missionExecState,
     capabilities,
     send,
-    askConfirm,
-    deviceName: device?.name,
   });
 
   const toggleLock = async () => {
@@ -185,7 +183,9 @@ const DevicePage = () => {
       return;
     }
     setLocked(false);
-    if (!(await mission.pauseForControl())) notify('You have control');
+    const pause = await mission.pauseForControl();
+    if (pause === 'confirmed') notify('Control taken — mission paused');
+    else notify(pause ? 'You have control — the pause is NOT confirmed' : 'You have control');
   };
 
   const applyPending = async () => {

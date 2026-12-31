@@ -11,7 +11,9 @@ import {
   activeMissionsActions,
   errorsActions,
   schedulesActions,
+  supervisionActions,
 } from './store';
+import { loadDecisions, loadMissionStatus } from './components/mission/supervisionRequests';
 import { getSchedules } from './common/util/missionApi';
 import { eventsActions } from './store/events';
 import { loadMissionPlanToEditor, showServerPlan } from './common/util/missionPlanLoader';
@@ -41,7 +43,17 @@ const SocketController = () => {
       } catch (error) {
         dispatch(errorsActions.push(`Could not read schedules: ${error.message}`));
       }
-      if (!reconnection) return;
+      loadDecisions(dispatch);
+      // Open incidents of what is flying: the Events only say the changes from now on.
+      const readRunning = () => {
+        for (const mission of Object.values(store.getState().activeMissions.items)) {
+          if (mission.status === 'running') loadMissionStatus(mission.id, dispatch);
+        }
+      };
+      if (!reconnection) {
+        readRunning();
+        return;
+      }
       try {
         const [missionsRes, tasksRes] = await Promise.all([
           fetch('/api/missions'),
@@ -52,6 +64,7 @@ const SocketController = () => {
         const tasks = await tasksRes.json();
         dispatch(activeMissionsActions.setMissions([missions].flat().filter(Boolean)));
         dispatch(activeMissionsActions.setTasks(tasks));
+        readRunning();
       } catch {
         dispatch(errorsActions.push('Could not refresh the missions after reconnecting'));
       }
@@ -62,6 +75,7 @@ const SocketController = () => {
   const handleEvents = useCallback(
     (events) => {
       dispatch(eventsActions.add(events));
+      dispatch(supervisionActions.incidentEvents({ events, now: Date.now() }));
       if (events.some((e) => eventSeverity(e.type) === 'error')) {
         new Audio(alarm).play();
       }
@@ -184,6 +198,9 @@ const SocketController = () => {
             dispatch(missionActions.planReceived(data.missionPlan));
           }
         }
+      }
+      if (data.missionDecision) {
+        dispatch(supervisionActions.upsertDecision({ row: data.missionDecision, now: Date.now() }));
       }
       if (data.scheduleUpdated) {
         dispatch(schedulesActions.upsertSchedule(data.scheduleUpdated));
