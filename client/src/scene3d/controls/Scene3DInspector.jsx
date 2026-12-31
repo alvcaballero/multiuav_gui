@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -30,7 +30,9 @@ export const Scene3DMapPicker = () => {
   const { camera, gl, invalidate } = useThree();
   const origin3d = useSelector((state) => state.session.scene3d.origin);
   const originRef = useRef(origin3d);
-  originRef.current = origin3d;
+  useLayoutEffect(() => {
+    originRef.current = origin3d;
+  });
   const [pinPos, setPinPos] = useState(null);
   const lastElementPickRef = useRef(0);
 

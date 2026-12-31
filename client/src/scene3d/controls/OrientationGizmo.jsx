@@ -1,4 +1,4 @@
-import { useRef, useMemo, useEffect } from 'react';
+import { useRef, useMemo, useEffect, useLayoutEffect } from 'react';
 import { useThree, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 
@@ -65,28 +65,30 @@ export default function OrientationGizmo({ controlsRef }) {
 
   const cameraRef = useRef(null);
   const startAnimRef = useRef(null);
-  startAnimRef.current = (faceNormal) => {
-    if (!controlsRef.current || !cameraRef.current) return;
-    const cam = cameraRef.current;
-    const controls = controlsRef.current;
-    const target = controls.target.clone();
-    const dist = cam.position.clone().sub(target).length();
+  useLayoutEffect(() => {
+    startAnimRef.current = (faceNormal) => {
+      if (!controlsRef.current || !cameraRef.current) return;
+      const cam = cameraRef.current;
+      const controls = controlsRef.current;
+      const target = controls.target.clone();
+      const dist = cam.position.clone().sub(target).length();
 
-    let toPos = target.clone().addScaledVector(faceNormal, dist);
-    if (Math.abs(faceNormal.y) > 0.9) {
-      toPos = target.clone().add(new THREE.Vector3(0.001, dist * faceNormal.y, 0.001));
-    }
+      let toPos = target.clone().addScaledVector(faceNormal, dist);
+      if (Math.abs(faceNormal.y) > 0.9) {
+        toPos = target.clone().add(new THREE.Vector3(0.001, dist * faceNormal.y, 0.001));
+      }
 
-    const fromPos = cam.position.clone();
-    const fromQ = cam.quaternion.clone();
+      const fromPos = cam.position.clone();
+      const fromQ = cam.quaternion.clone();
 
-    const tempCam = cam.clone();
-    tempCam.position.copy(toPos);
-    tempCam.lookAt(target);
-    const toQ = tempCam.quaternion.clone();
+      const tempCam = cam.clone();
+      tempCam.position.copy(toPos);
+      tempCam.lookAt(target);
+      const toQ = tempCam.quaternion.clone();
 
-    animRef.current = { fromPos, toPos, fromQ, toQ, elapsed: 0 };
-  };
+      animRef.current = { fromPos, toPos, fromQ, toQ, elapsed: 0 };
+    };
+  });
 
   // ── click handler ────────────────────────────────────────────────────────────
   useEffect(() => {

@@ -1,4 +1,4 @@
-import { useId, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useId, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import { map } from '../core/mapInstance';
 import { circle } from '@turf/circle';
 import { HAZARD } from '../../common/theme/palette';
@@ -224,7 +224,9 @@ const MapObstacles = ({ obstacles = [], visible = true, colors = DEFAULT_COLORS 
   // The styledata listener below outlives any given `syncData` identity, so it
   // reads the latest one through a ref instead of closing over a stale one.
   const syncDataRef = useRef(syncData);
-  syncDataRef.current = syncData;
+  useLayoutEffect(() => {
+    syncDataRef.current = syncData;
+  });
 
   // Layer lifecycle: create source + layers once, tear them down on unmount or
   // when visibility/colors change. Deliberately does NOT depend on `obstacles` —
@@ -239,6 +241,8 @@ const MapObstacles = ({ obstacles = [], visible = true, colors = DEFAULT_COLORS 
     // A style reload drops custom sources/layers, so re-create and re-fill them.
     let styleDataTimeout;
     const onStyleData = () => {
+      // `styledata` fires in bursts: one pending check is enough, and the only one the cleanup can cancel.
+      clearTimeout(styleDataTimeout);
       styleDataTimeout = setTimeout(() => {
         if (!map.getSource(sourceIds.exclusion)) {
           addSourcesAndLayers();

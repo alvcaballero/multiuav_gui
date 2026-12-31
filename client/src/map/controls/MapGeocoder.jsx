@@ -59,6 +59,7 @@ const MapGeocoder = () => {
       try {
         const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=geojson&addressdetails=1`;
         const response = await fetch(url, { signal: controller.signal });
+        if (!response.ok) throw new Error(`Address search failed (HTTP ${response.status})`);
         const data = await response.json();
         setResults(data.features || []);
       } catch (e) {

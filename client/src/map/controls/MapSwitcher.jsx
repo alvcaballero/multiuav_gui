@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   useTheme,
@@ -60,7 +60,9 @@ const MapSwitcher = ({ styles, selectedId, onSelect }) => {
   const [titles, setTitles] = useState(collectTitles);
 
   const hiddenRef = useRef(hidden);
-  hiddenRef.current = hidden;
+  useLayoutEffect(() => {
+    hiddenRef.current = hidden;
+  });
 
   useEffect(() => {
     const update = () => {

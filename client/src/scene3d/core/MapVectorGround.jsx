@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useSelector } from 'react-redux';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -32,13 +32,14 @@ const MapVectorGround = ({
   const waterMaterialsRef = useRef(null);
 
   const originRef = useRef({ lat: originLat, lon: originLng });
-  originRef.current = { lat: originLat, lon: originLng };
-
   const buildingsVisibleRef = useRef(buildingsVisible);
-  buildingsVisibleRef.current = buildingsVisible;
-
   const underwaterViewRef = useRef(underwaterView);
-  underwaterViewRef.current = underwaterView;
+
+  useLayoutEffect(() => {
+    originRef.current = { lat: originLat, lon: originLng };
+    buildingsVisibleRef.current = buildingsVisible;
+    underwaterViewRef.current = underwaterView;
+  });
 
   useEffect(() => {
     if (!tileUrl || !hasOrigin) return undefined;

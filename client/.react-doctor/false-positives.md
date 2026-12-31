@@ -1,5 +1,16 @@
 # React Doctor - False Positives
 
+## react-doctor/effect-needs-cleanup
+
+- `src/SocketController.jsx` `connectSocket` - el efecto de montaje devuelve un cleanup que marca `stopped`, cancela el reintento pendiente y cierra el socket; el analizador no sigue la suscripción a través de `connectSocket`.
+- `src/components/camera/SocketCameraCanvas.jsx` - el cleanup quita el listener, cancela el `requestAnimationFrame` y cierra el bitmap.
+- `src/scene3d/core/CameraControls.jsx` (efectos de `camera-*` en `window` y `start` en los controles) - cada `addEventListener` tiene su `removeEventListener` en el return del mismo efecto.
+- `src/settings/TypeModel3DViewer.jsx` (`controls.addEventListener('start', …)`) - mismo caso.
+
+## react-doctor/no-ref-current-in-render
+
+- `src/scene3d/core/CameraControls.jsx` (`_dirRef`) - inicialización perezosa `if (ref.current === null)`, el caso que la documentación de React permite.
+
 ## react-doctor/no-fetch-in-effect
 
 - `src/components/mission/WaypointRouteList.jsx:191` - `fetch` va con `AbortController` + cleanup correcto (`controller.abort()` en el return del efecto). El proyecto no adoptó react-query/swr; este es exactamente el caso de excepción documentado por la propia regla ("one-shot fetch with proper AbortController cleanup in a small project that has not adopted a data-fetching library").

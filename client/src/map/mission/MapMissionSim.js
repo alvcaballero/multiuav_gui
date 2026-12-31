@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react';
 import { useSelector } from 'react-redux';
 import { map } from '../core/mapInstance';
 import { findFonts } from '../core/mapUtil';
@@ -35,7 +35,9 @@ export const MapMissionSim = () => {
     [routes, activeScenePoints, simParams, elevProfile],
   );
   const scheduleRef = useRef(schedule);
-  scheduleRef.current = schedule;
+  useLayoutEffect(() => {
+    scheduleRef.current = schedule;
+  });
   const drawRef = useRef(null);
 
   useEffect(() => {

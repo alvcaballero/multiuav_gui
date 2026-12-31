@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, List, ListItemButton, Stack, Typography } from '@mui/material';
 import FactCheckIcon from '@mui/icons-material/FactCheck';
 import { checkMission } from '../../common/util/fetchs';
@@ -15,7 +15,9 @@ const MissionValidation = ({ mission, onSelect, onProblems }) => {
   const [checking, setChecking] = useState(false);
   const seqRef = useRef(0);
   const onProblemsRef = useRef(onProblems);
-  onProblemsRef.current = onProblems;
+  useLayoutEffect(() => {
+    onProblemsRef.current = onProblems;
+  });
 
   useEffect(() => {
     setResult(null);

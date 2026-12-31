@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useCatch } from '../../reactHelper';
 import { COMMAND_RESULT, resultLabel } from '../../common/util/vehicleState';
 
@@ -26,7 +26,9 @@ export const useDeviceCommands = (deviceId, position, log, labelOf) => {
   const pendingRef = useRef(null);
   const acks = position?.attributes?.commandAcks;
   const acksRef = useRef(acks);
-  acksRef.current = acks;
+  useLayoutEffect(() => {
+    acksRef.current = acks;
+  });
   // Highest ack seq already seen on this device; initialised on mount so old acks are not replayed.
   const seenSeqRef = useRef(acks?.[0]?.seq ?? 0);
   // Highest ack seq already consumed by a pending command, so early acks caught on `send` resolve

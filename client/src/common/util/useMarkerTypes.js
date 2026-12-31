@@ -15,7 +15,11 @@ export const useMarkerTypes = () => {
     if (cachedTypes) return;
     const controller = new AbortController();
     fetch('/api/markers/types', { signal: controller.signal })
-      .then((res) => res.json())
+      .then((res) => {
+        // An error body must not be cached as the list of types.
+        if (!res.ok) throw new Error(res.statusText);
+        return res.json();
+      })
       .then((data) => {
         cachedTypes = data;
         setTypes(data);
