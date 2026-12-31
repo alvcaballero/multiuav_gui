@@ -268,7 +268,12 @@ export const MISSION_WAIT_TTL_MS = zeroOr('MISSION_WAIT_TTL_MS', 1800000);
 // ready (online, charged, home received, on the ground) before its takeoff is offered or counted down.
 export const TAKEOFF_COUNTDOWN_MS = zeroOr('TAKEOFF_COUNTDOWN_MS', 60000);
 export const TAKEOFF_STABLE_MS = zeroOr('TAKEOFF_STABLE_MS', 5000);
-export const SCHEDULE_TICK_MS = Number(process.env.SCHEDULE_TICK_MS) || 5000; // how often missionScheduler looks at the clock
+// Pause / resume / abort (models/mission/missionControl.js): how long telemetry has to show that a device obeyed, how
+// long it must stay still when its telemetry says no flight mode, and the gap between two ReturnHome of one mission.
+export const CONTROL_CONFIRM_TIMEOUT_MS = Number(process.env.CONTROL_CONFIRM_TIMEOUT_MS) || 10000;
+export const CONTROL_STILL_MS = Number(process.env.CONTROL_STILL_MS) || 3000;
+export const ABORT_RETURN_INTERVAL_MS = zeroOr('ABORT_RETURN_INTERVAL_MS', 15000);
+export const SCHEDULE_TICK_MS =Number(process.env.SCHEDULE_TICK_MS) || 5000; // how often missionScheduler looks at the clock
 // Whether a plan may take off without a person confirming it (a request's plan, or a schedule with `autoLaunch`).
 export const allowLaunchAutomaticMission = process.env.ALLOW_LAUNCH_AUTOMATIC_MISSION?.trim() !== 'false';
 // How long before a scheduled takeoff the operator is told and asked to confirm it.

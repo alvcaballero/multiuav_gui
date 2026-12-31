@@ -220,10 +220,25 @@ export class taskDispatcher {
       if (await this._deviceBusy(task.deviceId, task.id)) {
         throw new TakeoffError(`Task ${task.taskKey} cannot take off: its device is busy`);
       }
+      const mission = await missionModel.getMissionValue(task.missionId);
+      if (mission.controlState || task.controlState) {
+        throw new TakeoffError(`Task ${task.taskKey} cannot take off: it is paused or being aborted`);
+      }
       const problem = await this._takeoffProblem(task);
       if (problem) throw new TakeoffError(problem.message);
       await this._launchTask(task);
     });
+  }
+
+  // A paused or aborting mission: no countdown survives it, and a held task is checked again afterwards.
+  static async _suspendWaits(missionId) {
+    for (const task of await missionModel.getTasks({ missionId, status: TASK_STATUS.INIT })) {
+      const wait = _waits.get(task.id);
+      if (wait) wait.stableSince = null;
+      if (task.waitState !== TAKEOFF_WAIT.COUNTDOWN) continue;
+      const errorMessage = 'Held: the mission is paused';
+      await this._setWait(task, { waitState: TAKEOFF_WAIT.DEVICE, errorMessage });
+    }
   }
 
   /** Stops the countdown and leaves the takeoff to the operator, also after the next battery change. */
@@ -335,6 +350,12 @@ export class taskDispatcher {
       return [];
     }
 
+    // Paused, resuming or aborting (missionControl): nothing new takes off.
+    if (mission.controlState) {
+      await this._suspendWaits(missionId);
+      return [];
+    }
+
     const tasks = await missionModel.getTasks({ missionId });
     for (const task of tasks) if (task.status !== TASK_STATUS.INIT) _waits.delete(task.id);
     const byKey = new Map(tasks.map((t) => [t.taskKey, t]));
@@ -346,6 +367,7 @@ export class taskDispatcher {
     const dispatched = [];
     for (const node of readyTasks(toGraph(tasks), { pending, done })) {
       const task = byKey.get(node.task_id);
+      if (task.controlState) continue;
       if (await this._deviceBusy(task.deviceId, task.id)) {
         logger.debug(`Dispatcher: task ${task.taskKey} of mission ${missionId} ready, waiting for device ${task.deviceId}`);
         // A held task loses its offer or its countdown: it is checked again once the device is free.

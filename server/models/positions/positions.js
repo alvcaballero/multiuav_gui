@@ -186,6 +186,9 @@ export class positionsModel {
       else eventsController.addEvent(effect);
     }
 
+    // `emit`, not `emitSafe`: with nobody listening it must not warn on every message.
+    eventBus.emit(EVENTS.TELEMETRY_PATCH, payload);
+
     if (payload.systemId != null) {
       await checkDualProtocolCollision(device, payload.systemId);
     }

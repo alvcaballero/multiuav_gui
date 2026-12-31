@@ -51,6 +51,27 @@ export class missionSMModel {
     });
   }
 
+  /** The state of the task's machine, null when it has none or it ended. */
+  static stateOf(taskId) {
+    const value = listSM[taskId]?.getSnapshot().value;
+    return value && value !== 'END' ? value : null;
+  }
+
+  // The operator's abort (missionControl): the machine waits for the landing, whatever the vehicle says meanwhile.
+  static abortTask(taskId) {
+    listSM[taskId]?.send({ type: 'cancelMission' });
+  }
+
+  /** The vehicle refused the abort: it goes on with its mission. */
+  static abortFailed(taskId) {
+    listSM[taskId]?.send({ type: 'abortFailed' });
+  }
+
+  /** An aborted task is down (or stopped, if it cannot land): it closes CANCELLED and the device is released. */
+  static abortLanded(taskId, message) {
+    listSM[taskId]?.send({ type: 'landing', value: { cancelled: true, message } });
+  }
+
   static deviceHasActorInFlight(deviceId) {
     return Object.values(listSM).some((actor) => {
       const snapshot = actor.getSnapshot();

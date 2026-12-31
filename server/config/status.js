@@ -67,6 +67,15 @@ export const TASK_STATUS = Object.freeze({
   SKIPPED: 'skipped', // never ran: an upstream dependency failed or was cancelled
 });
 
+// What the operator ORDERED on a task or mission (models/mission/missionControl.js), apart from `status`.
+// null = no order. `paused` only once telemetry showed it; an order not obeyed stays in its -ing state.
+export const CONTROL_STATE = Object.freeze({
+  PAUSING: 'pausing',
+  PAUSED: 'paused',
+  RESUMING: 'resuming',
+  ABORTING: 'aborting',
+});
+
 // Missions that are still "alive" (not in a terminal state). A re-sent external
 // request whose mission is in one of these is a duplicate; anything else (cancelled/error/
 // finished) is terminal and a re-send is treated as a fresh attempt.

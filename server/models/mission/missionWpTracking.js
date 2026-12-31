@@ -97,6 +97,7 @@ export class missionWpTracking {
       existing.currentWp = task.currentWp ?? existing.currentWp;
       existing.totalWp = task.totalWp ?? existing.totalWp;
       existing.initTime = task.initTime ?? existing.initTime;
+      existing.held ||= Boolean(task.controlState);
       return;
     }
 
@@ -124,6 +125,7 @@ export class missionWpTracking {
       currentWp: task.currentWp ?? 0,
       totalWp: task.totalWp ?? taskDef.wp.length,
       initTime: task.initTime,
+      held: Boolean(task.controlState), // once paused, the elapsed time no longer says where it should be
       waypoints: taskDef.wp,
       params: taskDef.params,
     });
@@ -162,7 +164,7 @@ export class missionWpTracking {
     const signals = [
       signalFlightState(deviceId),
       signalAutopilotFeedback(deviceId, totalWp),
-      signalTimeEstimate(waypoints, params, initTime, currentWp, totalWp),
+      signalTimeEstimate(waypoints, params, tracked.held ? null : initTime, currentWp, totalWp),
       signalDeviation(deviceId, position.latitude, position.longitude, target),
     ];
     const { wpEstimate, confidence, anomalies } = combineSignals(signals);

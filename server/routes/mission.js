@@ -10,6 +10,13 @@ export const createMissionRouter = () => {
   missionRouter.post('/tasks/:id/takeoff', missionController.takeoffTask);
   missionRouter.post('/tasks/:id/pause-countdown', missionController.pauseTaskCountdown);
   missionRouter.post('/tasks/:id/cancel', missionController.cancelTask);
+  // A device in flight, one or all of a mission. A mission not commanded yet is cancelled instead (/:id/cancel).
+  missionRouter.post('/tasks/:id/pause', missionController.pauseTask);
+  missionRouter.post('/tasks/:id/resume', missionController.resumeTask);
+  missionRouter.post('/tasks/:id/abort', missionController.abortTask);
+  missionRouter.post('/:id/pause', missionController.pauseMission);
+  missionRouter.post('/:id/resume', missionController.resumeMission);
+  missionRouter.post('/:id/abort', missionController.abortMission);
   // What was asked, with the reason of the ones that got no mission.
   missionRouter.get('/requests', missionController.getMissionRequests);
   missionRouter.get('/requests/:id', missionController.getMissionRequestById);

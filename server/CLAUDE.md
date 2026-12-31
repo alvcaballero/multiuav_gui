@@ -505,7 +505,26 @@ its dependents are skipped instead of waiting forever.
   task as the vehicle's own signal would. The PX4 offboard node never calls `/GCS/GCSCommand`: its device stayed busy
   until a restart. The 5 s let that signal go first (a late one could close the device's NEXT task); "seen ARMED"
   because waypoints are reached whatever the height, so a task over its base is `complete` before it takes off. A
-  vehicle that hovers at the end stays busy until it is down.
+  vehicle that hovers at the end stays busy until it is down. The same watch closes a task whose vehicle flew and
+  disarmed BEFORE its last waypoint: `error` ("landed before finishing its route"), or `cancelled` when aborted.
+- **Pause, resume, abort** (`missionControl.js`, test `test-mission-control.js`):
+  `POST /missions/tasks/:id/pause|resume|abort` and `POST /missions/:id/pause|resume|abort` (a mission still `init` is
+  cancelled, not aborted). What was ORDERED is `controlState` (`pausing`|`paused`|`resuming`|`aborting`) +
+  `controlMessage`, on the task and the mission, never a `status`. Answers carry one
+  `{ taskId, deviceId, result: confirmed|unconfirmed|refused|unsupported, message }` per device.
+  - The command is what the device offers: pause = `PauseMission`, else `Hold`; resume = `ResumeMission` only (PX4 over
+    ROS 2 has none: `resumable: false`); abort = `ReturnHome`, else `StopMission` (`stopped_no_return`, hovering).
+  - `confirmed` needs telemetry received AFTER the order (`EVENTS.TELEMETRY_PATCH`), never the ACK alone: pause =
+    `missionExecState PAUSED` / `flightMode HOLD` (a sustained stop only for a device that reports neither); abort =
+    RTL/LAND/landing. `CONTROL_CONFIRM_TIMEOUT_MS`, `CONTROL_STILL_MS`.
+  - While a mission has a `controlState` the dispatcher launches nothing (countdowns restart), and
+    `missionModel.holdLaunch` stops a task between its load and its takeoff command.
+  - An aborted task stays active (machine in `return2home`, device busy, no waypoint progress) until it is down and
+    disarmed; then it is `cancelled`. Mission abort: Hold everybody, then one `ReturnHome` every
+    `ABORT_RETURN_INTERVAL_MS`, nearest to home first; the mission ends `cancelled`.
+  - Pause warns and resume refuses (409 `RESUME_REFUSED`) on separation: horizontal only, a stopped device against
+    what the others have left to fly (10 m). Resume also asks for online, fresh telemetry, armed, battery.
+  - A pause or resume from the RC is followed from telemetry. A restart leaves no `controlState`.
 - Full XState definition: states `LoadMission`, `Commadmission`, `RunningMission`,
   `DecideDownload`, `UAVDownloadFiles`, `DownloadFailed`, `FinishWithoutDownload`, `DownloadFilesGCS`,
   `resetUAV`, `return2home`, `stopMission`, `END` — not a simple linear pipeline.

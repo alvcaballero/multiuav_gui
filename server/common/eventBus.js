@@ -135,6 +135,7 @@ export const EVENTS = Object.freeze({
   POSITION_RECEIVED: 'position:received', // Raw per-message signal, internal only (mission tracking)
   CAMERA_RECEIVED: 'camera:received', // Raw per-message signal, internal only (camera stream subscriber)
   POSITION_HISTORY_WARNING: 'position:history:warning',
+  TELEMETRY_PATCH: 'position:patch', // Internal: every telemetry patch, position or not (missionControl)
 
   // Dispositivos
   DEVICE_UPDATED: 'device:updated',

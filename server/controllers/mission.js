@@ -1,5 +1,6 @@
 import { missionModel } from '../models/mission/mission.js';
 import { taskDispatcher } from '../models/mission/taskDispatcher.js';
+import { missionControl } from '../models/mission/missionControl.js';
 import { missionPlanModel } from '../models/mission/missionPlan.js';
 import { missionRequestModel } from '../models/mission/missionRequest.js';
 import { missionScheduler } from '../models/mission/missionScheduler.js';
@@ -351,12 +352,26 @@ class missionController {
 
   static cancelTask = (req, res) => answer(res, 'cancelTask', req.params.id, (id) => taskDispatcher.cancelTask(id));
 
+  // Pause, resume and abort (models/mission/missionControl.js): one device or the whole mission.
+  static pauseTask = (req, res) => answer(res, 'pauseTask', req.params.id, (id) => missionControl.pauseTask(id));
+  static resumeTask = (req, res) => answer(res, 'resumeTask', req.params.id, (id) => missionControl.resumeTask(id));
+  static abortTask = (req, res) => answer(res, 'abortTask', req.params.id, (id) => missionControl.abortTask(id));
+  static pauseMission = (req, res) =>
+    answer(res, 'pauseMission', req.params.id, (id) => missionControl.pauseMission(id));
+  static resumeMission = (req, res) =>
+    answer(res, 'resumeMission', req.params.id, (id) => missionControl.resumeMission(id));
+  static abortMission = (req, res) =>
+    answer(res, 'abortMission', req.params.id, (id) => missionControl.abortMission(id));
+
   static cancelMission = (req, res) =>
     answer(res, 'cancelMission', req.params.id, (id) => missionModel.cancelMission(id));
 
   static extendMission = (req, res) =>
     answer(res, 'extendMission', req.params.id, (id) => missionModel.extendMission(id));
 
+  static holdLaunch = (taskId) => {
+    return missionModel.holdLaunch(taskId);
+  };
   static editMission = (payload) => {
     return missionModel.editMission(payload);
   };

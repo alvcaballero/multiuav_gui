@@ -159,6 +159,11 @@ const migrations = [
   // a loaded mission waiting for its command (models/mission/missionScheduler.js, preflight.js)
   `ALTER TABLE Mission ADD COLUMN expiresAt DATETIME DEFAULT NULL`,
   `ALTER TABLE Mission ADD COLUMN allowLowBattery BOOLEAN NOT NULL DEFAULT false`,
+  // pause / resume / abort (models/mission/missionControl.js)
+  `ALTER TABLE MissionTask ADD COLUMN controlState TEXT DEFAULT NULL`,
+  `ALTER TABLE MissionTask ADD COLUMN controlMessage TEXT DEFAULT NULL`,
+  `ALTER TABLE Mission ADD COLUMN controlState TEXT DEFAULT NULL`,
+  `ALTER TABLE Mission ADD COLUMN controlMessage TEXT DEFAULT NULL`,
 ];
 
 for (const sql of migrations) {

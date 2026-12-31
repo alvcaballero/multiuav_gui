@@ -67,6 +67,15 @@ const MissionTaskSchema = {
     type: DataTypes.STRING,
     defaultValue: 'init',
   },
+  // CONTROL_STATE (config/status.js): the pause / resume / abort ordered on it, and what is pending or why.
+  controlState: {
+    allowNull: true,
+    type: DataTypes.STRING,
+  },
+  controlMessage: {
+    allowNull: true,
+    type: DataTypes.STRING,
+  },
   currentWp: {
     type: DataTypes.INTEGER,
     defaultValue: 0,
