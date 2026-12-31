@@ -21,18 +21,22 @@ export const GimbalSchema = z.object({
 });
 
 export const ObstacleInfoSchema = z.object({
-  down: z.number(),
-  front: z.number(),
-  right: z.number(),
-  back: z.number(),
-  left: z.number(),
-  up: z.number(),
+  down: z.number().nullable(),
+  front: z.number().nullable(),
+  right: z.number().nullable(),
+  back: z.number().nullable(),
+  left: z.number().nullable(),
+  up: z.number().nullable(),
 });
+
+const NO_DATA = [null, null, null, null, null, null];
 
 export const PositionAttributesSchema = z.object({
   batteryLevel: z.number().nullable().default(null),
   gimbal: z.array(z.number().nullable()).nullable().default(null),
-  obstacle_info: z.array(z.number()).default([100, 100, 100, 100, 100, 100]),
+  obstacle_info: z.array(z.number().nullable()).default(NO_DATA),
+  obstacleAt: z.array(z.number().nullable()).default(NO_DATA), // server ms of each reading
+  batteryAt: z.number().optional(),
   takeoff_height: z.number().default(400),
   wp_reached: z.number().nullable().default(null),
   armState: ARM_STATE.default(ARM.UNKNOWN),
@@ -61,6 +65,8 @@ export const PositionSchema = z.object({
   speed: z.number().default(0.0),
   course: z.number().default(0.0),
   deviceTime: z.date().optional(),
+  receivedAt: z.number().nullable().default(null), // server ms of the last telemetry
+  ageMs: z.number().nullable().optional(), // only in GET /positions
   attributes: PositionAttributesSchema,
 });
 

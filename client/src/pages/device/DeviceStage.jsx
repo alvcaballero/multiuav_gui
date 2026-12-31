@@ -235,10 +235,11 @@ const lidarStatusText = (status) => {
   return null;
 };
 
-/** Closest horizontal obstacle as [side, distance]. */
+/** Closest horizontal obstacle as [side, distance], or undefined when no side has data. */
 const nearest = (obstacle) =>
   ['front', 'back', 'left', 'right']
     .map((side) => [side, obstacle[side]])
+    .filter(([, distance]) => distance != null)
     .sort((a, b) => a[1] - b[1])[0];
 
 const CameraHud = ({ position, gimbalPitch, onSnapshot }) => {
@@ -384,6 +385,11 @@ const DeviceStage = ({
           </Typography>
         )}
         <span className={classes.spacer} />
+        {capabilities.obstacle && !close && (
+          <Typography variant="caption" color="textSecondary">
+            Obstacle sensors: no data
+          </Typography>
+        )}
         {alert && (
           <span
             className={classes.alert}

@@ -13,7 +13,7 @@ const TASK_TERMINAL = ['complete', 'end', 'cancelled', 'error', 'skipped'];
  *   - category:     GET /api/category/:category (the devices_msg block), for telemetry
  *     that is not a command (camera stream, obstacle_info), together with `device.capabilities` for
  *     the equipment a slot needs (lidar_3d, obstacle_sensing)
- * `obstacle_info` can't be read off the position: the server fills it with 100s by default.
+ * `obstacle_info` can't be read off the position: the server fills it with nulls (no data) by default.
  */
 export const useDeviceCapabilities = (device) => {
   const [commandTypes, setCommandTypes] = useState([]);

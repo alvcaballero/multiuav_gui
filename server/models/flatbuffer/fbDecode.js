@@ -126,6 +126,12 @@ export function decodeFbMsg(metadata, buf, deviceId, category, deviceName) {
         back: msg.back(),
         left: msg.left(),
         up: msg.up(),
+        down_health: msg.downHealth(),
+        front_health: msg.frontHealth(),
+        right_health: msg.rightHealth(),
+        back_health: msg.backHealth(),
+        left_health: msg.leftHealth(),
+        up_health: msg.upHealth(),
       },
     };
   }

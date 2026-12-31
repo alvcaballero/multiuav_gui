@@ -127,6 +127,7 @@ export const EVENTS = Object.freeze({
   DEVICE_MISSION_STOPPED: 'mission:device_stopped', // Internal: the vehicle itself ended its mission before the last waypoint ({deviceId, reason, message})
 
   // Eventos del sistema
+  DEVICE_FAILSAFE: 'device:failsafe', // Internal: telemetry's failsafe flag changed ({deviceId, active})
   EVENT_CREATED: 'event:created',
   GEOFENCES_CHANGED: 'geofences:changed', // Internal: a geofence was created, edited or deleted (geofenceMonitor)
 

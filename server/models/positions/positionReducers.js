@@ -1,6 +1,6 @@
 import { round } from '../../common/utils.js';
 import { ARM_STATE, FLIGHT_MODE, FLIGHT_PHASE, MISSION_EVENT, MISSION_STOP_REASON } from '../../config/status.js';
-import { BATTERY_LOW_PERCENT, BATTERY_LOW_RESET_MARGIN } from '../../config/config.js';
+import { BATTERY_LOW_PERCENT, BATTERY_LOW_RESET_MARGIN, OBSTACLE_STALE_MS } from '../../config/config.js';
 
 // Pure merge rules for one telemetry patch into one cached position. No controller
 // imports, so it runs in a test without opening the database: side effects (events, and
@@ -28,6 +28,8 @@ import { BATTERY_LOW_PERCENT, BATTERY_LOW_RESET_MARGIN } from '../../config/conf
  * @property {number|string} [batteryLevel] - percent; rounded on write
  * @property {{x:number,y:number,z?:number}} [gimbal] - pitch, roll, yaw (deg, absolute); no z keeps the cached yaw
  * @property {{down?:number,front?:number,right?:number,back?:number,left?:number,up?:number}} [obstacle_info]
+ *   - meters; `<side>_health: 0` (DJI) marks that side's sensor as not working. Cached as null = no data, with the
+ *   time of each reading in `attributes.obstacleAt` (same order)
  * @property {{fix?:string, fixRaw?:number, satellites?:number, hdop?:number, hAcc?:number, vAcc?:number}} [gps] - GPS_FIX
  *   and accuracies in m; a key the source does not give is absent
  * @property {{roll:number, pitch:number}} [attitude] - deg; right side down and nose up are positive
@@ -68,8 +70,27 @@ import { BATTERY_LOW_PERCENT, BATTERY_LOW_RESET_MARGIN } from '../../config/conf
  * @property {number|boolean} [threat] - 2 = threat, 3 = confirmed, anything else clears
  */
 
-// Order of the cached `obstacle_info` array.
-const OBSTACLE_SIDES = ['down', 'front', 'right', 'back', 'left', 'up'];
+// Order of the cached `obstacle_info` and `obstacleAt` arrays.
+export const OBSTACLE_SIDES = ['down', 'front', 'right', 'back', 'left', 'up'];
+// Cached for "the sensor works and sees nothing" (+inf, REP 117): the UI reads it as out of range.
+export const OBSTACLE_CLEAR_M = 100;
+
+/** @returns {number|null} meters; null when the reading says nothing about the distance */
+function obstacleDistance(value, health) {
+  if (health === 0) return null;
+  if (value === Infinity) return OBSTACLE_CLEAR_M;
+  return Number.isFinite(value) ? round(value, 1) : null;
+}
+
+/** Turns readings older than OBSTACLE_STALE_MS back into "no data". Writes new arrays into `attributes`. */
+export function expireObstacles(attributes, now = Date.now()) {
+  const at = attributes.obstacleAt;
+  if (!at?.some((t) => t != null && now - t > OBSTACLE_STALE_MS)) return attributes;
+  const stale = at.map((t) => t != null && now - t > OBSTACLE_STALE_MS);
+  attributes.obstacle_info = attributes.obstacle_info.map((d, i) => (stale[i] ? null : d));
+  attributes.obstacleAt = at.map((t, i) => (stale[i] ? null : t));
+  return attributes;
+}
 
 const HUMIDITY_CHANNELS =['MIC_1', 'MIC_2', 'MIC_3', 'Metano', 'Alcohol', 'CO'];
 
@@ -82,6 +103,8 @@ export function createDefaultPosition(deviceId) {
     accuracy: 0.0,
     speed: 0.0,
     course: 0.0,
+    // server ms of the last telemetry received from the device, null = nothing received in this session
+    receivedAt: null,
     attributes: {
       // percent. null until the first sample: 0 could not be told from a battery that really is empty
       // (batteryProblems in missionValidator.js needs to know)
@@ -90,7 +113,9 @@ export function createDefaultPosition(deviceId) {
       // really is centred (gimbalRequest in commandRegistry.js needs to know). The yaw alone is null while no source
       // has reported it.
       gimbal: null,
-      obstacle_info: [100, 100, 100, 100, 100, 100],
+      // null until a side is reported: "no data" must not read as "free"
+      obstacle_info: [null, null, null, null, null, null],
+      obstacleAt: [null, null, null, null, null, null],
       takeoff_height: 400,
       wp_reached: null,
       armState: ARM_STATE.UNKNOWN,
@@ -255,10 +280,11 @@ export const REDUCERS = [
   { when: (p) => has(p, 'speed'), apply: (pos, p) => (pos.speed = p.speed) },
   {
     when: (p) => has(p, 'batteryLevel'),
-    apply: (pos, p, effects, _now, options) => {
+    apply: (pos, p, effects, now, options) => {
       const level = Math.round(Number.parseFloat(p.batteryLevel));
       pos.attributes.batteryLevel = level;
       if (!Number.isFinite(level)) return;
+      pos.attributes.batteryAt = now;
       const limit = Number.isFinite(options?.lowBatteryPercent) ? options.lowBatteryPercent : BATTERY_LOW_PERCENT;
       // Latched per position (not in `attributes`: it is not telemetry): fires on the way down, re-arms with margin.
       if (level >= limit + BATTERY_LOW_RESET_MARGIN) batteryLowLatched.delete(pos);
@@ -284,12 +310,19 @@ export const REDUCERS = [
   {
     when: (p) => has(p, 'obstacle_info'),
     // A sensor may report only some sides (a downward sonar gives just `down`): the
-    // others keep their last value instead of turning into NaN.
-    apply: (pos, p) => {
+    // others keep their last value (until it expires) instead of turning into NaN.
+    apply: (pos, p, _effects, now) => {
       const o = p.obstacle_info;
-      pos.attributes.obstacle_info = OBSTACLE_SIDES.map((side, i) =>
-        o?.[side] == null ? pos.attributes.obstacle_info[i] : round(o[side], 1)
-      );
+      const next = [...pos.attributes.obstacle_info];
+      const at = [...(pos.attributes.obstacleAt ?? [null, null, null, null, null, null])];
+      OBSTACLE_SIDES.forEach((side, i) => {
+        const health = o?.[`${side}_health`];
+        if (o?.[side] == null && health !== 0) return;
+        next[i] = obstacleDistance(o[side], health);
+        at[i] = next[i] == null ? null : now;
+      });
+      pos.attributes.obstacle_info = next;
+      pos.attributes.obstacleAt = at;
     },
   },
   // Only the last reading of each, replaced whole (a key the new message leaves out is no longer known), with `at` so the
@@ -345,8 +378,13 @@ export const REDUCERS = [
     // Each source carries a different subset (PX4 vehicle_status all of them, DJI flight_status
     // arm + phase), so only the keys present are written, and a null never wipes what is cached.
     when: (p) => VEHICLE_STATE_KEYS.some((key) => has(p, key)),
-    apply: (pos, p) => {
+    apply: (pos, p, effects) => {
+      const before = pos.attributes.failsafe;
       for (const key of VEHICLE_STATE_KEYS) if (p[key] != null) pos.attributes[key] = p[key];
+      // Only the transitions: "not reported" (undefined) is not a false, so it neither raises nor clears.
+      const now = pos.attributes.failsafe;
+      if (now === true && before !== true) effects.push({ failsafe: { deviceId: p.deviceId, active: true } });
+      else if (now === false && before === true) effects.push({ failsafe: { deviceId: p.deviceId, active: false } });
     },
   },
   {
@@ -445,8 +483,8 @@ export const REDUCERS = [
  * @param {TelemetryPatch} patch
  * @param {number} [now] - ms; injected so a test can move the clock
  * @param {{ lowBatteryPercent?: number|null }} [options]
- * @returns {object[]} events for `eventsController.addEvent`, and `{ missionStopped: {deviceId, reason, message} }`
- *   for a vehicle that stopped its mission before the end
+ * @returns {object[]} events for `eventsController.addEvent`, `{ missionStopped: {deviceId, reason, message} }`
+ *   for a vehicle that stopped its mission before the end, and `{ failsafe: {deviceId, active} }`
  */
 export function applyPatch(position, patch, now = Date.now(), options = {}) {
   const effects = [];
@@ -454,5 +492,6 @@ export function applyPatch(position, patch, now = Date.now(), options = {}) {
   for (const reducer of REDUCERS) {
     if (reducer.when(patch)) reducer.apply(position, patch, effects, now, options);
   }
+  expireObstacles(position.attributes, now);
   return effects;
 }

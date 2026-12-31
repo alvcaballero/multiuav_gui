@@ -15,6 +15,9 @@ import {
   combineSignals,
   clearDeviationHistory,
 } from './missionSignals.js';
+import { missionIncidents } from './missionIncidents.js';
+import { positionsModel } from '../positions/positions.js';
+import { eventsModel } from '../events.js';
 
 /**
  * How close to a waypoint counts as reaching it: what the device's model declares (`wp_acceptance_radius`: a
@@ -60,6 +63,9 @@ export class missionWpTracking {
    * Call once at server startup (see server.js), after the DB is ready.
    */
   static async init() {
+    missionIncidents.init();
+    // An event of a device with no missionId belongs to the mission it flies now
+    eventsModel.setMissionResolver((deviceId) => _tracked.get(deviceId)?.missionId);
     eventBus.onSafe(EVENTS.TASK_UPDATED, (task) => this._onTaskUpdated(task));
     eventBus.onSafe(EVENTS.POSITION_RECEIVED, (position) => this.checkProgress(position.deviceId, position));
     eventBus.onSafe(EVENTS.EVENT_CREATED, (event) => this._onDeviceEvent(event));
@@ -78,6 +84,7 @@ export class missionWpTracking {
     const tracked = _tracked.get(event.deviceId);
     if (!tracked) return;
     const nextLost = event.type === 'connection_lost';
+    missionIncidents.setLink(event.deviceId, nextLost);
     if (tracked.linkLost === nextLost) return;
     tracked.linkLost = nextLost;
     const { taskId, missionId, deviceId, status, currentWp, totalWp } = tracked;
@@ -110,6 +117,9 @@ export class missionWpTracking {
       existing.wpReachedAt = task.wpReachedAt ?? existing.wpReachedAt;
       existing.initTime = task.initTime ?? existing.initTime;
       existing.held ||= Boolean(task.controlState);
+      missionIncidents.update(task.deviceId, existing);
+      // A signals-only update (emitTaskSignals) carries no controlState: it says nothing about the order.
+      if (task.controlState !== undefined) missionIncidents.setControl(task.deviceId, task.controlState);
       return;
     }
 
@@ -142,6 +152,12 @@ export class missionWpTracking {
       waypoints: taskDef.wp,
       params: taskDef.params,
     });
+    const { missionId, deviceId, currentWp, totalWp } = _tracked.get(task.deviceId);
+    missionIncidents.start(
+      { deviceId, missionId, taskId: task.id, taskKey: task.taskKey, currentWp, totalWp },
+      positionsModel.getByDeviceId(deviceId)?.attributes
+    );
+    missionIncidents.setControl(deviceId, task.controlState);
     logger.debug(`WpTracking: now tracking device=${task.deviceId} task=${task.id} (${task.taskKey})`);
   }
 
@@ -149,6 +165,7 @@ export class missionWpTracking {
     if (!_tracked.delete(deviceId)) return;
     _lastSignalEmit.delete(deviceId);
     clearDeviationHistory(deviceId);
+    missionIncidents.end(deviceId);
     logger.debug(`WpTracking: stopped tracking device=${deviceId}`);
   }
 
@@ -181,6 +198,16 @@ export class missionWpTracking {
       signalDeviation(deviceId, position.latitude, position.longitude, target),
     ];
     const { wpEstimate, confidence, anomalies } = combineSignals(signals);
+    const cached = positionsModel.getByDeviceId(deviceId);
+    missionIncidents.observe(deviceId, {
+      anomalies,
+      attributes: cached?.attributes ?? {},
+      altitude: cached?.altitude,
+      distanceM: dist,
+      target,
+      previous: waypoints[currentWp - 1],
+      acceptanceM,
+    });
 
     logger.debug(
       `WpTracking device=${deviceId} wp=${currentWp}/${waypoints.length} dist=${dist.toFixed(1)}m ` +

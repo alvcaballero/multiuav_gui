@@ -163,6 +163,19 @@ const ObstacleAvoidanceSensors = ({ obstacleData }) => {
         ))}
         {['front', 'back', 'left', 'right'].map((side) => {
           const d = obstacleData[side];
+          if (d == null) {
+            return (
+              <Typography
+                key={side}
+                variant="caption"
+                color="textSecondary"
+                className={classes.label}
+                style={geometry(side, RANGE / 2).label}
+              >
+                no data
+              </Typography>
+            );
+          }
           const g = geometry(side, d);
           return (
             <div key={side}>
@@ -192,17 +205,25 @@ const ObstacleAvoidanceSensors = ({ obstacleData }) => {
             >
               {label}
             </Typography>
-            <div className={classes.value} style={{ color: obstacleTextColor(d) }}>
-              {d >= V_RANGE ? `>${V_RANGE} m` : `${d.toFixed(1)} m`}
-            </div>
+            {d == null ? (
+              <Typography variant="body2" color="textSecondary">
+                no data
+              </Typography>
+            ) : (
+              <div className={classes.value} style={{ color: obstacleTextColor(d) }}>
+                {d >= V_RANGE ? `>${V_RANGE} m` : `${d.toFixed(1)} m`}
+              </div>
+            )}
             <div className={classes.track}>
-              <div
-                className={classes.bar}
-                style={{
-                  width: `${Math.min(100, (d / V_RANGE) * 100)}%`,
-                  background: obstacleColor(d),
-                }}
-              />
+              {d != null && (
+                <div
+                  className={classes.bar}
+                  style={{
+                    width: `${Math.min(100, (d / V_RANGE) * 100)}%`,
+                    background: obstacleColor(d),
+                  }}
+                />
+              )}
             </div>
           </div>
         ))}

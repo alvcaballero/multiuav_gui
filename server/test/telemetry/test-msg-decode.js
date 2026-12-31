@@ -439,6 +439,14 @@ describe('decodeMsg: gimbal and obstacles', () => {
     }
   });
 
+  test('obstacle_info / muav_gcs_interfaces: a side that detects nothing is +inf, sent as null by rosbridge', () => {
+    const clear = { detected: false, distance: null };
+    const msg = { front: { detected: true, distance: 2 }, back: clear, left: clear, right: clear, up: clear, down: clear };
+    const got = dec({ type: 'obstacle_info', msgType: 'muav_gcs_interfaces/msg/ObstacleInfo', msg }).obstacle_info;
+    assert.equal(got.front, 2);
+    assert.equal(got.back, Infinity);
+  });
+
   test('obstacle_info / sensor_msgs/Range is a downward reading, and the old typo no longer matches', () => {
     assert.deepEqual(dec({ type: 'obstacle_info', msgType: 'sensor_msgs/Range', msg: { range: 1.5 } }), {
       deviceId: 7,

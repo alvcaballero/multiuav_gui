@@ -33,7 +33,13 @@ const VOLATILE_HYDRATE_KEYS = [
   'gps',
   'attitude',
   'radio',
+  'obstacle_info',
+  'obstacleAt',
+  'batteryAt',
 ];
+
+// Patch keys the server itself writes (mission reset, "set home"): a patch with nothing else is not telemetry.
+const SERVER_PATCH_KEYS = ['deviceId', 'wp_reached', 'setHome'];
 
 const positions = {};
 const camera = {};
@@ -138,7 +144,10 @@ export class positionsModel {
       attributes.flightMode = FLIGHT_MODE.UNKNOWN;
       attributes.flightPhase = FLIGHT_PHASE.UNKNOWN;
       attributes.wp_reached = null;
+      attributes.obstacle_info = [null, null, null, null, null, null];
+      attributes.obstacleAt = [null, null, null, null, null, null];
       positions[row.deviceId] = {
+        receivedAt: null,
         deviceId: row.deviceId,
         latitude: row.latitude ?? undefined,
         longitude: row.longitude ?? undefined,
@@ -180,9 +189,14 @@ export class positionsModel {
     const lowBatteryPercent =
       options.lowBatteryPercent ?? (device?.deviceModel ? deviceModelsModel.lowBatteryOf(device.deviceModel) : null);
 
-    for (const effect of applyPatch(position, payload, Date.now(), { lowBatteryPercent })) {
+    const now = Date.now();
+    if (Object.keys(payload).some((key) => !SERVER_PATCH_KEYS.includes(key))) position.receivedAt = now;
+
+    for (const effect of applyPatch(position, payload, now, { lowBatteryPercent })) {
       // Who closes the task is the mission's business (missionSMModel), not the position cache's.
       if (effect.missionStopped) eventBus.emitSafe(EVENTS.DEVICE_MISSION_STOPPED, effect.missionStopped);
+      // Which event a failsafe is depends on the mission (missionIncidents).
+      else if (effect.failsafe) eventBus.emitSafe(EVENTS.DEVICE_FAILSAFE, effect.failsafe);
       else eventsController.addEvent(effect);
     }
 

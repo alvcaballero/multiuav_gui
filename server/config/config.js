@@ -259,6 +259,17 @@ const zeroOr = (name, fallback) => {
 // How long a running task tolerates a link loss (`connection_lost`) before the dispatcher closes it as ERROR.
 // 0 (default) = never auto-close on link loss, so long-range / BVLOS missions reconnect and resume automatically.
 export const MISSION_LINK_LOSS_TIMEOUT_MS = zeroOr('MISSION_LINK_LOSS_TIMEOUT_MS', 0);
+// Mission incidents (models/mission/missionIncidents.js): how long a condition must hold to be raised and to be
+// cleared (FAILSAFE, LINK_LOST, NO_PROGRESS and OBSTACLE_BLOCKED are raised at once). INCIDENT_DEBOUNCE overrides
+// them per code, as JSON: {"DEVIATION":{"raiseMs":5000,"clearMs":10000}}.
+export const INCIDENT_RAISE_MS = zeroOr('INCIDENT_RAISE_MS', 3000);
+export const INCIDENT_CLEAR_MS = zeroOr('INCIDENT_CLEAR_MS', 5000);
+export const INCIDENT_DEBOUNCE = process.env.INCIDENT_DEBOUNCE || '';
+export const INCIDENT_NO_PROGRESS_MS = zeroOr('INCIDENT_NO_PROGRESS_MS', 30000); // 0 = not checked
+export const INCIDENT_PROGRESS_MIN_M = zeroOr('INCIDENT_PROGRESS_MIN_M', 2); // smaller moves are not progress
+export const INCIDENT_OBSTACLE_M = zeroOr('INCIDENT_OBSTACLE_M', 3); // closer than this, a stall is OBSTACLE_BLOCKED
+// An obstacle distance older than this is no data (null) again.
+export const OBSTACLE_STALE_MS = Number(process.env.OBSTACLE_STALE_MS) || 10000;
 // How far (m) a device may be from the first waypoint of its first task for a mission to be loaded or commanded
 // (models/mission/preflight.js). 0 = not checked.
 export const PREFLIGHT_MAX_DISTANCE_M = zeroOr('PREFLIGHT_MAX_DISTANCE_M', 50);
