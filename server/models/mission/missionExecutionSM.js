@@ -246,6 +246,21 @@ export const deviceSM = createMachine(
           cancelMission: { target: 'return2home' },
           stopMission: { target: 'stopMission' },
           deviceStopped: { target: 'DeviceStopped', actions: assign({ stop: ({ event }) => event.value }) },
+          contain: { target: 'Containing', actions: assign({ stop: ({ event }) => event.value }) },
+        },
+      },
+      // Given up on (battery, link) while in the air: the task closes now, the device stays busy until it is down.
+      Containing: {
+        invoke: {
+          src: fromPromise(({ input }) => MarkTaskStoppedSM(input)),
+          input: ({ context: { taskId, stop } }) => ({ taskId, stop }),
+          onDone: [{ target: 'Contained' }],
+          onError: [{ target: 'Contained' }],
+        },
+      },
+      Contained: {
+        on: {
+          released: { target: 'END' },
         },
       },
       // No download: the files of a mission cut short are picked up by the device's next task, or by hand.

@@ -14,6 +14,7 @@ import { ChatInputAudit, ChatInputAuditSchema } from './chatInputAudit.model.js'
 import { MissionRequest, MissionRequestSchema } from './missionRequest.model.js';
 import { MissionPlan, MissionPlanSchema } from './missionPlan.model.js';
 import { MissionSchedule, MissionScheduleSchema } from './missionSchedule.model.js';
+import { MissionDecision, MissionDecisionSchema } from './missionDecision.model.js';
 import { PositionHistory, PositionHistorySchema } from './positionHistory.model.js';
 import { ElementType, ElementTypeSchema } from './elementType.model.js';
 import { ElementGroup, ElementGroupSchema } from './elementGroup.model.js';
@@ -29,6 +30,7 @@ export function setupModels(sequelize) {
   Mission.init(MissionSchema, Mission.config(sequelize));
   MissionTask.init(MissionTaskSchema, MissionTask.config(sequelize));
   MissionSchedule.init(MissionScheduleSchema, MissionSchedule.config(sequelize));
+  MissionDecision.init(MissionDecisionSchema, MissionDecision.config(sequelize));
   File.init(FileSchema, File.config(sequelize));
   Event.init(EventSchema, Event.config(sequelize));
   Geofence.init(GeofenceSchema, Geofence.config(sequelize));

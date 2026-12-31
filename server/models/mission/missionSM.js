@@ -3,10 +3,13 @@ import { createActor } from 'xstate';
 import { missionController } from '../../controllers/mission.js';
 import { missionLogger as logger } from '../../common/logger.js';
 import { eventBus, EVENTS } from '../../common/eventBus.js';
-import { MISSION_STOP_REASON } from '../../config/status.js';
+import { MISSION_STOP_REASON, ARM_STATE } from '../../config/status.js';
 import { positionsModel } from '../positions/positions.js';
+import { flightHoldReason } from '../vehicleStates.js';
 
 const listSM = {}; // state-machine actors keyed by taskId (a device can run several tasks per mission)
+
+export const isAirborne = (attributes) => attributes?.armState !== ARM_STATE.DISARMED && flightHoldReason(attributes) !== null;
 
 export class missionSMModel {
   /**
@@ -125,15 +128,26 @@ export class missionSMModel {
 
   /**
    * The GCS gives up on the task its device is flying (the link dropped, the battery is low): the task
-   * closes as ERROR with `message` and the device is released, same road as a stop the vehicle reports.
-   * The vehicle is NOT told anything: whatever it does on its own (failsafe, finishing the route) is its business.
+   * closes as ERROR with `message`. The device is released only once it is down: still armed or in the air (as last
+   * heard) it stays busy, and missionLanding releases it. Ordering it home is the caller's business.
    * @returns {number|null} the task that was closed, null when the device flies none
    */
   static holdDeviceTask({ deviceId, message }) {
     const taskId = this._taskIdForDevice(deviceId, 'RunningMission');
     if (taskId == null) return null;
-    listSM[taskId].send({ type: 'deviceStopped', value: { cancelled: false, message } });
+    const type = isAirborne(positionsModel.getByDeviceId(deviceId)?.attributes) ? 'contain' : 'deviceStopped';
+    listSM[taskId].send({ type, value: { cancelled: false, message } });
     return taskId;
+  }
+
+  /** The task is closed but its device is still in the air: it is not free and not gone. */
+  static isHolding(taskId) {
+    return ['Containing', 'Contained'].includes(listSM[taskId]?.getSnapshot().value);
+  }
+
+  /** It is down: the device is free. */
+  static releaseHeld(taskId) {
+    listSM[taskId]?.send({ type: 'released' });
   }
 
   static deviceSyncedFiles(deviceId) {

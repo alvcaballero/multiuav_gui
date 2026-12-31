@@ -14,6 +14,7 @@ import sequelize from '../../common/sequelize.js';
 import { eventsController } from '../../controllers/events.js';
 import { missionModel } from './mission.js';
 import { missionSMModel } from './missionSM.js';
+import { missionControl } from './missionControl.js';
 import { readyTasks, descendants } from './taskGraph.js';
 import { positionsModel } from '../positions/positions.js';
 import { categoryModel } from '../category.js';
@@ -84,11 +85,16 @@ export class taskDispatcher {
   static _containDeviceTask(deviceId, event) {
     const reason = event.attributes?.message ?? event.type;
     const message = `Task stopped by ${event.type}: ${reason}`;
+    const hovering = missionControl.isHovering(deviceId); // before the task closes and forgets it was paused
     const taskId = missionSMModel.holdDeviceTask({ deviceId, message });
     // Marked right after `holdDeviceTask` and before any await: the task's ERROR (TASK_UPDATED) comes later.
     if (taskId != null) {
       _contained.add(taskId);
       logger.warn(`Dispatcher: ${message} (task id=${taskId}, device ${deviceId})`);
+      // A flying one goes on with its route; a hovering one would stay up until empty. Without a link nothing helps.
+      if (hovering && event.type === 'battery_low' && missionSMModel.isHolding(taskId)) {
+        missionControl.sendHome(taskId).catch((err) => logger.error(`Dispatcher: return of task ${taskId}: ${err.message}`));
+      }
     }
   }
 

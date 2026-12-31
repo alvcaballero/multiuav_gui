@@ -16,8 +16,10 @@ import {
   TASK_TERMINAL_STATUS,
   TASK_FAILED_STATUS,
   CONTROL_STATE,
+  ON_FAILURE,
 } from '../../config/status.js';
 import { missionRequestModel } from './missionRequest.js';
+import { missionFailure } from './missionFailure.js';
 import { missionScheduleModel } from './missionSchedule.js';
 import { missionPlanModel } from './missionPlan.js';
 import { requestNotices } from './requestNotices.js';
@@ -245,6 +247,10 @@ export class missionModel {
     if (!task) {
       return null;
     }
+    const failsNow =
+      status === TASK_STATUS.ERROR &&
+      ![TASK_STATUS.ERROR, TASK_STATUS.END, TASK_STATUS.CANCELLED, TASK_STATUS.SKIPPED].includes(task.status);
+    const wasAborting = task.controlState === CONTROL_STATE.ABORTING;
     // An aborted task makes no more progress: a return path over its last waypoint must not complete it (that would
     // launch its dependents). It closes when it lands.
     if (task.controlState === CONTROL_STATE.ABORTING && [TASK_STATUS.RUNNING, TASK_STATUS.COMPLETED].includes(status)) {
@@ -275,6 +281,12 @@ export class missionModel {
     if (wpReachedAt !== undefined) task.wpReachedAt = wpReachedAt;
     if (errorMessage != null) task.errorMessage = errorMessage;
     await task.save();
+    // `on_failure`, before anyone hears of the failure: an abort must be on the mission before the dispatcher looks.
+    if (failsNow) {
+      await missionFailure
+        .onTaskFailed(task, { wasAborting })
+        .catch((err) => logger.error(`on_failure of task ${id}: ${err.stack}`));
+    }
     this._emitTaskUpdated(task, signals);
 
     if (TASK_TERMINAL_STATUS.includes(status)) await this._checkMissionComplete(task.missionId);
@@ -357,12 +369,15 @@ export class missionModel {
    * @returns {Promise<{ missionId: number, planId: number, warnings: object[] }>}
    * @throws {PreflightError} with nothing created; {MissionLaunchError}
    */
-  static async launchChecked({ plan, flight, problems }, { trigger, name, replaceLoaded = false, allowLowBattery = false }) {
+  static async launchChecked(
+    { plan, flight, problems },
+    { trigger, name, replaceLoaded = false, allowLowBattery = false, parentMissionId, relation }
+  ) {
     if (problems.some((p) => p.level === PROBLEM_LEVEL.ERROR)) throw new PreflightError(problems);
     const { missionId, planId, warnings } = await this._launch(
       plan,
       { ...flight, warnings: problems },
-      { trigger, name, awaitCommand: false, replaceLoaded, allowLowBattery }
+      { trigger, name, awaitCommand: false, replaceLoaded, allowLowBattery, parentMissionId, relation }
     );
     return { missionId, planId, warnings };
   }
@@ -720,6 +735,7 @@ export class missionModel {
     for (const model of [sequelize.models.Mission, sequelize.models.MissionTask]) {
       await model.update({ controlState: null, controlMessage: null }, { where: { controlState: { [Op.ne]: null } } });
     }
+    await missionFailure.failInterrupted();
   }
 
   /**
@@ -812,6 +828,7 @@ export class missionModel {
       for (const task of waiting) {
         await this.editTask({ id: task.id, status: TASK_STATUS.SKIPPED, errorMessage: 'Cancelled by the operator' });
       }
+      await missionFailure.closePending(missionId, ON_FAILURE.CONTINUE);
       const mission = await this.getMissionValue(missionId);
       this._emitMissionUpdated(mission);
       return mission;

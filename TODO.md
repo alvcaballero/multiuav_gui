@@ -32,7 +32,8 @@ activos: `docs/plans/`.
 - [ ] **DEM local** (offline, más resolución que 25 m) compartido entre validador y 3D; chequear el ascenso de despegue
 - [ ] **Colisiones respetando el grafo de tareas**: comparar tramos paralelos en todo su largo; reservas 4D con esperas
 - [ ] **Gate de energía**: `min_takeoff_battery` por modelo y override en el flujo automático; `low_battery` por modelo
-- [ ] **UAV caído o sin batería**: reanudar/reasignar la tarea, avisar al LLM, el dron sigue volando tras `battery_low`
+- [ ] **UAV caído o sin batería**: avisar al LLM; el dron que vuela sigue su ruta tras `battery_low` (no se le ordena nada)
+- [ ] **Relevo, plan B**: pedir al planner solo los objetivos que faltan (`requestPlanning` + `target_id`, enlazado al padre)
 - [ ] **Replanificación determinista** en el server, expuesta al LLM por MCP (achica `planner.md`)
 - [ ] **Abort y Pause** como commands compuestos del server, con estado `paused`
 - [ ] **Leer parámetros por MAVLink** para verificar el device model

@@ -17,6 +17,7 @@ import {
   FLIGHT_PHASE,
   MISSION_EXEC_STATE,
   VEHICLE_TYPE,
+  ON_FAILURE,
 } from '../../config/status.js';
 import {
   CONTROL_CONFIRM_TIMEOUT_MS,
@@ -39,6 +40,7 @@ import { missionModel } from './mission.js';
 import { missionSMModel } from './missionSM.js';
 import { taskDispatcher } from './taskDispatcher.js';
 import { normalizeMission } from './taskGraph.js';
+import { missionFailure } from './missionFailure.js';
 
 export class MissionControlError extends Error {
   constructor(message, status = 409, code = 'WRONG_STATE', errors) {
@@ -343,6 +345,11 @@ export class missionControl {
       }
       return answer(result, message, extra);
     };
+    // Already closed (battery_low, link lost) but in the air: only a return means anything, and nothing to write.
+    if (missionSMModel.isHolding(taskId)) {
+      if (kind !== 'abort') return answer(UNCONFIRMED, `The task already ended (${found.status})`);
+      return this._returnClosed(found, { answer, report, current });
+    }
     const inProgress = { pause: PAUSING, resume: RESUMING, abort: ABORTING }[kind];
     const before = (await missionModel.getTask(taskId))?.controlState ?? null;
 
@@ -492,11 +499,90 @@ export class missionControl {
   static async _othersFlying(excluded) {
     const found = [];
     for (const actor of missionSMModel.actorsInFlight()) {
-      if (excluded.has(actor.taskId) || !AIRBORNE.includes(this._actorState(actor.taskId))) continue;
+      const airborne = AIRBORNE.includes(this._actorState(actor.taskId)) || missionSMModel.isHolding(actor.taskId);
+      if (excluded.has(actor.taskId) || !airborne) continue;
       const task = await missionModel.getTask(actor.taskId);
       if (task) found.push(task);
     }
     return found;
+  }
+
+  /**
+   * What each vehicle in the air has left to fly, from where it is (its home when it is returning).
+   * @returns {Promise<{ deviceId: number, name: string, relative: boolean, path: number[][] }[]>} `[lat, lng, height]`
+   */
+  static async flyingRoutes() {
+    const routes = [];
+    for (const task of await this._othersFlying(new Set())) {
+      const position = positionsModel.getByDeviceId(task.deviceId);
+      const attributes = position?.attributes ?? {};
+      const plan = await missionModel.getPlanOfMission(task.missionId);
+      const def = plan && normalizeMission(plan.missionData).tasks.find((t) => t.task_id === task.taskKey);
+      const left = await this._route(task);
+      const height = left[0]?.[2] ?? 0;
+      const here = position?.latitude != null ? [[position.latitude, position.longitude, height]] : [];
+      const returning = [FLIGHT_MODE.RTL, FLIGHT_MODE.LAND].includes(attributes.flightMode);
+      const home = attributes.home ? [[attributes.home[0], attributes.home[1], height]] : [];
+      routes.push({
+        deviceId: task.deviceId,
+        name: await this._name(task.deviceId),
+        relative: (def?.altitude_ref ?? 'relative') === 'relative',
+        path: [...here, ...(returning ? home : left)],
+      });
+    }
+    return routes;
+  }
+
+  // ─── A drone the GCS gave up on ─────────────────────────────────────────────
+
+  /** Paused, or stopped and hovering: nothing but an order will bring it down. */
+  static isHovering(deviceId) {
+    const ordered = [...this._state.values()].some(
+      (held) => held.deviceId === deviceId && [PAUSING, PAUSED, RESUMING].includes(held.state)
+    );
+    const attributes = positionsModel.getByDeviceId(deviceId)?.attributes ?? {};
+    return (
+      ordered ||
+      attributes.flightMode === FLIGHT_MODE.HOLD ||
+      [MISSION_EXEC_STATE.PAUSED, MISSION_EXEC_STATE.IDLE].includes(attributes.missionExecState)
+    );
+  }
+
+  /** Orders home the drone of a task already closed but still in the air (its machine holds it until it is down). */
+  static async sendHome(taskId) {
+    const task = await missionModel.getTask(taskId);
+    if (!task || !missionSMModel.isHolding(taskId)) return null;
+    const result = await this._order(task, 'abort');
+    if (result.result === CONFIRMED) {
+      eventsController.addEvent({
+        type: 'warning',
+        deviceId: task.deviceId,
+        missionId: task.missionId,
+        attributes: { action: 'MissionControl', message: `${await this._name(task.deviceId)}: ordered home` },
+      });
+    }
+    return result;
+  }
+
+  static async _returnClosed(task, { answer, report, current }) {
+    const type = await this._command(task.deviceId, 'abort');
+    if (type !== CommandType.RETURN_HOME) {
+      return report(UNSUPPORTED, 'This device has no command to return from the GCS: it needs a person', { action: null });
+    }
+    const extra = { action: 'return_home' };
+    const since = { mark: this._seq, at: Date.now() };
+    const response = await this._send(task.deviceId, type);
+    if (response && response.state !== 'success') {
+      return report(REFUSED, `The device refused it: ${response.msg ?? 'no reason given'}`, extra);
+    }
+    const seen = await this._wait(
+      task.id,
+      () => !current() || !missionSMModel.isHolding(task.id) || this._isReturning(task.deviceId, since),
+      response ? this.confirmTimeoutMs : 0
+    );
+    if (!current()) return answer(UNCONFIRMED, 'Superseded by a newer order', extra);
+    if (!seen) return report(UNCONFIRMED, 'Telemetry did not show it returning', extra);
+    return answer(CONFIRMED, 'Returning home', extra);
   }
 
   static async _separationOfPaused(task) {
@@ -592,7 +678,7 @@ export class missionControl {
 
   static async abortTask(taskId) {
     const { task, mission } = await this._task(taskId);
-    this._requireInFlight(task, mission);
+    if (!missionSMModel.isHolding(task.id)) this._requireInFlight(task, mission);
     return this._taskAnswer(await this._order(task, 'abort'));
   }
 
@@ -610,6 +696,12 @@ export class missionControl {
 
   static async _flyingTasks(mission) {
     return (await missionModel.getTasks({ missionId: mission.id })).filter((t) => this._inFlight(t, mission));
+  }
+
+  // What an abort brings home: also the ones already closed that are still in the air.
+  static async _abortable(mission) {
+    const tasks = await missionModel.getTasks({ missionId: mission.id });
+    return tasks.filter((t) => this._inFlight(t, mission) || missionSMModel.isHolding(t.id));
   }
 
   static _requireRunning(mission) {
@@ -718,13 +810,14 @@ export class missionControl {
     const mission = await this._mission(missionId);
     const running = mission.status === MISSION_STATUS.RUNNING;
     // A closed mission can still have vehicles in the air (returning after their last waypoint).
-    if (!running && (await this._flyingTasks(mission)).length === 0) {
+    if (!running && (await this._abortable(mission)).length === 0) {
       throw new MissionControlError(`Mission ${missionId} is not running (status: ${mission.status})`);
     }
+    await missionFailure.closePending(mission.id, ON_FAILURE.ABORT_ALL);
     const order = running ? await this._startMissionOrder(missionId, ABORTING) : null;
     try {
       if (running) await this._cancelNotStarted(missionId);
-      const results = await this._returnAll(await this._flyingTasks(mission));
+      const results = await this._returnAll(await this._abortable(mission));
       if (running && order.current()) {
         const controlMessage = await this._summary(results, 'Not confirmed');
         const current = await missionModel.getMissionValue(missionId);
@@ -757,7 +850,9 @@ export class missionControl {
     const returning = [];
     for (const task of tasks) {
       // Already on its way: the return is sent again at once, with no Hold in between.
-      const now = this._launching(task) || this._actorState(task.id) === 'return2home';
+      // One already given up on (battery, link) is not held either: it goes first.
+      const now =
+        this._launching(task) || this._actorState(task.id) === 'return2home' || missionSMModel.isHolding(task.id);
       const command = now ? null : await this._command(task.deviceId, 'abort').catch(() => null);
       (command === CommandType.RETURN_HOME ? returning : immediate).push(task);
     }

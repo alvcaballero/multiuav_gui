@@ -76,6 +76,15 @@ export const CONTROL_STATE = Object.freeze({
   ABORTING: 'aborting',
 });
 
+// `on_failure` of a mission, which a task may override: what to do when a task that flew fails (missionFailure.js).
+export const ON_FAILURE = Object.freeze({
+  CONTINUE: 'continue',
+  ABORT_ALL: 'abort_all',
+  ASK: 'ask',
+  REASSIGN: 'reassign',
+});
+export const DEFAULT_ON_FAILURE = ON_FAILURE.ASK;
+
 // Missions that are still "alive" (not in a terminal state). A re-sent external
 // request whose mission is in one of these is a duplicate; anything else (cancelled/error/
 // finished) is terminal and a re-send is treated as a fresh attempt.
