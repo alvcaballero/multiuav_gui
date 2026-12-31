@@ -1,6 +1,7 @@
 import { routesToTasks } from './missionConvert';
 import { CommandType } from './commandTypes';
 import { lowBatteryOfRoots } from './lowBattery';
+import { sendToDevices } from './sendToDevices';
 
 // What the server would refuse in this mission, without loading it (the editor's Validate button):
 // the tasks on screen, checked by the same validator the load runs. Resolves to
@@ -46,41 +47,11 @@ export const addDevice = async (device) => {
   throw new Error(await response.text());
 };
 
-export const commandStopMission = async (devices) => {
-  const listDeviceId = Object.values(devices).map((d) => d.id);
-  const requests = listDeviceId.map((id) =>
-    fetch('/api/commands/send', {
-      method: 'POST',
-      body: JSON.stringify({ deviceId: id, type: CommandType.STOP_MISSION }),
-      headers: { 'Content-Type': 'application/json' },
-    }),
-  );
-  await Promise.all(requests);
-};
+export const commandStopMission = (devices) => sendToDevices(devices, CommandType.STOP_MISSION);
 
-export const commandPauseMission = async (devices) => {
-  const listDeviceId = Object.values(devices).map((d) => d.id);
-  const requests = listDeviceId.map((id) =>
-    fetch('/api/commands/send', {
-      method: 'POST',
-      body: JSON.stringify({ deviceId: id, type: CommandType.PAUSE_MISSION }),
-      headers: { 'Content-Type': 'application/json' },
-    }),
-  );
-  await Promise.all(requests);
-};
+export const commandPauseMission = (devices) => sendToDevices(devices, CommandType.PAUSE_MISSION);
 
-export const commandResumeMission = async (devices) => {
-  const listDeviceId = Object.values(devices).map((d) => d.id);
-  const requests = listDeviceId.map((id) =>
-    fetch('/api/commands/send', {
-      method: 'POST',
-      body: JSON.stringify({ deviceId: id, type: CommandType.RESUME_MISSION }),
-      headers: { 'Content-Type': 'application/json' },
-    }),
-  );
-  await Promise.all(requests);
-};
+export const commandResumeMission = (devices) => sendToDevices(devices, CommandType.RESUME_MISSION);
 
 export const connectRos = async () => {
   const response = await fetch('/api/rosConnect', {
