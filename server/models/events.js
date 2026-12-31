@@ -13,23 +13,40 @@ import { logger } from '../common/logger.js';
  * @property {string} eventTime - date-time, defaults to DB NOW() when omitted
  */
 
+function eventsWhere({ missionId, deviceId, type, from, to }) {
+  const where = {};
+  if (deviceId) where.deviceId = deviceId;
+  if (missionId) where.missionId = missionId;
+  if (type) where.type = type;
+  if (from || to) {
+    where.eventTime = {};
+    if (from) where.eventTime[Op.gte] = new Date(from);
+    if (to) where.eventTime[Op.lte] = new Date(to);
+  }
+  return where;
+}
+
 export class eventsModel {
-  static async get({ id, missionId, deviceId, type, from, to }) {
+  /** Newest first. Without `limit` every match is returned. */
+  static async get({ id, limit, offset, ...filters }) {
     if (id) {
       return await sequelize.models.Event.findByPk(id);
     }
 
-    const where = {};
-    if (deviceId) where.deviceId = deviceId;
-    if (missionId) where.missionId = missionId;
-    if (type) where.type = type;
-    if (from || to) {
-      where.eventTime = {};
-      if (from) where.eventTime[Op.gte] = new Date(from);
-      if (to) where.eventTime[Op.lte] = new Date(to);
-    }
+    return await sequelize.models.Event.findAll({
+      where: eventsWhere(filters),
+      // `id` breaks ties, so two pages never share or skip an event of the same instant.
+      order: [
+        ['eventTime', 'DESC'],
+        ['id', 'DESC'],
+      ],
+      limit,
+      offset,
+    });
+  }
 
-    return await sequelize.models.Event.findAll({ where, order: [['eventTime', 'DESC']] });
+  static async count(filters) {
+    return await sequelize.models.Event.count({ where: eventsWhere(filters) });
   }
 
   static async addEvent({ type = 'no', eventTime, deviceId, missionId, positionId: _positionId, attributes = {} }) {

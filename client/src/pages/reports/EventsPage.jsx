@@ -10,6 +10,7 @@ import {
   TableRow,
   TableCell,
   TableBody,
+  TablePagination,
   TextField,
   Chip,
   Box,
@@ -47,23 +48,37 @@ const useStyles = makeStyles()((theme) => ({
 
 const today = () => new Date().toISOString().slice(0, 10);
 
+const PAGE_SIZE = 100;
+
 const EventsPage = () => {
   const { classes } = useStyles();
 
   const [date, setDate] = useState(() => today());
+  const [page, setPage] = useState(0);
+  const [total, setTotal] = useState(0);
   const [items, setItems] = useState(null);
   const devices = useSelector((state) => state.devices.items);
 
-  useAsyncTask(async () => {
-    setItems(null);
-    const params = new URLSearchParams({ from: `${date}T00:00:00`, to: `${date}T23:59:59` });
-    const response = await fetch(`/api/events?${params}`);
-    if (response.ok) {
-      setItems(await response.json());
-    } else {
-      throw Error(await response.text());
-    }
-  }, [date]);
+  useAsyncTask(
+    async ({ signal }) => {
+      setItems(null);
+      const params = new URLSearchParams({
+        from: `${date}T00:00:00`,
+        to: `${date}T23:59:59`,
+        limit: PAGE_SIZE,
+        offset: page * PAGE_SIZE,
+      });
+      // The signal keeps a slow page from landing over the one asked for later.
+      const response = await fetch(`/api/events?${params}`, { signal });
+      if (response.ok) {
+        setTotal(Number(response.headers.get('X-Total-Count')));
+        setItems(await response.json());
+      } else {
+        throw Error(await response.text());
+      }
+    },
+    [date, page],
+  );
 
   return (
     <PageLayout menu={<ReportsMenu />} breadcrumbs={['Reports', 'Events']}>
@@ -74,7 +89,10 @@ const EventsPage = () => {
           label="Date"
           variant="outlined"
           value={date}
-          onChange={(e) => setDate(e.target.value)}
+          onChange={(e) => {
+            setDate(e.target.value);
+            setPage(0);
+          }}
           slotProps={{ htmlInput: { max: today() }, inputLabel: { shrink: true } }}
         />
       </div>
@@ -117,6 +135,16 @@ const EventsPage = () => {
           </TableBody>
         </Table>
       </TableContainer>
+      {total > PAGE_SIZE && (
+        <TablePagination
+          component="div"
+          count={total}
+          page={page}
+          rowsPerPage={PAGE_SIZE}
+          rowsPerPageOptions={[PAGE_SIZE]}
+          onPageChange={(_, next) => setPage(next)}
+        />
+      )}
       {items && items.length === 0 && (
         <Box className={classes.empty}>
           <EventBusyIcon fontSize="large" />

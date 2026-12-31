@@ -53,6 +53,12 @@ class Event extends Model {
       tableName: Event_TABLE,
       modelName: 'Event',
       timestamps: false,
+      // Every read is newest first, alone or for one device or mission. sync() adds them to an existing table.
+      indexes: [
+        { name: 'event_time', fields: ['eventTime'] },
+        { name: 'event_device_time', fields: ['deviceId', 'eventTime'] },
+        { name: 'event_mission_time', fields: ['missionId', 'eventTime'] },
+      ],
     };
   }
 }
