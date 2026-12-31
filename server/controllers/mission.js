@@ -411,7 +411,12 @@ class missionController {
   // Failed tasks (models/mission/missionFailure.js) and their relief (missionRelief.js).
   static getDecisions = async (req, res) => {
     const { missionId, status } = req.query;
-    res.json(await missionFailure.list({ missionId, status }));
+    try {
+      res.json(await missionFailure.list({ missionId, status }));
+    } catch (error) {
+      logger.error(`getDecisions: ${error.message}`);
+      res.status(500).json({ error: error.message });
+    }
   };
 
   static getDecision = (req, res) => answer(res, 'getDecision', req.params.id, (id) => missionFailure.get(id));
