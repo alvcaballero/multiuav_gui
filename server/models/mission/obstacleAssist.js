@@ -126,10 +126,8 @@ export class obstacleAssist {
   static limits = MANOEUVRE_LIMITS;
   static pollMs = 100;
   static catalogNear = catalogNear;
-  // For the mission's failure policy (on_failure): a block no manoeuvre solved. Not implemented here.
+  // A block no manoeuvre solved: the mission's failure policy (missionFailure.onBlocked, set in server.js).
   static onAttemptsExhausted = null; // ({ taskId, missionId, deviceId, attempts }) => void
-  // For the relief (the rest of the route as a new plan, from missionCoverage): a moved vehicle that cannot resume.
-  static onNotResumable = null; // ({ taskId, missionId, deviceId }) => void
 
   static _seq = 0;
   static _telemetry = new Map(); // deviceId -> { keys: { key: {seq, at} }, stillSince }
@@ -665,8 +663,7 @@ export class obstacleAssist {
 
     const outcome = done(CONFIRMED, 'Moved');
     if (!state.resumable) {
-      outcome.message = 'Moved. This device cannot resume its mission: abort it, or fly the rest as a new plan';
-      this.onNotResumable?.({ taskId: task.id, missionId: task.missionId, deviceId });
+      outcome.message = 'Moved. This device cannot resume its mission: abort the task, then a relief can fly the rest';
     } else if (resume) {
       outcome.resumed = await this._resume(job, state.block);
     }

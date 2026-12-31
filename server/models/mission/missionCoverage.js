@@ -37,6 +37,8 @@ const FLIGHT_WINDOW_SLACK_MS = 60000;
 
 // The device said it flew to the end: a waypoint the GCS did not see reached is not "to do", it is not known.
 const FLOWN_TO_THE_END = [TASK_STATUS.COMPLETED, TASK_STATUS.END];
+// How much a waypoint state proves, to merge what a relief flew.
+const RANK = { [WP_STATE.UNKNOWN]: 0, [WP_STATE.PENDING]: 0, [WP_STATE.VISITED]: 1, [WP_STATE.CAPTURED]: 2 };
 const IMAGE_NAME = /\.(jpe?g|tiff?|png)$/i;
 
 /**
@@ -298,14 +300,40 @@ export class missionCoverageModel {
       tasks.push(...(await deviceCoverage(mission, deviceId, deviceRows, planTasks)));
     }
     tasks.sort((a, b) => a.taskId - b.taskId);
+    const reliefMissionIds = await this._addReliefs(mission.id, tasks);
 
     return {
       missionId: mission.id,
       parentMissionId: mission.parentMissionId ?? null,
       relation: mission.relation ?? null,
+      reliefMissionIds,
       tasks,
       targets: targetsOf(tasks),
     };
+  }
+
+  // What the reliefs of a mission (and theirs) flew of its tasks, by the map their plan carries (`relief.tasks`:
+  // per task, the original index of each waypoint). A waypoint keeps the best state, with `reliefMissionId`.
+  static async _addReliefs(missionId, tasks) {
+    const reliefs = await sequelize.models.Mission.findAll({
+      where: { parentMissionId: missionId, relation: 'relief' },
+      order: [['id', 'ASC']],
+    });
+    for (const relief of reliefs) {
+      const map = (await missionPlanModel.get(relief.planId))?.missionData?.relief?.tasks ?? {};
+      for (const flown of (await this.ofMission(relief.id)).tasks) {
+        const task = tasks.find((t) => t.taskKey === flown.taskKey);
+        if (!task) continue;
+        flown.waypoints.forEach((wp, i) => {
+          const own = task.waypoints[map[flown.taskKey]?.[i] ?? -1];
+          if (!own || RANK[wp.state] <= RANK[own.state]) return;
+          Object.assign(own, { state: wp.state, evidence: wp.evidence, reliefMissionId: relief.id });
+        });
+        Object.assign(task, residualOf(task.waypoints));
+        task.targets = targetsOf([{ taskKey: task.taskKey, waypoints: task.waypoints }]);
+      }
+    }
+    return reliefs.map((relief) => relief.id);
   }
 
   /** One task, as in the coverage of its mission. Null when it does not exist. */

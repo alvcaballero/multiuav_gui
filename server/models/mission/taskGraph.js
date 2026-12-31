@@ -1,3 +1,5 @@
+import { ON_FAILURE } from '../../config/status.js';
+
 export const TASK_GRAPH_VERSION = '4';
 export const LEGACY_ROUTE_ACTION = 'ROUTE';
 
@@ -96,7 +98,7 @@ export function normalizeMission(missionData) {
     ? tasks.map((t) => ({ ...t, depends_on: t?.depends_on ?? [] }))
     : route.map(routeToTask);
 
-  const errors = validateTaskGraph(normalizedTasks);
+  const errors = [...onFailureErrors(rest, 'mission'), ...validateTaskGraph(normalizedTasks)];
   if (errors.length > 0) throw new TaskGraphError(errors);
 
   return { ...rest, version: TASK_GRAPH_VERSION, tasks: normalizedTasks.map(withTargetIdsOf) };
@@ -113,6 +115,11 @@ export function missionForTask(mission, taskId) {
   if (!task) return null;
   return { ...mission, tasks: [{ ...task, depends_on: [] }] };
 }
+
+const onFailureErrors = (item, label) =>
+  item?.on_failure == null || Object.values(ON_FAILURE).includes(item.on_failure)
+    ? []
+    : [`${label}: on_failure must be one of ${Object.values(ON_FAILURE).join(', ')}`];
 
 /**
  * Returns a list of human-readable errors (empty when valid). Graph-level checks
@@ -146,6 +153,7 @@ export function validateTaskGraph(tasks) {
         }
       }
     }
+    errors.push(...onFailureErrors(task, label));
     if (!Array.isArray(task?.depends_on)) {
       errors.push(`${label}: depends_on must be an array`);
     }

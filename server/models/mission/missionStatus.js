@@ -6,6 +6,7 @@ import { missionModel, MissionNotFoundError } from './mission.js';
 import { missionControl } from './missionControl.js';
 import { missionCoverageModel } from './missionCoverage.js';
 import { missionIncidents } from './missionIncidents.js';
+import { missionFailure } from './missionFailure.js';
 import { normalizeMission } from './taskGraph.js';
 import { positionsModel } from '../positions/positions.js';
 import { OBSTACLE_SIDES } from '../positions/positionReducers.js';
@@ -174,6 +175,22 @@ export class missionStatusModel {
           ageS: ageSeconds(i.since, now),
           sides: i.sides,
           distances: i.distances,
+        })
+      ),
+      // Failed tasks: what `on_failure` asks or did, and the relief proposed or launched.
+      decisions: (await missionFailure.list({ missionId: mission.id })).map((d) =>
+        compact({
+          decisionId: d.id,
+          taskId: d.taskId,
+          deviceId: d.deviceId,
+          policy: d.policy,
+          status: d.status,
+          choice: d.choice,
+          resolvedBy: d.resolvedBy,
+          expiresInS: d.status === 'pending' && d.expiresAt ? Math.round((new Date(d.expiresAt) - now) / 1000) : null,
+          reason: clip(d.reason),
+          proposedPlanId: d.proposal?.planId,
+          reliefMissionId: d.reliefMissionId,
         })
       ),
       recentEvents: await recentEvents(mission.id, now),

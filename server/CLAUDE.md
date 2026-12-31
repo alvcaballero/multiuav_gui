@@ -505,11 +505,24 @@ its dependents are skipped instead of waiting forever.
 - A failed/cancelled/skipped task skips its whole downstream (transitively, `init` only).
 - **A device event contains, it does not re-plan.** On `EVENT_CREATED` of type `connection_lost` or `battery_low`
   (`_onDeviceEvent`), the task the device flies (`missionSMModel.holdDeviceTask`: the actor in `RunningMission`) closes
-  as ERROR with the reason and the device is released. Its dependents are NOT skipped but BLOCKED: they stay in `init`
+  as ERROR with the reason. Its dependents are NOT skipped but BLOCKED: they stay in `init`
   with the reason in `errorMessage` (`Blocked: …`), and since a dependency is not done they are never dispatched. The
   mission stays `running` until someone cancels it (which skips them). Tasks of other devices are not touched. The set of
-  contained tasks is in memory (a restart fails every alive mission anyway). The vehicle is told nothing: what it does on
-  its own (failsafe, finishing the route) is its business.
+  contained tasks is in memory (a restart fails every alive mission anyway). A vehicle still in the air stays held
+  (machine `Containing`/`Contained`, device busy) until `missionLanding` sees it down. A flying one is told nothing
+  (failsafe or the rest of its route are its business). A hovering one (paused or stopped) with `battery_low` is ordered
+  home (`missionControl.sendHome`; `ReturnHome` only, else a warning asks for a person); without link nothing is sent.
+- **`on_failure`** (mission, or task over it): `continue` | `abort_all` | `ask` (default) | `reassign`
+  (`missionFailure.js`). It fires when a launched task goes to `error` in a `running` mission: not for an operator's
+  abort/cancel, a skipped task or a restart, and once per task (`MissionDecision.taskId` is unique). `ask` expires into
+  `continue` (`FAILURE_ASK_TIMEOUT_MS`); `reassign` only prepares a relief and never expires. A pending decision does
+  not keep the mission open (every answer also works on a closed one). First answer wins, then 409. API:
+  `GET /missions/decisions[/:id]`, `POST /missions/decisions/:id {choice}`; WS `missionDecision`.
+- **Relief** (`missionRelief.js` + `reliefRoute.js`, tests `test-mission-failure.js`, `test-relief-route.js`):
+  `POST /missions/tasks/:id/relief/proposal {deviceId?, includeUnproven?}` stores a NEW plan with what is left (plus the
+  dependents it blocked); `…/relief/launch {planId, confirmFailedUnknown?}` flies exactly that one, after preflight and
+  separation against what is still in the air, as a mission with `relation: 'relief'`. Moved tasks are `skipped` in the
+  parent, whose coverage adds what the relief flew (`plan.relief.tasks` maps waypoints back).
 - Every read-decide-dispatch runs in a **per-mission serialized queue**: that, not a DB
   claim, is what prevents a child from being dispatched twice when two parents complete
   together. Single-process assumption.
@@ -572,7 +585,8 @@ its dependents are skipped instead of waiting forever.
     (`busyDevices`).
   - **PX4 over ROS 2 cannot resume after it** (no resume command; `DO_REPOSITION` leaves offboard). The autopilot flies
     the move: an avoidance that runs in the offboard program does not act during it. Not tried in SITL.
-  - Attempts per block are in memory. Hooks: `onAttemptsExhausted`, `onNotResumable`.
+  - Attempts per block are in memory. When they run out, `on_failure` (`missionFailure.onBlocked`): `abort_all` aborts,
+    any other policy leaves it hovering for a person. Once that task is aborted, a relief can fly the rest.
   - Slot `planned_trajectory` (`nav_msgs/Path`, capability `onboard_trajectory`): no interface declares it yet.
 - Full XState definition: states `LoadMission`, `Commadmission`, `RunningMission`,
   `DecideDownload`, `UAVDownloadFiles`, `DownloadFailed`, `FinishWithoutDownload`, `DownloadFilesGCS`,
@@ -1352,7 +1366,8 @@ relay reports it and stops). Our persisted items are then the only copy. `experi
 
 **Monitor agent** (`models/chat/missionMonitor.js`, test `test/chat/test-mission-monitor.js`; off unless
 `MONITOR_ENABLE=true` with `MONITOR_AGENT`, default `monitor`, in `EVE_AGENTS`). One eve chat per running mission
-(`chat_monitor_<missionId>`). The GCS writes in it on a raised incident of severity critical or warning (gathered
+(`chat_monitor_<missionId>`). The GCS writes in it on a raised incident of severity critical or warning, a failed task
+(`TASK_FAILED`) or a block with no manoeuvres left (gathered
 for `MONITOR_COALESCE_MS`, 3 s), every `MONITOR_SUMMARY_MS` (2 min, `0` = off, skipped when nothing changed) and
 once when the mission ends. While a turn runs or an approval is open nothing is sent (free text withdraws the
 approval): it waits. `MONITOR_MAX_TURNS` (40) per mission, summaries at most half. eve is health-checked first; down
@@ -1660,6 +1675,7 @@ que todavía use el estado dentro de una expresión sigue funcionando en la vist
 - `DEVICE_CHECK_INTERVAL_MS` / `DEVICE_UPDATE_INTERVAL_MS` / `DEVICE_TIMEOUT_MS`: device health-check cadence and OFFLINE threshold
 - `BATTERY_LOW_PERCENT` (default 20) / `BATTERY_LOW_RESET_MARGIN` (5): a `battery_low` Event fires once when a device's battery drops below the limit (reducer in `positionReducers.js`) and re-arms after climbing back to limit + margin. `connection_lost` fires once when a device goes ONLINE → OFFLINE (`DeviceHealthMonitor`: position timeout or the transport's last will). Both are Event types of their own, not a severity: the client maps them (`eventSeverity`, `eventStyle.js`)
 - `BATTERY_MIN_TAKEOFF_PERCENT` (default 30): the lowest battery a task may take off with; a device model's `min_takeoff_battery` (%) wins. `missionValidator.batteryProblems` runs BOTH this takeoff floor AND the estimated route energy budget (`flightBudget.taskEnergyBudget`: 3D legs + dwell + return leg for `mode_landing` 1/3 against `battery.flight_time_min` with `RESERVE` 20%), plus any opt-in `wait_for.battery` (or legacy `min_battery`). It is a LAUNCH rule: an ERROR when the task is loaded on the vehicle (`commandsModel.sendToDevice` and `preflight` for roots), only a WARNING while planning (`missionProblems`: Validate, preview). A vehicle already in the air is not checked, and **no reading is not checked either: it fails open** so devices without battery telemetry still fly. "No reading" is `attributes.batteryLevel` null (what the position cache holds until the first sample), absent or not a number; **a 0 IS a reading** and is refused. The operator can take off anyway only through the `?allowLowBattery=true` QUERY on `POST /missions/plans/:id/load`, `POST /missions/plans/:id/launch`, or `POST /missions/schedules/:id/confirm` (for an approval taking off now), never from a JSON body; it is stored in `Mission.allowLowBattery` and passed as the SECOND argument of `sendCommand` for root tasks only (`_loadRoots` and `LoadMissionSM`; dependent tasks are always checked at dispatch time). The automatic flow has no override
+- `FAILURE_ASK_TIMEOUT_MS`: how long an `on_failure: ask` waits before it means `continue` (default 120000)
 - `FILE_DOWNLOAD_TIMEOUT_MS`: how long a device may take to bring its mission files before it is released without them (default 600000)
 - `PREFLIGHT_MAX_DISTANCE_M` (default 50, `0` = not checked): how far a device may be from the first waypoint of its first task to be loaded or commanded
 - `MISSION_WAIT_TTL_MS` (default 1800000 = 30 min, `0` = never): how long a loaded mission waits for its command before it is cancelled / `SCHEDULE_TICK_MS` (5000): how often `missionScheduler` looks

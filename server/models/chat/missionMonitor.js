@@ -47,7 +47,20 @@ function digestOf(status) {
       d.battery.percent == null ? null : Math.floor(d.battery.percent / 5),
     ]),
     status.openIncidents.map((i) => [i.code, i.deviceId]),
+    status.decisions?.map((d) => [d.decisionId, d.status, d.choice, d.proposedPlanId, d.reliefMissionId]),
   ]);
+}
+
+/** What an Event wakes the agent for: `{ code, severity, taskId }`, or null. */
+function wakingOf({ type, attributes = {} }) {
+  const { action, code, state, severity, taskId } = attributes;
+  if (type === 'mission_incident') {
+    return state === 'raised' && WAKING.has(severity) ? { code, severity, taskId } : null;
+  }
+  // missionFailure (a task failed) and obstacleAssist (no manoeuvre solved the block)
+  if (action === 'MissionFailure') return { code: 'TASK_FAILED', severity: 'critical', taskId };
+  if (action === 'ObstacleAssist' && code === 'ATTEMPTS_EXHAUSTED') return { code, severity: 'warning', taskId };
+  return null;
 }
 
 const describe = (incident) =>
@@ -131,9 +144,9 @@ export class MissionMonitor {
   }
 
   onEvent(event) {
-    if (event?.type !== 'mission_incident' || !event.missionId) return;
-    const { code, state: change, severity, taskId } = event.attributes ?? {};
-    if (change !== 'raised' || !WAKING.has(severity)) return;
+    if (!event?.missionId) return;
+    const { code, severity, taskId } = wakingOf(event) ?? {};
+    if (!code) return;
     const state = this.missions.get(event.missionId);
     if (!state) return;
     const key = `${code}:${event.deviceId}`;

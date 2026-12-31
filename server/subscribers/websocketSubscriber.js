@@ -35,6 +35,7 @@ const OUTBOUND_MAP = {
   [EVENTS.MISSION_UPDATED]: (data) => ({ missionUpdated: data }),
   [EVENTS.MISSION_SCHEDULE_UPDATED]: (data) => ({ scheduleUpdated: data }),
   [EVENTS.TASK_UPDATED]: (data) => ({ taskUpdated: data }),
+  [EVENTS.MISSION_DECISION]: (data) => ({ missionDecision: data }),
 
   // Telemetría batcheada: positionBroadcastBatcher agrupa los devices que
   // cambiaron desde el último flush y emite esto cada WS_POSITIONS_INTERVAL_MS

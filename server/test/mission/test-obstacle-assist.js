@@ -86,7 +86,6 @@ beforeEach(() => {
   sensors = new Map();
   obstacleAssist.limits = { ...limits };
   obstacleAssist.onAttemptsExhausted = null;
-  obstacleAssist.onNotResumable = null;
   missionIncidents.configure({ emit: () => {}, noProgressMs: 0 });
   for (const { taskId } of missionSMModel.actorsInFlight()) missionSMModel.DeleteActor(taskId);
   // Sensors and pose keep arriving, as from a real vehicle
@@ -194,15 +193,13 @@ describe('context', () => {
 describe('manoeuvre', () => {
   test('holds, moves one step and confirms it by telemetry; PX4 over ROS 2 cannot resume', async () => {
     const { id, taskId } = await blocked();
-    let notResumable = null;
-    obstacleAssist.onNotResumable = (x) => (notResumable = x);
     const answer = await run(taskId, 'sidestep_right', { resume: true });
     assert.equal(answer.result, 'confirmed', answer.message);
     assert.deepEqual(sent.filter((s) => s.deviceId === id).map((s) => s.type), [C.HOLD, C.MOVE_RELATIVE]);
     assert.deepEqual(moves()[0].attributes, { dx: 0, dy: 5, dz: 0, speed: 1 });
     assert.equal(answer.resumable, false);
     assert.equal(answer.resumed, null);
-    assert.equal(notResumable.taskId, taskId);
+    assert.match(answer.message, /relief/);
     assert.equal(answer.context.attempts.length, 1);
     assert.equal((await missionModel.getTask(taskId)).controlState, 'paused');
   });

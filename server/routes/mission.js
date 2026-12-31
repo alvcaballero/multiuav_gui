@@ -19,6 +19,12 @@ export const createMissionRouter = () => {
   missionRouter.post('/:id/pause', missionController.pauseMission);
   missionRouter.post('/:id/resume', missionController.resumeMission);
   missionRouter.post('/:id/abort', missionController.abortMission);
+  // A failed task: the question its `on_failure` left, and its relief (proposal first, then launch). Operator only.
+  missionRouter.get('/decisions', missionController.getDecisions);
+  missionRouter.get('/decisions/:id', missionController.getDecision);
+  missionRouter.post('/decisions/:id', missionController.answerDecision);
+  missionRouter.post('/tasks/:id/relief/proposal', missionController.proposeRelief);
+  missionRouter.post('/tasks/:id/relief/launch', missionController.launchRelief);
   // What was asked, with the reason of the ones that got no mission.
   missionRouter.get('/requests', missionController.getMissionRequests);
   missionRouter.get('/requests/:id', missionController.getMissionRequestById);

@@ -132,7 +132,9 @@ export function missionTaskForDevice(missionData, device, vehicleType = null) {
     const ids = deviceTasks.map((t) => t.task_id).join(', ');
     throw new Error(`device ${device.name} has several tasks (${ids}); load one task at a time`);
   }
-  return { ...deviceTasks[0], uav_type: device.category, ...(vehicleType ? { vehicle_type: vehicleType } : {}) };
+  // `on_failure` is the GCS's policy, not something a vehicle flies.
+  const { on_failure: _policy, ...task } = deviceTasks[0];
+  return { ...task, uav_type: device.category, ...(vehicleType ? { vehicle_type: vehicleType } : {}) };
 }
 
 register(CommandType.LOAD_MISSION, { msgType: MISSION_SERVICE_TYPES }, ({ attributes, device, vehicleType }) =>

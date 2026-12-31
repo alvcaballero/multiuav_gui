@@ -56,6 +56,19 @@ function setup(overrides = {}) {
 }
 
 describe('mission monitor', () => {
+  test('a failed task and a block no manoeuvre solved wake it, other warnings do not', async () => {
+    const { world, monitor, after } = setup();
+    const event = (attributes) => monitor.onEvent({ type: 'warning', missionId: MISSION, deviceId: 3, attributes });
+    event({ action: 'MissionControl', message: 'x' });
+    event({ action: 'ObstacleAssist', code: 'MANOEUVRE', taskId: 1 });
+    await after(4000);
+    assert.equal(world.sent.length, 0);
+    event({ action: 'MissionFailure', taskId: 1 });
+    event({ action: 'ObstacleAssist', code: 'ATTEMPTS_EXHAUSTED', taskId: 1 });
+    await after(4000);
+    assert.match(world.sent[0][1], /critical TASK_FAILED, device 3, task 1[\s\S]*warning ATTEMPTS_EXHAUSTED/);
+  });
+
   test('a burst of incidents is one message, info and cleared ones none', async () => {
     const { world, after, incident } = setup();
     incident('MISSION_PAUSED', 'info');

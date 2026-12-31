@@ -26,7 +26,7 @@ activos: `docs/plans/`.
 - [ ] **Supervisión de misiones, fallos y relevo**: plan activo en `docs/plans/mission-supervision.md`
 - [ ] **Monitor (fase 6)**: probarlo en vivo (eve + MCP + SITL), aviso en la UI de una aprobación suya, comparar `agent_assessment` con `mission_order`
 - [ ] **Obstáculos, probar en SITL** (`px4_ros2`): si `DO_REPOSITION` saca al nodo offboard, si éste retoma solo, y si su evitación sigue actuando
-- [ ] **Obstáculos, falta**: `on_failure` en `onAttemptsExhausted`, resto de la ruta como plan nuevo (`onNotResumable`), saltar waypoint (sin comando), tools MCP
+- [ ] **Obstáculos, falta**: saltar waypoint (ninguna interfaz tiene el comando)
 - [ ] **ExtApp (acordar)**: lat/lon cruzadas en `/drones/mission/start`; no se le avisa de error, rechazo ni vencimiento; sin reintento; `all ok` a lo rechazado
 - [ ] **Schedules**: volar `autoLaunch`, replan y aprobación; `far` no se puede saltar; un plan lanzado a mano sale `manual`
 - [ ] **Velocidad por waypoint en el M300**: medir qué tramo controla y confirmar `use_local_cruise_vel`
@@ -35,7 +35,8 @@ activos: `docs/plans/`.
 - [ ] **DEM local** (offline, más resolución que 25 m) compartido entre validador y 3D; chequear el ascenso de despegue
 - [ ] **Colisiones respetando el grafo de tareas**: comparar tramos paralelos en todo su largo; reservas 4D con esperas
 - [ ] **Gate de energía**: `min_takeoff_battery` por modelo y override en el flujo automático; `low_battery` por modelo
-- [ ] **UAV caído o sin batería**: reanudar/reasignar la tarea, avisar al LLM, el dron sigue volando tras `battery_low`
+- [ ] **UAV caído o sin batería**: avisar al LLM; el dron que vuela sigue su ruta tras `battery_low` (no se le ordena nada)
+- [ ] **Relevo, plan B**: pedir al planner solo los objetivos que faltan (`requestPlanning` + `target_id`, enlazado al padre)
 - [ ] **Replanificación determinista** en el server, expuesta al LLM por MCP (achica `planner.md`)
 - [ ] **Abort y Pause** como commands compuestos del server, con estado `paused`
 - [ ] **Leer parámetros por MAVLink** para verificar el device model

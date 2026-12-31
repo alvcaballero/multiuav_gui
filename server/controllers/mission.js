@@ -5,6 +5,8 @@ import { missionControl } from '../models/mission/missionControl.js';
 import { missionStatusModel } from '../models/mission/missionStatus.js';
 import { missionRecords, assessmentSchema } from '../models/mission/missionRecords.js';
 import { obstacleAssist } from '../models/mission/obstacleAssist.js';
+import { missionFailure } from '../models/mission/missionFailure.js';
+import { missionRelief } from '../models/mission/missionRelief.js';
 import { missionPlanModel } from '../models/mission/missionPlan.js';
 import { missionRequestModel } from '../models/mission/missionRequest.js';
 import { missionScheduler } from '../models/mission/missionScheduler.js';
@@ -405,6 +407,34 @@ class missionController {
 
   static getMissionCoverage = (req, res) =>
     answer(res, 'getMissionCoverage', req.params.id, (id) => missionCoverageModel.ofMission(id));
+
+  // Failed tasks (models/mission/missionFailure.js) and their relief (missionRelief.js).
+  static getDecisions = async (req, res) => {
+    const { missionId, status } = req.query;
+    res.json(await missionFailure.list({ missionId, status }));
+  };
+
+  static getDecision = (req, res) => answer(res, 'getDecision', req.params.id, (id) => missionFailure.get(id));
+
+  static answerDecision = (req, res) =>
+    answer(res, 'answerDecision', req.params.id, (id) => missionFailure.answer(id, req.body?.choice));
+
+  static proposeRelief = (req, res) =>
+    answer(res, 'proposeRelief', req.params.id, (id) =>
+      missionRelief.propose(id, {
+        deviceId: req.body?.deviceId ?? undefined,
+        includeUnproven: req.body?.includeUnproven === true,
+      })
+    );
+
+  // IT TAKES OFF.
+  static launchRelief = (req, res) =>
+    answer(res, 'launchRelief', req.params.id, (id) =>
+      missionRelief.launch(id, {
+        planId: req.body?.planId,
+        confirmFailedUnknown: req.body?.confirmFailedUnknown === true,
+      })
+    );
 
   static holdLaunch = (taskId) => {
     return missionModel.holdLaunch(taskId);

@@ -63,6 +63,7 @@ import { missionSMModel } from './models/mission/missionSM.js';
 import { missionLanding } from './models/mission/missionLanding.js';
 import { missionControl } from './models/mission/missionControl.js';
 import { obstacleAssist } from './models/mission/obstacleAssist.js';
+import { missionFailure } from './models/mission/missionFailure.js';
 import { missionScheduler } from './models/mission/missionScheduler.js';
 import { plannersRegistry } from './models/planners/plannersRegistry.js';
 
@@ -253,6 +254,8 @@ missionLanding.init();
 missionControl.init();
 // Manoeuvres for a vehicle stopped by an obstacle.
 obstacleAssist.init();
+obstacleAssist.onAttemptsExhausted = (block) =>
+  missionFailure.onBlocked(block).catch((err) => logger.error(`on_failure of a blocked task: ${err.message}`));
 
 // What happens by the clock: a loaded mission nobody commands expires (see missionScheduler.js).
 missionScheduler.start();

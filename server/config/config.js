@@ -323,6 +323,8 @@ export const WP_ACCEPTANCE_RADIUS_M = Number(process.env.WP_ACCEPTANCE_RADIUS_M)
 export const FILE_DOWNLOAD_TIMEOUT_MS = Number(process.env.FILE_DOWNLOAD_TIMEOUT_MS) || 600000; // a device that has not brought its mission files by then is released without them (missionExecutionSM)
 export const TELEMETRY_CHECK_INTERVAL_MS = Number(process.env.TELEMETRY_CHECK_INTERVAL_MS) || 2000; // per-slot watchdog tick (see models/inspect/telemetryWatchdog.js)
 export const TELEMETRY_SLOT_TIMEOUT_MS = Number(process.env.TELEMETRY_SLOT_TIMEOUT_MS) || 5000; // a slot silent this long is stale; a subscriber may override it with `timeout_s`
+// How long an `on_failure: ask` decision waits for the operator before it means `continue` (missionFailure.js).
+export const FAILURE_ASK_TIMEOUT_MS = Number(process.env.FAILURE_ASK_TIMEOUT_MS) || 120000;
 // Radio link quality (models/radio/): the GCS's Ubiquiti AP is polled over SNMP and each station (the radio on board a
 // drone) is matched to a device by `attributes.radioIp` / `radioMac`. Off while RADIO_AP_HOST is empty.
 export const RADIO_AP_HOST = process.env.RADIO_AP_HOST || '';
