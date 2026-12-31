@@ -13,7 +13,11 @@ import {
   LLMModel,
   LLMCompatibleVision,
   EveEnable,
+  EveAgents,
+  MONITOR_ENABLE as MonitorEnable,
+  MONITOR_AGENT,
 } from './config/config.js';
+import { MissionMonitor } from './models/chat/missionMonitor.js';
 
 import express, { json } from 'express';
 import { createServer } from 'http';
@@ -215,6 +219,17 @@ subAgentSweeper.start();
 // reader back up from the stored cursor (see EveRelay). A turn parked on an approval needs nothing.
 if (EveEnable) {
   EveOrchestrator.resumeOpenTurns().catch((err) => logger.error(`Could not resume eve turns: ${err.message}`));
+}
+
+// The monitor agent: one eve chat per running mission (see models/chat/missionMonitor.js).
+let missionMonitor = null;
+if (MonitorEnable) {
+  if (EveEnable && EveAgents[MONITOR_AGENT]) {
+    missionMonitor = new MissionMonitor();
+    missionMonitor.start().catch((err) => logger.error(`missionMonitor start failed: ${err.message}`));
+  } else {
+    logger.warn(`MONITOR_ENABLE needs EVE_ENABLE=true and '${MONITOR_AGENT}' in EVE_AGENTS: the monitor is off`);
+  }
 }
 
 // Mission waypoint tracking: subscribes to TASK_UPDATED/POSITION_RECEIVED and

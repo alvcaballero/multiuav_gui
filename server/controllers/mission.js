@@ -2,6 +2,8 @@ import { missionModel } from '../models/mission/mission.js';
 import { missionCoverageModel } from '../models/mission/missionCoverage.js';
 import { taskDispatcher } from '../models/mission/taskDispatcher.js';
 import { missionControl } from '../models/mission/missionControl.js';
+import { missionStatusModel } from '../models/mission/missionStatus.js';
+import { missionRecords, assessmentSchema } from '../models/mission/missionRecords.js';
 import { missionPlanModel } from '../models/mission/missionPlan.js';
 import { missionRequestModel } from '../models/mission/missionRequest.js';
 import { missionScheduler } from '../models/mission/missionScheduler.js';
@@ -85,6 +87,21 @@ async function answer(res, what, rawId, action) {
       problems: error.problems,
     });
   }
+}
+
+/** `answer` for a pause / resume / abort, leaving the order recorded (models/mission/missionRecords.js). */
+function ordered(req, res, order, scope, action) {
+  return answer(res, `${order} ${scope}`, req.params.id, async (id) => {
+    const record = { order, scope, id, requestedBy: req.body?.requestedBy };
+    try {
+      const result = await action(id);
+      await missionRecords.addOrder({ ...record, answer: result });
+      return result;
+    } catch (error) {
+      await missionRecords.addOrder({ ...record, error });
+      throw error;
+    }
+  });
 }
 
 /**
@@ -354,15 +371,24 @@ class missionController {
   static cancelTask = (req, res) => answer(res, 'cancelTask', req.params.id, (id) => taskDispatcher.cancelTask(id));
 
   // Pause, resume and abort (models/mission/missionControl.js): one device or the whole mission.
-  static pauseTask = (req, res) => answer(res, 'pauseTask', req.params.id, (id) => missionControl.pauseTask(id));
-  static resumeTask = (req, res) => answer(res, 'resumeTask', req.params.id, (id) => missionControl.resumeTask(id));
-  static abortTask = (req, res) => answer(res, 'abortTask', req.params.id, (id) => missionControl.abortTask(id));
-  static pauseMission = (req, res) =>
-    answer(res, 'pauseMission', req.params.id, (id) => missionControl.pauseMission(id));
-  static resumeMission = (req, res) =>
-    answer(res, 'resumeMission', req.params.id, (id) => missionControl.resumeMission(id));
-  static abortMission = (req, res) =>
-    answer(res, 'abortMission', req.params.id, (id) => missionControl.abortMission(id));
+  static pauseTask = (req, res) => ordered(req, res, 'pause', 'task', (id) => missionControl.pauseTask(id));
+  static resumeTask = (req, res) => ordered(req, res, 'resume', 'task', (id) => missionControl.resumeTask(id));
+  static abortTask = (req, res) => ordered(req, res, 'abort', 'task', (id) => missionControl.abortTask(id));
+  static pauseMission = (req, res) => ordered(req, res, 'pause', 'mission', (id) => missionControl.pauseMission(id));
+  static resumeMission = (req, res) => ordered(req, res, 'resume', 'mission', (id) => missionControl.resumeMission(id));
+  static abortMission = (req, res) => ordered(req, res, 'abort', 'mission', (id) => missionControl.abortMission(id));
+
+  static getMissionStatus = (req, res) =>
+    answer(res, 'getMissionStatus', req.params.id, (id) => missionStatusModel.ofMission(id));
+
+  static addAssessment = (req, res) => {
+    const parsed = assessmentSchema.safeParse(req.body);
+    if (!parsed.success) {
+      const problems = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
+      return res.status(400).json({ error: `Invalid assessment: ${problems.join('; ')}`, code: 'INVALID_ASSESSMENT' });
+    }
+    return answer(res, 'addAssessment', req.params.id, (id) => missionRecords.addAssessment(id, parsed.data));
+  };
 
   static cancelMission = (req, res) =>
     answer(res, 'cancelMission', req.params.id, (id) => missionModel.cancelMission(id));
