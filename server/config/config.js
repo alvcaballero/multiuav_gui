@@ -203,7 +203,9 @@ export const ChatTurnDeadlineMs = positiveMs('CHAT_TURN_DEADLINE_MS', 600_000, {
 // Default-deny would be safer but breaks every read-only tool, so this is an
 // explicit list of the tools that move a real aircraft.
 export const TOOL_APPROVAL_REQUIRED = (
-  process.env.TOOL_APPROVAL_REQUIRED ?? 'load_mission_to_uav,start_mission,request_mission'
+  process.env.TOOL_APPROVAL_REQUIRED ??
+  // Pausing is not here: it only stops, and the monitor may need it at once.
+  'load_mission_to_uav,start_mission,request_mission,resume_mission,abort_mission,resume_task,abort_task'
 )
   .split(',')
   .map((name) => name.trim())
@@ -284,6 +286,14 @@ export const TAKEOFF_STABLE_MS = zeroOr('TAKEOFF_STABLE_MS', 5000);
 export const CONTROL_CONFIRM_TIMEOUT_MS = Number(process.env.CONTROL_CONFIRM_TIMEOUT_MS) || 10000;
 export const CONTROL_STILL_MS = Number(process.env.CONTROL_STILL_MS) || 3000;
 export const ABORT_RETURN_INTERVAL_MS = zeroOr('ABORT_RETURN_INTERVAL_MS', 15000);
+// Monitor agent (models/chat/missionMonitor.js): the GCS wakes one eve chat per running mission. Off by default, needs
+// EVE_ENABLE and the agent in EVE_AGENTS. Whether it may act is set in the eve repo (MONITOR_SHADOW), not here.
+export const MONITOR_ENABLE = process.env.MONITOR_ENABLE === 'true';
+export const MONITOR_AGENT = process.env.MONITOR_AGENT || 'monitor';
+export const MONITOR_SUMMARY_MS = zeroOr('MONITOR_SUMMARY_MS', 120000); // 0 = no periodic summary
+export const MONITOR_COALESCE_MS = zeroOr('MONITOR_COALESCE_MS', 3000); // incidents this close make one message
+export const MONITOR_MAX_TURNS = zeroOr('MONITOR_MAX_TURNS', 40); // per mission
+export const MONITOR_LANGUAGE = process.env.MONITOR_LANGUAGE || 'English'; // the operator's language
 export const SCHEDULE_TICK_MS = Number(process.env.SCHEDULE_TICK_MS) || 5000; // how often missionScheduler looks at the clock
 // Whether a plan may take off without a person confirming it (a request's plan, or a schedule with `autoLaunch`).
 export const allowLaunchAutomaticMission = process.env.ALLOW_LAUNCH_AUTOMATIC_MISSION?.trim() !== 'false';

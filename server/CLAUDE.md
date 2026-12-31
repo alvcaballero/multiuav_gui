@@ -1336,6 +1336,20 @@ to delete a session when it ends (retention 0): finished turns become unreadable
 relay reports it and stops). Our persisted items are then the only copy. `experimental.workflow.retention:
 "default"` in the agent's `agent.ts` keeps eve's copy; its duration is not documented.
 
+**Monitor agent** (`models/chat/missionMonitor.js`, test `test/chat/test-mission-monitor.js`; off unless
+`MONITOR_ENABLE=true` with `MONITOR_AGENT`, default `monitor`, in `EVE_AGENTS`). One eve chat per running mission
+(`chat_monitor_<missionId>`). The GCS writes in it on a raised incident of severity critical or warning (gathered
+for `MONITOR_COALESCE_MS`, 3 s), every `MONITOR_SUMMARY_MS` (2 min, `0` = off, skipped when nothing changed) and
+once when the mission ends. While a turn runs or an approval is open nothing is sent (free text withdraws the
+approval): it waits. `MONITOR_MAX_TURNS` (40) per mission, summaries at most half. eve is health-checked first; down
+means back off (5 s to 5 min). Shadow mode is enforced in the eve repo (`MONITOR_SHADOW`).
+
+- `GET /missions/:id/status` (`models/mission/missionStatus.js`): the mission in one compact answer for an agent.
+  `null` = no data; telemetry values carry their age.
+- Events to compare the monitor with what was ordered (`missionRecords.js`): `agent_assessment`
+  (`POST /missions/:id/assessments`: `severity`, `recommendedAction`, `taskId?`, `deviceId?`, `reason`) and
+  `mission_order` (every pause/resume/abort asked, `requestedBy` `operator`|`agent` from the body, `outcome`).
+
 Requires, for local dev: `mcp_server` in `http` transport (`:3001/mcp`) and `gcs_eevee_assistant` running
 (`pnpm dev:assistant` on `:2000`, or `dev:all` on `:3300` with one path per agent; needs Node 24, this
 server runs on Node 20). Env: `EVE_ENABLE`; `EVE_AGENTS` (JSON `{"assistant":"http://localhost:3300/eve/assistant"}`; a value may be an object `{"url", "description", "suggestions"}` for the agent picker)
@@ -1619,7 +1633,7 @@ que todavía use el estado dentro de una expresión sigue funcionando en la vist
 - **Ollama context window**: `num_ctx` CANNOT be set over the OpenAI-compatible endpoint — it is ignored silently. Set `OLLAMA_CONTEXT_LENGTH` on the Ollama server (or bake `PARAMETER num_ctx` into a Modelfile), otherwise long prompts are truncated with no error. The handler logs this warning on every boot.
 - **llama.cpp**: start `llama-server` with `--jinja` so tool calling uses a tool-enabled chat template.
 - `TOOL_APPROVAL_ENFORCE`: human-in-the-loop gate for flight tools. **Default ON** — set to `'false'` to disable (opt-out, so a missing var never silently removes the gate)
-- `TOOL_APPROVAL_REQUIRED`: comma-separated tools that need approval (default `load_mission_to_uav,start_mission,request_mission`)
+- `TOOL_APPROVAL_REQUIRED`: comma-separated tools that need approval (default `load_mission_to_uav,start_mission,request_mission,resume_mission,abort_mission,resume_task,abort_task`; `pause_*` is left out on purpose)
 - `TOOL_APPROVAL_TTL_MS` / `TOOL_APPROVAL_SWEEP_INTERVAL_MS`: how long an approval stays answerable (default 5 min) and how often expired ones are swept (default 30s)
 - `MCP_ENABLE`: Enable/disable MCP server integration (default false)
 - `MCP_TOOL_TIMEOUT_MS`: how long one MCP tool call may run (default 330000). The SDK's own default is 60 s, which cut `wait_seconds` (max 300 s) with `-32001 Request timed out`; keep it above the longest tool

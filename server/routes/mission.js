@@ -64,6 +64,9 @@ export const createMissionRouter = () => {
 
   // Last: `/:id` must not take the place of the fixed paths above.
   missionRouter.get('/:id/coverage', missionController.getMissionCoverage);
+  // For an agent: the whole mission in one short answer, and what it recommends.
+  missionRouter.get('/:id/status', missionController.getMissionStatus);
+  missionRouter.post('/:id/assessments', missionController.addAssessment);
 
   return missionRouter;
 };

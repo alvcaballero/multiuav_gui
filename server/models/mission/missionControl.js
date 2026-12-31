@@ -284,6 +284,15 @@ export class missionControl {
     return wanted.find((type) => offered.has(type)) ?? null;
   }
 
+  /** Which orders the GCS can give this device. `abort` says whether it goes home or only stops. */
+  static async supports(deviceId) {
+    const [pause, resume, abort] = await Promise.all(
+      ['pause', 'resume', 'abort'].map((kind) => this._command(deviceId, kind))
+    );
+    const how = abort === CommandType.RETURN_HOME ? 'return_home' : 'stop_only';
+    return { pause: Boolean(pause), resume: Boolean(resume), abort: abort ? how : false };
+  }
+
   /** The device's answer, `null` when it gave none in time. */
   static async _send(deviceId, type) {
     let timer;
