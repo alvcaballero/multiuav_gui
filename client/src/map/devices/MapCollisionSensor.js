@@ -5,7 +5,7 @@ import { HAZARD } from '../../common/theme/palette';
 
 // Proximity arcs around a UAV, one per horizontal collision sensor (front/right/back/left).
 // Reads `position.attributes.obstacle_info` = [down, front, right, back, left, up] (meters,
-// 100 = no reading) and `position.course` (deg, 0 = north).
+// null = no data, 100 = nothing in range; neither draws an arc) and `position.course` (deg, 0 = north).
 //
 // The arc radius is drawn in SCREEN pixels (recomputed on zoom), not in real meters: at the
 // zoom levels where you see a whole fleet, a 3 m arc would sit underneath the icon.

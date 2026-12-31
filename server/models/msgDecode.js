@@ -441,13 +441,15 @@ register('obstacle_info', 'sensor_msgs/Range', ({ msg, deviceId }) => ({
 }));
 
 register('obstacle_info', 'muav_gcs_interfaces/msg/ObstacleInfo', ({ msg, deviceId }) => {
+  // `detected: false` is a reading ("nothing in range", distance +inf, which rosbridge sends as null)
+  const side = ({ detected, distance }) => (detected === false ? Infinity : distance);
   const obstacle_info = {
-    front: msg.front.distance,
-    back: msg.back.distance,
-    left: msg.left.distance,
-    right: msg.right.distance,
-    up: msg.up.distance,
-    down: msg.down.distance,
+    front: side(msg.front),
+    back: side(msg.back),
+    left: side(msg.left),
+    right: side(msg.right),
+    up: side(msg.up),
+    down: side(msg.down),
   };
   return { deviceId, obstacle_info };
 });

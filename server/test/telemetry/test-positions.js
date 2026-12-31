@@ -11,6 +11,8 @@ import {
 import { ARM_STATE, FLIGHT_MODE, FLIGHT_PHASE, MISSION_EVENT, MISSION_STOP_REASON } from '../../config/status.js';
 import { deviceModelsModel } from '../../models/deviceModels/deviceModels.js';
 import { eventsController } from '../../controllers/events.js';
+import { positionsController } from '../../controllers/positions.js';
+import { OBSTACLE_STALE_MS } from '../../config/config.js';
 import { eventBus, EVENTS } from '../../common/eventBus.js';
 
 // What positionsModel.updatePosition does with each kind of telemetry patch. Born as
@@ -51,10 +53,12 @@ describe('updatePosition: entry and defaults', () => {
       accuracy: 0,
       speed: 0,
       course: 0,
+      receivedAt: null,
       attributes: {
         batteryLevel: null,
         gimbal: null,
-        obstacle_info: [100, 100, 100, 100, 100, 100],
+        obstacle_info: [null, null, null, null, null, null],
+        obstacleAt: [null, null, null, null, null, null],
         takeoff_height: 400,
         wp_reached: null,
         armState: 'UNKNOWN',
@@ -183,9 +187,29 @@ describe('updatePosition: attributes', () => {
   test('obstacle_info with missing sides keeps the previous value of those sides', async () => {
     const id = newId();
     const first = await update(id, { obstacle_info: { down: 1.5 } });
-    assert.deepEqual(first.attributes.obstacle_info, [1.5, 100, 100, 100, 100, 100]);
+    assert.deepEqual(first.attributes.obstacle_info, [1.5, null, null, null, null, null]);
     const second = await update(id, { obstacle_info: { front: 2.04, up: 7 } });
-    assert.deepEqual(second.attributes.obstacle_info, [1.5, 2, 100, 100, 100, 7]);
+    assert.deepEqual(second.attributes.obstacle_info, [1.5, 2, null, null, null, 7]);
+    assert.equal(second.attributes.obstacleAt[2], null);
+    assert.ok(second.attributes.obstacleAt[1] >= second.attributes.obstacleAt[0]);
+  });
+
+  test('a side whose sensor is not working is no data, +inf is "nothing in range"', () => {
+    const pos = createDefaultPosition(1);
+    applyPatch(pos, { deviceId: 1, obstacle_info: { down: 3, down_health: 1, front: 8 } }, 1000);
+    applyPatch(pos, { deviceId: 1, obstacle_info: { down: 3, down_health: 0, front: Infinity, right: NaN } }, 2000);
+    assert.deepEqual(pos.attributes.obstacle_info, [null, 100, null, null, null, null]);
+    assert.deepEqual(pos.attributes.obstacleAt, [null, 2000, null, null, null, null]);
+  });
+
+  test('a reading expires into no data when other telemetry keeps arriving', () => {
+    const pos = createDefaultPosition(1);
+    applyPatch(pos, { deviceId: 1, obstacle_info: { down: 3 } }, 1000);
+    applyPatch(pos, { deviceId: 1, speed: 1 }, 1000 + OBSTACLE_STALE_MS);
+    assert.equal(pos.attributes.obstacle_info[0], 3);
+    applyPatch(pos, { deviceId: 1, speed: 1 }, 1001 + OBSTACLE_STALE_MS);
+    assert.equal(pos.attributes.obstacle_info[0], null);
+    assert.equal(pos.attributes.obstacleAt[0], null);
   });
 
   test('gps, attitude and radio keep the last reading whole, rounded and stamped with the server time', () => {
@@ -514,7 +538,56 @@ describe('positionReducers: pure module', () => {
     const b = createDefaultPosition(2);
     a.attributes.obstacle_info[0] = 99;
     assert.equal(b.attributes.gimbal, null, 'no sample yet: unknown, not a centred gimbal');
-    assert.equal(b.attributes.obstacle_info[0], 100);
+    assert.equal(b.attributes.obstacle_info[0], null);
+  });
+
+  test('failsafe is reported on its transitions only, and "not reported" is not false', () => {
+    const pos = createDefaultPosition(1);
+    const run = (patch) => applyPatch(pos, { deviceId: 1, ...patch });
+    assert.deepEqual(run({ armState: ARM_STATE.ARMED }), []);
+    assert.deepEqual(run({ failsafe: false }), []);
+    assert.deepEqual(run({ failsafe: true }), [{ failsafe: { deviceId: 1, active: true } }]);
+    assert.deepEqual(run({ failsafe: true }), []);
+    assert.deepEqual(run({ failsafe: undefined }), []);
+    assert.deepEqual(run({ failsafe: false }), [{ failsafe: { deviceId: 1, active: false } }]);
+  });
+});
+
+describe('positions freshness', () => {
+  const read = async (query) => {
+    let body;
+    await positionsController.getAll({ query }, { json: (b) => (body = b) });
+    return body;
+  };
+
+  test('telemetry stamps receivedAt, a server-side patch does not', async () => {
+    const id = newId();
+    await update(id, { wp_reached: null });
+    assert.equal(positionsModel.getByDeviceId(id).receivedAt, null);
+    const before = Date.now();
+    await update(id, { speed: 1 });
+    assert.ok(positionsModel.getByDeviceId(id).receivedAt >= before);
+  });
+
+  test('GET /positions adds ageMs without touching the cache', async () => {
+    const id = newId();
+    await update(id, { batteryLevel: 50 });
+    const [got] = await read({ deviceId: String(id) });
+    assert.ok(got.ageMs >= 0 && got.ageMs < 1000);
+    assert.ok(got.attributes.batteryAt > 0);
+    assert.equal(positionsModel.getByDeviceId(id).ageMs, undefined);
+  });
+
+  test('a position restored from history has no age', async () => {
+    const id = newId();
+    positionsModel.hydrate([
+      { deviceId: id, latitude: 1, longitude: 2, attributes: { obstacle_info: [100, 1, 1, 1, 1, 1], batteryAt: 5 } },
+    ]);
+    const [got] = await read({ deviceId: String(id) });
+    assert.equal(got.receivedAt, null);
+    assert.equal(got.ageMs, null);
+    assert.equal(got.attributes.batteryAt, undefined);
+    assert.deepEqual(got.attributes.obstacle_info, [null, null, null, null, null, null]);
   });
 });
 

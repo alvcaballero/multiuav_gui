@@ -26,7 +26,14 @@ function eventsWhere({ missionId, deviceId, type, from, to }) {
   return where;
 }
 
+// (deviceId) => the mission the device flies now; set by missionWpTracking, which cannot be imported from here
+let missionOfDevice = () => undefined;
+
 export class eventsModel {
+  static setMissionResolver(resolver) {
+    missionOfDevice = resolver;
+  }
+
   /** Newest first. Without `limit` every match is returned. */
   static async get({ id, limit, offset, ...filters }) {
     if (id) {
@@ -54,6 +61,8 @@ export class eventsModel {
       `addEvent: type=${type} eventTime=${eventTime} deviceId=${deviceId} missionId=${missionId} attributes=${JSON.stringify(attributes)}`
     );
     let device_id = deviceId || null;
+    // Resolved before any await: the event that ends a task must still find its mission
+    const flying = deviceId ? missionOfDevice(Number(deviceId)) : undefined;
     if (deviceId) {
       const deviceExists = await sequelize.models.Device.findByPk(deviceId);
       if (!deviceExists) {
@@ -74,7 +83,7 @@ export class eventsModel {
       eventTime: eventTime,
       deviceId: device_id,
       positionId: eventPosition2,
-      missionId: missionId || null,
+      missionId: missionId || (device_id && flying) || null,
       attributes: attributes,
     });
 

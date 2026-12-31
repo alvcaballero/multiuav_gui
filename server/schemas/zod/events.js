@@ -10,6 +10,7 @@ export const EVENT_TYPE = z.enum([
   'connection_restored',
   'mission_start',
   'mission_end',
+  'mission_incident',
   'error',
 ]);
 

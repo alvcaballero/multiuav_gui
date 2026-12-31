@@ -13,9 +13,9 @@ export class eventsController {
   // `?limit=&offset=` pages the list; X-Total-Count says how many match. A closed range (`from` and `to`)
   // is returned whole unless a limit is asked for: the mission report needs every event of its flight.
   static async getAll(req, res) {
-    const { deviceId, type, from, to } = req.query;
-    logger.debug(`Getting events deviceId=${deviceId} type=${type} from=${from} to=${to}`);
-    const filters = { deviceId, type, from, to };
+    const { missionId, deviceId, type, from, to } = req.query;
+    logger.debug(`Getting events missionId=${missionId} deviceId=${deviceId} type=${type} from=${from} to=${to}`);
+    const filters = { missionId, deviceId, type, from, to };
     const asked = positiveInt(req.query.limit) ?? (from && to ? undefined : DEFAULT_LIMIT);
     const limit = asked && Math.min(asked, MAX_LIMIT);
     const offset = positiveInt(req.query.offset);

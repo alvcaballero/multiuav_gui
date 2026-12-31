@@ -3,6 +3,15 @@ import { PositionHistoryModel } from '../models/positions/positionHistory.js';
 import { positionBroadcastBatcher } from '../models/positions/positionBroadcastBatcher.js';
 import { eventBus, EVENTS } from '../common/eventBus.js';
 import { logger } from '../common/logger.js';
+import { expireObstacles } from '../models/positions/positionReducers.js';
+
+// A cached position as of now: its age (null = nothing received in this session) and no expired obstacle
+// distance. A copy, the cache is not touched.
+const asOfNow = (position, now = Date.now()) => ({
+  ...position,
+  ageMs: position.receivedAt == null ? null : now - position.receivedAt,
+  attributes: expireObstacles({ ...position.attributes }, now),
+});
 
 export class positionsController {
   /**
@@ -21,7 +30,7 @@ export class positionsController {
     // Without any params → SEND ALL CACHED POSITIONS (RAM)
     if (deviceId === undefined && !hasRange) {
       const positions = await positionsModel.getAll();
-      return res.json(Object.values(positions));
+      return res.json(Object.values(positions).map((p) => asOfNow(p)));
     }
 
     let deviceIds = null;
@@ -38,7 +47,7 @@ export class positionsController {
     if (!hasRange && deviceIds !== null) {
       logger.debug(`Getting cached positions for deviceId(s): ${deviceIds.join(', ')}`);
       const cached = await positionsModel.getByDeviceIds(deviceIds);
-      return res.json(cached);
+      return res.json(cached.map((p) => asOfNow(p)));
     }
 
     // from/to + opcional `deviceId`) → send Positions from DB

@@ -208,6 +208,25 @@ Location: `server/schemas/database/`
 2. Register in `server/schemas/database/index.js`
 3. Create business logic in `server/models/newModel.js`
 
+### Mission incidents and data freshness
+
+- `models/mission/missionIncidents.js` (test `test/mission/test-mission-incidents.js`): what goes wrong with a
+  task in flight becomes `mission_incident` Events (`attributes`: `action: 'MissionIncident'`, `code`, `state`
+  `raised`/`cleared`, `severity`, `taskId`, `taskKey`, `currentWp`, `totalWp`, `message`). Only transitions,
+  debounced both ways (`INCIDENT_RAISE_MS`/`INCIDENT_CLEAR_MS`, per code `INCIDENT_DEBOUNCE` JSON). Fed by
+  `missionWpTracking` (which also starts and ends each task's entry). An attribute the vehicle does not report,
+  or no telemetry, never clears one. `listOpen(missionId)` gives the open ones. In memory: after a restart a
+  `raised` Event has no `cleared`.
+- `NO_PROGRESS` / `OBSTACLE_BLOCKED`: `INCIDENT_NO_PROGRESS_MS` (30 s, `0` = off), `INCIDENT_PROGRESS_MIN_M`
+  (2), `INCIDENT_OBSTACLE_M` (3). Waypoint `stay` and pauses are not stalls; a GCS-ordered pause the vehicle
+  does not report has to call `missionIncidents.setPaused`.
+- Telemetry `failsafe` turning true on a device with no tracked task is a `warning` Event (`Failsafe`).
+- An event with a `deviceId` and no `missionId` takes the mission of the task the device is flying.
+- Positions: `receivedAt` (server ms of the last telemetry, `null` = none this session), `ageMs` (only in
+  `GET /positions`), `attributes.batteryAt`. `attributes.obstacle_info` / `obstacleAt`
+  (`[down, front, right, back, left, up]`): `null` = no data (never reported, `<side>_health: 0`, or older than
+  `OBSTACLE_STALE_MS`, 10 s), `100` = nothing in range.
+
 ### State Management
 
 **Server-side State:**
