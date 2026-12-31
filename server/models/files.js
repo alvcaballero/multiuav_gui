@@ -62,8 +62,11 @@ const isThermalFile = (name) => {
 
 const downloadQueue = []; // manage files to download
 const processQueue = []; // manage files to process
+let downloading = false;
 
 export class filesModel {
+  static retryDelaysMs = [5000, 15000]; // waits before the 2nd and 3rd try of a download
+
   static async getFiles({ id, deviceId, missionId, taskId }) {
     if (deviceId) {
       return await sequelize.models.File.findAll({ where: { deviceId: deviceId } });
@@ -336,7 +339,7 @@ export class filesModel {
           path2: myfile,
         });
         if (createFile) {
-          downloadQueue.push(createFile.id);
+          this.queueDownload(createFile.id);
           queued = true;
         }
       }
@@ -363,71 +366,110 @@ export class filesModel {
     return true;
   }
 
-  static async downloadFiles2(client, url, fileId, remove = false) {
-    let myfile = await this.getFiles({ id: fileId });
-
-    // Progress: how many remain queued AFTER this one (this file is already shifted
-    // out of downloadQueue by the caller), so operators can follow the download.
-    logger.info(`downloadFiles2: downloading ${myfile.name} (${downloadQueue.length} remaining in queue)`);
-
-    let response = await client.downloadFile(myfile.path2, `${missionDataPath}${myfile.path}${myfile.name}`);
-    if (response.status) {
-      await this.editFile({ id: fileId, status: FILE_STATUS.DOWNLOAD });
-      processQueue.push(fileId);
-      if (remove) {
-        await client.deleteFile(myfile.path2);
-      }
-    } else {
-      // Persist WHY it failed so a not-downloaded file is traceable in the DB (the
-      // File row already keeps its origin: source.url + path2 to retry later).
-      const errorMessage = `Failed to download from ${myfile.path2}: ${response.data ?? 'unknown error'}`;
-      logger.warn(`downloadFiles2: ${errorMessage}`);
-      await this.editFile({ id: fileId, status: FILE_STATUS.FAIL, errorMessage });
-    }
-    // Only continue on the same connection if the next queued file shares this
-    // URL. Guard the queue first: an empty queue would make getFiles({id:
-    // undefined}) fall through to findAll() (a wasted full-table scan whose
-    // array result has no `.source`).
-    if (downloadQueue.length > 0) {
-      const checkUrl = await this.getFiles({ id: downloadQueue[0] });
-      if (checkUrl?.source?.url === url) {
-        await this.downloadFiles2(client, url, downloadQueue.shift(), remove);
-      }
-    }
+  static createClient(protocol) {
+    return protocol == 'ftp:' ? new FTPClient() : new SFTPClient();
   }
 
+  static queueDownload(fileId) {
+    downloadQueue.push(fileId);
+  }
+
+  /*
+  / The one worker of the download queue: a call while it runs returns, its files are picked up by the
+  / running one. Consecutive files of one server share a connection. A file leaves the queue downloaded
+  / or FAIL, after being tried again on a new connection (`retryDelaysMs`).
+  */
   static async downloadFiles() {
-    logger.debug('download files');
-    if (downloadQueue.length == 0) {
-      return;
+    if (downloading) return;
+    downloading = true;
+    let link = null; // { url, client }
+
+    const close = async () => {
+      if (!link) return;
+      const { client } = link;
+      link = null;
+      try {
+        await client.disconnect();
+      } catch (error) {
+        logger.debug(`disconnect failed: ${error.message}`);
+      }
+      this.processFiles();
+    };
+
+    const open = async (url) => {
+      if (link?.url === url) return link.client;
+      await close();
+      const params = this.paramsConnection({ mydevice: { url } });
+      const client = this.createClient(params.protocol);
+      if (!(await client.connect(params))) return null;
+      link = { url, client };
+      return client;
+    };
+
+    const fail = async (file, reason) => {
+      // The row keeps its origin (source.url + path2), so it can be fetched by hand.
+      const errorMessage = `Failed to download from ${file.path2}: ${reason}`;
+      logger.warn(errorMessage);
+      await this.editFile({ id: file.id, status: FILE_STATUS.FAIL, errorMessage });
+    };
+
+    // A server that never answered: its other queued files would each wait through the same retries.
+    const failQueuedOf = async (url, reason) => {
+      for (const id of [...downloadQueue]) {
+        const file = await this.getFiles({ id });
+        if (file?.source?.url !== url) continue;
+        downloadQueue.splice(downloadQueue.indexOf(id), 1);
+        await fail(file, reason);
+      }
+    };
+
+    const download = async (fileId) => {
+      const file = await this.getFiles({ id: fileId });
+      if (!file) return;
+      // `source` is the files config (url, delete) already resolved by updateFiles.
+      const { url, delete: remove } = file.source ?? {};
+      logger.info(`downloading ${file.name} (${downloadQueue.length} remaining in queue)`);
+
+      let reason;
+      let connected = false;
+      for (const delay of [0, ...this.retryDelaysMs]) {
+        if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+        const client = await open(url);
+        if (!client) {
+          reason = 'could not connect to the device';
+          continue;
+        }
+        connected = true;
+        const response = await client.downloadFile(file.path2, `${missionDataPath}${file.path}${file.name}`);
+        if (response.status) {
+          await this.editFile({ id: fileId, status: FILE_STATUS.DOWNLOAD });
+          processQueue.push(fileId);
+          if (remove) await client.deleteFile(file.path2);
+          return;
+        }
+        reason = response.data ?? 'unknown error';
+        await close();
+      }
+      await fail(file, reason);
+      if (!connected) await failQueuedOf(url, reason);
+    };
+
+    try {
+      while (downloadQueue.length > 0) {
+        const fileId = downloadQueue.shift();
+        try {
+          await download(fileId);
+        } catch (error) {
+          // e.g. a malformed url: this file fails, the queue goes on.
+          logger.error(`download of file ${fileId} failed: ${error.message}`);
+          await close();
+          await this.editFile({ id: fileId, status: FILE_STATUS.FAIL, errorMessage: error.message });
+        }
+      }
+    } finally {
+      downloading = false;
+      await close();
     }
-    let myFileId = downloadQueue.shift();
-    let myfile = await this.getFiles({ id: myFileId });
-
-    // `source` holds the already-resolved files config (url + delete + ...) that
-    // updateFiles stored — no need to re-read the YAML or re-resolve the preset.
-    const myconfig = myfile?.source ?? {};
-
-    let params = this.paramsConnection({ mydevice: { url: myconfig.url } });
-    const client = params.protocol == 'ftp:' ? new FTPClient() : new SFTPClient();
-
-    let status = await client.connect(params);
-    if (!status) {
-      logger.warn('cant connect to device');
-      return [];
-    }
-
-    await this.downloadFiles2(client, myconfig.url, myfile.id, myconfig.delete);
-
-    client.disconnect();
-
-    this.processFiles();
-
-    if (downloadQueue.length > 0) {
-      this.downloadFiles();
-    }
-
-    return;
   }
 
   /*
