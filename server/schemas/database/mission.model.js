@@ -28,6 +28,19 @@ const MissionSchema = {
     type: DataTypes.STRING,
     defaultValue: 'automatic',
   },
+  // The mission this one continues, and how ('relief': it flies what that one left undone).
+  parentMissionId: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+    references: {
+      model: Mission_TABLE,
+      key: 'id',
+    },
+  },
+  relation: {
+    type: DataTypes.STRING,
+    allowNull: true,
+  },
   uav: {
     type: DataTypes.JSON,
   },
@@ -75,6 +88,7 @@ class Mission extends Model {
       tableName: Mission_TABLE,
       modelName: 'Mission',
       timestamps: false,
+      indexes: [{ name: 'mission_parent', fields: ['parentMissionId'] }],
     };
   }
 }

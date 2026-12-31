@@ -83,3 +83,13 @@ describe('client missionConvert: altitude_ref round trip', () => {
     assert.ok(!('min_battery' in third));
   });
 });
+
+describe('client missionConvert: waypoint identity round trip', () => {
+  test('target_id and tag survive the editor, and stay absent when there are none', () => {
+    const wp = [{ pos: [47, 8, 30], target_id: 'A3', tag: 'tower/base' }, { pos: [47, 8, 40] }];
+    const plan = { version: '4', tasks: [{ task_id: 'T1', device: 'u', depends_on: [], params: {}, wp }] };
+    const [out] = routesToTasks(RuteConvert(plan));
+    assert.deepEqual([out.wp[0].target_id, out.wp[0].tag], ['A3', 'tower/base']);
+    assert.ok(!('target_id' in out.wp[1]) && !('tag' in out.wp[1]));
+  });
+});

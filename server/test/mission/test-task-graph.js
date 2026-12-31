@@ -240,3 +240,22 @@ describe('graph helpers', () => {
     assert.equal(isLastTaskOfDevice(tasks, 'nope'), false);
   });
 });
+
+describe('wp.target_id', () => {
+  const withWp = (extra) => ({ tasks: [task('T1', 'uav_1', [], { wp: [{ pos: [0, 0, 10], ...extra }] })] });
+
+  test('is kept as a string, with any tag untouched; null is absent', () => {
+    const [wp] = normalizeMission(withWp({ target_id: 7, tag: 'blade/tip' })).tasks[0].wp;
+    assert.deepEqual([wp.target_id, wp.tag], ['7', 'blade/tip']);
+    assert.ok(!('target_id' in normalizeMission(withWp({ target_id: null })).tasks[0].wp[0]));
+    const route = { route: [{ uav: 'u', wp: [{ pos: [0, 0, 10], target_id: ' A3 ' }] }] };
+    assert.equal(normalizeMission(route).tasks[0].wp[0].target_id, 'A3');
+    assert.equal(missionForTask(normalizeMission(route), 'T1').tasks[0].wp[0].target_id, 'A3');
+  });
+
+  test('anything but a non-empty string or a number is refused, with the waypoint', () => {
+    for (const target_id of ['', '  ', true, {}, [1], NaN]) {
+      assert.throws(() => normalizeMission(withWp({ target_id })), /T1: wp 1: target_id/);
+    }
+  });
+});

@@ -5,6 +5,7 @@ import { setupModels } from '../schemas/database/index.js';
 import { logger } from './logger.js';
 import { migrateMissionTaskGraph } from './migrations/missionTaskGraph.js';
 import { migrateMissionModel } from './migrations/missionModel.js';
+import { migrateMissionCoverage } from './migrations/missionCoverage.js';
 import { migrateDeviceAttributes } from './migrations/deviceAttributes.js';
 import { migrateDeviceCameraHost } from './migrations/deviceCameraHost.js';
 import { migrateDeviceSlowRelay } from './migrations/deviceSlowRelay.js';
@@ -95,6 +96,12 @@ try {
   await migrateElementTypeCatalog(sequelize, logger);
 } catch (error) {
   logger.error('Migration failed: element type catalog', error.message);
+}
+
+try {
+  await migrateMissionCoverage(sequelize, logger);
+} catch (error) {
+  logger.error('Migration failed: mission coverage columns', error.message);
 }
 
 try {

@@ -55,5 +55,8 @@ export const createMissionRouter = () => {
   missionRouter.post('/validate', missionController.validateCollisions);
   missionRouter.post('/resolve', missionController.resolveCollisions);
 
+  // Last: `/:id` must not take the place of the fixed paths above.
+  missionRouter.get('/:id/coverage', missionController.getMissionCoverage);
+
   return missionRouter;
 };

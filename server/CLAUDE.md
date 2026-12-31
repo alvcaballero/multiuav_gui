@@ -269,11 +269,26 @@ validation (pure functions, tested in `test/mission/test-task-graph.js`).
       speed: number,          // m/s of the leg ARRIVING here (optional; see below)
       notes: string,          // human-readable waypoint label (optional)
       action: {}              // Custom per-waypoint actions (optional)
+      target_id: string,      // element this waypoint inspects or overflies (optional; a number is stored as a string)
+      tag: string             // planner's own label (optional), kept as is
     }]
   }]
 }
 ```
 
+- **Coverage: what was really done** (`missionCoverage.js`, `GET /missions/:id/coverage`, computed on read, never
+  persisted: photos arrive after landing). Per waypoint `captured` | `visited` | `pending` | `unknown`, per `target_id`
+  `done` | `partial` | `pending` | `unknown`, per task `pending[]` / `unproven[]` indexes. Index < `currentWp` is only
+  `visited`; one that asks for a capture (`photo`, or inside a `video_start`…`video_stop`) is `captured` only when a
+  downloaded image can be of no other waypoint: by EXIF position within the acceptance radius (altitude not compared),
+  else by EXIF time (GPS time, or camera time WITH offset) against `MissionTask.wpReachedAt` (null for waypoints a
+  jump went over). Photos of a device are matched across all its tasks of the mission, and a file outside the mission's
+  own folder (`specific`) counts only if its time falls in the flight. No camera feedback exists on any vehicle: without
+  file download (`evidenceChannel: null`, MAVLink) captures stay `visited`. `unknown`: the task ended as complete but
+  the GCS did not see that waypoint reached. `target_id` never reaches the vehicle encoders. The builtin planner sets
+  it (the request item's `target_id`, else `g<group>-p<point>`, `g<group>` for an area); Smart-Flies does not say which
+  target a waypoint is for, so it is absent. A relief mission links back with `Mission.parentMissionId` /
+  `relation: 'relief'`; the coverage of the parent does not yet add what the relief flew.
 - **`params.mode_speed` is the ONE switch of per-waypoint speed**, stored in the mission: 1 (`SPEED_MODE_WAYPOINT`)
   flies each `wp.speed`; 0 (`SPEED_MODE_IDLE`) **and absent** (the catalog default) fly the whole route at `idle_vel`,
   every `wp.speed` ignored. `max_vel` stays the ceiling in both (validation, and DJI V2's `max_flight_speed`). Every

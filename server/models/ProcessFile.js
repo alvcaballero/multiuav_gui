@@ -32,8 +32,10 @@ export async function getMetadata(path) {
   let metadata = await sharp(path).metadata();
 
   let dataexitf = exif(metadata.exif);
+  const capturedAt = captureTimeOf(dataexitf);
+  const time = capturedAt ? { capturedAt } : {};
 
-  if (!dataexitf.hasOwnProperty('GPSInfo')) return { latitude, longitude, measures };
+  if (!dataexitf.hasOwnProperty('GPSInfo')) return { latitude, longitude, measures, ...time };
 
   let GPSPosition = dataexitf.GPSInfo;
 
@@ -49,7 +51,7 @@ export async function getMetadata(path) {
     GPSPosition.GPSLongitude[2],
     GPSPosition.GPSLongitudeRef
   );
-  if (!dataexitf.Photo.hasOwnProperty('UserComment')) return { latitude, longitude, measures };
+  if (!dataexitf.Photo?.hasOwnProperty('UserComment')) return { latitude, longitude, measures, ...time };
 
   let mystring = dataexitf.Photo.UserComment.toString('utf8').replaceAll('\u0000', '');
   let userdata = JSON.parse(mystring.slice(7).trim());
@@ -59,7 +61,27 @@ export async function getMetadata(path) {
   if (userdata.hasOwnProperty('DistVeg')) measures.push({ name: 'DistVeg', value: userdata.DistVeg });
   if (userdata.hasOwnProperty('DistFle')) measures.push({ name: 'DistFle', value: userdata.DistFle });
 
-  return { latitude, longitude, measures };
+  return { latitude, longitude, measures, ...time };
+}
+
+/**
+ * When a picture was taken (ISO, UTC), only when its EXIF says so without doubt: the GPS date and time (UTC), or the
+ * camera's time with its offset. A local time without offset gives nothing.
+ */
+function captureTimeOf({ GPSInfo, Photo }) {
+  const { GPSDateStamp: day, GPSTimeStamp: clock } = GPSInfo ?? {};
+  const date = /^(\d{4}):(\d{2}):(\d{2})/.exec(day ?? '');
+  if (date && Array.isArray(clock) && clock.length === 3) {
+    const [hours, minutes, seconds] = clock.map(Number);
+    const ms = Date.UTC(+date[1], date[2] - 1, +date[3], hours, minutes, 0) + seconds * 1000;
+    if (Number.isFinite(ms)) return new Date(ms).toISOString();
+  }
+  const offset = /^([+-])(\d{2}):(\d{2})/.exec(Photo?.OffsetTimeOriginal ?? '');
+  const local = Photo?.DateTimeOriginal;
+  if (!offset || !(local instanceof Date)) return null;
+  const offsetMs = (offset[1] === '-' ? -1 : 1) * (Number(offset[2]) * 60 + Number(offset[3])) * 60000;
+  // exif-reader reads the camera's local time as if it were UTC.
+  return new Date(local.getTime() - offsetMs).toISOString();
 }
 
 export async function ProcessThermalImage(input, output) {

@@ -75,6 +75,11 @@ const MissionTaskSchema = {
     type: DataTypes.INTEGER,
     defaultValue: 0,
   },
+  // Per waypoint index, when it was reached; null for one skipped by a jump (missionCoverage matches photos by it).
+  wpReachedAt: {
+    type: DataTypes.JSON,
+    allowNull: true,
+  },
   initTime: {
     allowNull: false,
     type: DataTypes.DATE,
