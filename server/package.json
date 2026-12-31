@@ -31,6 +31,7 @@
     "dotenv": "^16.4.5",
     "exif-reader": "^2.0.1",
     "express": "^4.22.2",
+    "express-async-errors": "^3.1.1",
     "express-ws": "^5.0.2",
     "fbmsglib": "file:./fbmsglib",
     "flatbuffers": "^24.3.25",

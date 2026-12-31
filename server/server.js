@@ -20,6 +20,7 @@ import { createServer } from 'http';
 import { join } from 'path';
 import { corsMiddleware } from './middlewares/cors.js';
 import { setupLogger } from './middlewares/logger.js';
+import { errorHandler } from './middlewares/errorHandler.js';
 import { checkFile } from './common/utils.js';
 import { chatController } from './controllers/chat.js'; // LLM provider initialization
 import { logger, logHelpers } from './common/logger.js';
@@ -121,6 +122,8 @@ if (webAppPath !== null) {
     });
   });
 }
+
+app.use(errorHandler);
 
 const server = createServer(app);
 const wsManager = new WebsocketManager(server, '/api/socket');

@@ -31,16 +31,4 @@ export function setupLogger(app) {
       },
     })
   );
-
-  // Configurar manejo de errores con logging
-  app.use((err, req, res, _next) => {
-    logHelpers.api.error(req.method, req.url, err, {
-      stack: err.stack,
-      statusCode: err.status || 500,
-    });
-
-    res.status(err.status || 500).json({
-      error: process.env.NODE_ENV === 'production' ? 'Internal Server Error' : err.message,
-    });
-  });
 }
