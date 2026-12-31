@@ -54,7 +54,7 @@ server/
    - Managed by `WebsocketManager.js`in server and `SocketController.jsx`in client
    - Broadcasts position updates (2s interval), server state (10s interval)
    - JSON message format with type-based Redux dispatch
-   - Auto-reconnect with 60s retry interval
+   - Auto-reconnect with backoff: 2 s, doubling up to 30 s (`client/src/common/util/reconnectDelay.js`)
    - Camera frames are the exception: they're raw **binary** WS messages, not JSON
      (see `subscribers/cameraStreamSubscriber.js`) — pushed the moment ROS publishes
      a new frame, not on the polling interval. Wire format: `[1 byte msgType][1 byte

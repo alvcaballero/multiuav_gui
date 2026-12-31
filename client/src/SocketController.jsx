@@ -20,6 +20,7 @@ import { savedPlanIdOf } from './common/util/missionConvert';
 import IncomingPlanNotice from './components/mission/IncomingPlanNotice';
 import { SnackbarProvider, enqueueSnackbar } from 'notistack';
 import { eventSeverity } from './common/util/styles/eventStyle';
+import { reconnectDelay } from './common/util/reconnectDelay';
 
 const logoutCode = 4000;
 
@@ -28,6 +29,7 @@ const SocketController = () => {
 
   const socketRef = useRef();
   const reconnectRef = useRef(false);
+  const retryRef = useRef({ timer: null, attempt: 0, stopped: false });
   const [socketState, setSocketState] = useState(true);
 
   // What may have changed while there was no socket. Missions only on a reconnection (the mount has just read them):
@@ -88,6 +90,7 @@ const SocketController = () => {
     console.log('funcion web socket');
 
     socket.onopen = () => {
+      retryRef.current.attempt = 0;
       dispatch(sessionActions.updateSocket(true));
       console.log('funcion web socket open');
       refresh(reconnectRef.current);
@@ -97,7 +100,11 @@ const SocketController = () => {
     socket.onclose = async (event) => {
       console.log('funcion web socket close');
       dispatch(sessionActions.updateSocket(false));
-      if (event.code !== logoutCode) {
+      const retry = retryRef.current;
+      if (event.code !== logoutCode && !retry.stopped) {
+        // Scheduled before the requests below: with the link down they can take long to fail.
+        retry.timer = setTimeout(connectSocket, reconnectDelay(retry.attempt));
+        retry.attempt += 1;
         try {
           const devicesResponse = await fetch('/api/devices');
           if (devicesResponse.ok) {
@@ -113,7 +120,6 @@ const SocketController = () => {
         } catch {
           // ignore errors
         }
-        setTimeout(() => connectSocket(), 60000);
       }
     };
 
@@ -253,8 +259,12 @@ const SocketController = () => {
         dispatch(activeMissionsActions.setTasks(await tasksRes.json()));
       }
 
+      retryRef.current.stopped = false;
       connectSocket();
       return () => {
+        // A closed socket has no close event left to stop a pending retry.
+        retryRef.current.stopped = true;
+        clearTimeout(retryRef.current.timer);
         const socket = socketRef.current;
         if (socket) {
           socket.close(logoutCode);
