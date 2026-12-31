@@ -502,12 +502,13 @@ export class obstacleAssist {
     if (typeof manoeuvreId !== 'string' || typeof resume !== 'boolean') {
       throw new MissionControlError('Body: { manoeuvreId: string, resume?: boolean }', 400, 'BAD_REQUEST');
     }
-    const [proposalId, type] = manoeuvreId.split('.');
-    const proposal = this._proposals.get(proposalId);
-    const proposed = proposal?.taskId === taskId ? proposal.manoeuvres.find((m) => m.type === type) : null;
+    const proposal = this._proposals.get(manoeuvreId.split('.')[0]);
+    // The whole id: the MCP tools tell a wait (no approval) from a move by it.
+    const proposed = proposal?.taskId === taskId ? proposal.manoeuvres.find((m) => m.id === manoeuvreId) : null;
     if (!proposed) {
       throw new MissionControlError('Unknown manoeuvre: ask for the context again', 409, 'PROPOSAL_UNKNOWN');
     }
+    const { type } = proposed;
     if (Date.now() > proposal.expiresAt) {
       throw new MissionControlError('The proposal expired: ask for the context again', 409, 'PROPOSAL_EXPIRED');
     }

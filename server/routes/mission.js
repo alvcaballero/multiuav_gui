@@ -19,7 +19,8 @@ export const createMissionRouter = () => {
   missionRouter.post('/:id/pause', missionController.pauseMission);
   missionRouter.post('/:id/resume', missionController.resumeMission);
   missionRouter.post('/:id/abort', missionController.abortMission);
-  // A failed task: the question its `on_failure` left, and its relief (proposal first, then launch). Operator only.
+  // A failed task: the question its `on_failure` left, and its relief (proposal first, then launch). The operator, or an
+  // agent through the MCP tools: answering and launching need the operator's approval there.
   missionRouter.get('/decisions', missionController.getDecisions);
   missionRouter.get('/decisions/:id', missionController.getDecision);
   missionRouter.post('/decisions/:id', missionController.answerDecision);

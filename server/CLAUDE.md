@@ -1373,6 +1373,11 @@ once when the mission ends. While a turn runs or an approval is open nothing is 
 approval): it waits. `MONITOR_MAX_TURNS` (40) per mission, summaries at most half. eve is health-checked first; down
 means back off (5 s to 5 min). Shadow mode is enforced in the eve repo (`MONITOR_SHADOW`).
 
+- Obstacle, relief and decision routes reach agents as MCP tools (`mcp_server/src/tools/recovery.ts`):
+  `get_obstacle_context`, `wait_at_obstacle`, `execute_obstacle_manoeuvre`, `propose_relief`, `launch_relief`,
+  `answer_failure_decision`. The three that move a vehicle (or may) need approval. A manoeuvre id expires in 120 s
+  (`MANOEUVRE_PROPOSAL_TTL_MS`, less than an approval lasts): after that the agent reads and asks again.
+
 - `GET /missions/:id/status` (`models/mission/missionStatus.js`): the mission in one compact answer for an agent.
   `null` = no data; telemetry values carry their age.
 - Events to compare the monitor with what was ordered (`missionRecords.js`): `agent_assessment`
@@ -1662,7 +1667,7 @@ que todavía use el estado dentro de una expresión sigue funcionando en la vist
 - **Ollama context window**: `num_ctx` CANNOT be set over the OpenAI-compatible endpoint — it is ignored silently. Set `OLLAMA_CONTEXT_LENGTH` on the Ollama server (or bake `PARAMETER num_ctx` into a Modelfile), otherwise long prompts are truncated with no error. The handler logs this warning on every boot.
 - **llama.cpp**: start `llama-server` with `--jinja` so tool calling uses a tool-enabled chat template.
 - `TOOL_APPROVAL_ENFORCE`: human-in-the-loop gate for flight tools. **Default ON** — set to `'false'` to disable (opt-out, so a missing var never silently removes the gate)
-- `TOOL_APPROVAL_REQUIRED`: comma-separated tools that need approval (default `load_mission_to_uav,start_mission,request_mission,resume_mission,abort_mission,resume_task,abort_task`; `pause_*` is left out on purpose)
+- `TOOL_APPROVAL_REQUIRED`: comma-separated tools that need approval (default `load_mission_to_uav,start_mission,request_mission,resume_mission,abort_mission,resume_task,abort_task,execute_obstacle_manoeuvre,launch_relief,answer_failure_decision`; `pause_*`, `wait_at_obstacle` and `propose_relief` are left out on purpose: they move nothing)
 - `TOOL_APPROVAL_TTL_MS` / `TOOL_APPROVAL_SWEEP_INTERVAL_MS`: how long an approval stays answerable (default 5 min) and how often expired ones are swept (default 30s)
 - `MCP_ENABLE`: Enable/disable MCP server integration (default false)
 - `MCP_TOOL_TIMEOUT_MS`: how long one MCP tool call may run (default 330000). The SDK's own default is 60 s, which cut `wait_seconds` (max 300 s) with `-32001 Request timed out`; keep it above the longest tool
