@@ -1,6 +1,6 @@
 // ─── Terrain elevation: where the ground is ──────────────────────────────────
 //
-// One interface, several sources. Today only `opentopodata` (an external API, Europe, 25 m) and `none`
+// One interface, several sources. Today only `opentopodata` (the public API, or your own at TERRAIN_URL) and `none`
 // exist; local tiles or a GeoTIFF are one more entry in PROVIDERS and nothing else changes: whoever needs
 // the ground (the map profile, the mission validator) asks `terrainProvider()` and never knows the source.
 //
@@ -9,7 +9,7 @@
 // `elevations[i]` is the height in meters over sea level of `points[i]`, or null when the source has no
 // data there. A source that fails, or has no data, NEVER answers 0 in place of null: a made-up ground is
 // what makes a terrain check pass without having checked anything. `reason` says why some are null.
-import { NoElevation, TerrainProvider } from '../../config/config.js';
+import { NoElevation, TerrainProvider, TerrainUrl } from '../../config/config.js';
 import { createOpentopodataProvider } from './providers/opentopodata.js';
 import { createNoneProvider } from './providers/none.js';
 
@@ -39,7 +39,7 @@ let current = null;
 
 /** The provider this server uses: `TERRAIN_PROVIDER`, or `none` when NO_ELEVATION=true. */
 export function terrainProvider() {
-  current ??= createTerrainProvider(NoElevation ? 'none' : TerrainProvider);
+  current ??= createTerrainProvider(NoElevation ? 'none' : TerrainProvider, { url: TerrainUrl });
   return current;
 }
 

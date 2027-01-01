@@ -18,19 +18,21 @@ import MapIcon from '@mui/icons-material/Map';
 import ScheduleIcon from '@mui/icons-material/Schedule';
 import { useNavigate } from 'react-router-dom';
 import { formatTime } from '../../common/util/formatter';
+import WarningsDialog from '../../components/mission/WarningsDialog';
 import { useShowSchedulePlan } from '../../components/schedule/useShowSchedulePlan';
 import { schedulesActions } from '../../store';
 import PageLayout from '../../common/components/PageLayout';
 import TableShimmer from '../../common/components/TableShimmer';
 import ReportsMenu from './components/ReportsMenu';
 
-const COLUMNS_ARRAY = ['id', 'name', 'source', 'createdAt', 'tasks'];
+const COLUMNS_ARRAY = ['id', 'name', 'source', 'createdAt', 'tasks', 'warnings'];
 
 const MissionPlanReportPage = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
 
   const [plans, setPlans] = useState(null);
+  const [warnings, setWarnings] = useState([]); // of the plan whose warnings are open
 
   const formatValue = (item, key) => {
     switch (key) {
@@ -51,6 +53,18 @@ const MissionPlanReportPage = () => {
         const { tasks, route } = item.missionData ?? {};
         return (tasks ?? route ?? []).length;
       }
+      case 'warnings':
+        // what its planner warned about (string[]), null when it said nothing
+        return item.warnings?.length ? (
+          <Chip
+            label={item.warnings.length}
+            color="warning"
+            size="small"
+            onClick={() => setWarnings(item.warnings.map((message) => ({ message })))}
+          />
+        ) : (
+          '-'
+        );
       default:
         return item[key];
     }
@@ -121,6 +135,11 @@ const MissionPlanReportPage = () => {
           </Table>
         </TableContainer>
       </PageLayout>
+      <WarningsDialog
+        title="The planner warned about this plan"
+        warnings={warnings}
+        onClose={() => setWarnings([])}
+      />
       {discardDialog}
     </>
   );

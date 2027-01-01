@@ -66,7 +66,8 @@ export const collectRouteTelemetry = (routes, devices, positions) => {
  * @param {Record<string, { lat: number|null, lon: number|null, alt: number, home: [number, number]|null }>} telemetryByUav
  * @returns {Array<{
  *   routeIndex: number,
- *   approach: { from: [number, number, number], to: [number, number, number], mode: 'safely'|'direct', fromPrevTask: boolean } | null,
+ *   approach: { from: [number, number, number], to: [number, number, number], mode: 'safely'|'direct', fromPrevTask: boolean,
+ *     prevRouteIndex?: number } | null,
  *   finish:
  *     | { kind: 'rth', from: [number, number, number], to: [number, number] }
  *     | { kind: 'return_first', from: [number, number, number], to: [number, number, number] }
@@ -93,11 +94,13 @@ export const computeRouteEndpoints = (routes, telemetryByUav = {}) => {
     const gotoMode = Number(rt.attributes?.mode_goto_first) === 1 ? 'direct' : 'safely';
 
     let prevSameUavWp = null;
+    let prevRouteIndex = -1;
     if (rt.uav && Array.isArray(rt.depends_on)) {
       for (const depId of rt.depends_on) {
         const parent = byTaskId.get(depId);
         if (parent?.uav === rt.uav && parent.wp?.length > 0) {
           prevSameUavWp = parent.wp[parent.wp.length - 1].pos;
+          prevRouteIndex = routes.indexOf(parent);
           break;
         }
       }
@@ -109,6 +112,7 @@ export const computeRouteEndpoints = (routes, telemetryByUav = {}) => {
         to: [firstWp.pos[0], firstWp.pos[1], Number(firstWp.pos[2] ?? 0)],
         mode: gotoMode,
         fromPrevTask: true,
+        prevRouteIndex,
       };
     } else if (telemetry && isValidLatLon(telemetry.lat, telemetry.lon)) {
       approach = {

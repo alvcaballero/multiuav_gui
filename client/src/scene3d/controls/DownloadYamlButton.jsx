@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import DownloadIcon from '@mui/icons-material/Download';
-import { useSelector } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
+import { errorsActions } from '../../store';
 import { latLonToEnu } from '../core/conversion';
 import { getTerrainElevationAmsl } from '../core/terrainHeight';
 import { useMarkerTypes } from '../../common/util/useMarkerTypes';
@@ -69,6 +70,7 @@ async function resolveElevationsAmsl(points) {
 }
 
 const DownloadYamlButton = () => {
+  const dispatch = useDispatch();
   const elements = useSelector((state) => state.session.markers);
   const origin3d = useSelector((state) => state.session.scene3d.origin);
   const devices = useSelector((state) => state.devices.items);
@@ -168,6 +170,15 @@ const DownloadYamlButton = () => {
     const elevations = await resolveElevationsAmsl(allCoords);
     const originAmsl = elevations[0];
     const originAltOut = originAmsl ?? origin3d.alt ?? 0;
+    const unknown = elevations.filter((elevation) => elevation === null).length;
+    if (unknown > 0) {
+      const flat = originAmsl === null ? 'the whole scene is' : 'those are';
+      dispatch(
+        errorsActions.push(
+          `Scene YAML: no terrain elevation for ${unknown} of ${elevations.length} points, ${flat} saved as over flat ground`,
+        ),
+      );
+    }
 
     // World position of something `above` meters over its ground. Without elevations the scene is flat.
     const toWorld = (point, [east, north], groundAmsl, above = 0) =>

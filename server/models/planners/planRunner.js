@@ -45,7 +45,11 @@ export function createPlanRunner({ pollMs = POLL_MS, log = logger } = {}) {
 
     if (outcome.status === 'done') {
       log.info(`got plan from ${job.planner.id} for mission ${id}`);
-      return finish(id, outcome.plan, job.warnings.length > 0 ? { warnings: job.warnings } : undefined);
+      // A planner may warn when it takes the request, with the plan, or both times about the same.
+      const warnings = [...new Set([...job.warnings, ...(outcome.warnings ?? [])])];
+      const late = warnings.slice(new Set(job.warnings).size);
+      if (late.length > 0) log.warn(`planner ${job.planner.id} warnings with the plan of ${id}: ${late.join('; ')}`);
+      return finish(id, outcome.plan, warnings.length > 0 ? { warnings } : undefined);
     }
     if (outcome.status === 'failed') {
       log.warn(`planner ${job.planner.id} failed mission ${id}: ${outcome.error}`);

@@ -19,6 +19,7 @@ import { missionTaskForDevice } from '../../models/commands/commandRegistry.js';
 import { commandsModel } from '../../models/commands/commands.js';
 import { commandsController } from '../../controllers/commands.js';
 import { positionsModel } from '../../models/positions/positions.js';
+import { setTerrainProvider } from '../../models/terrain/terrainProvider.js';
 import { CommandType as C } from '../../config/commandTypes.js';
 import { MISSION_STATUS as M, TASK_STATUS as T } from '../../config/status.js';
 
@@ -392,6 +393,58 @@ describe('relief', () => {
     assert.ok(proposal.problems.some((p) => p.code === 'separation'));
     await assert.rejects(missionRelief.launch(tasks[0].id, { planId: proposal.planId }), { code: 'RELIEF_REFUSED' });
     assert.deepEqual(types(spare.id), []);
+  });
+
+  test('against what still flies, heights count the ground of each takeoff; unknown, only the horizontal', async (t) => {
+    // The relief crosses, at 60 m over its takeoff, a drone at 30 m over a takeoff 1 km to the east.
+    const relief = { task_id: 'T1', device: 'r', depends_on: [], wp: [60, 60].map((h, i) => ({ pos: [37 + i * 0.002, -6, h] })) };
+    const other = {
+      deviceId: 2,
+      name: 'other',
+      relative: true,
+      takeoff: { lat: 37.001, lng: -5.99 },
+      path: [[37.001, -6.001, 30], [37.001, -5.999, 30]],
+    };
+    t.mock.method(missionControl, 'flyingRoutes', async () => [other]);
+    t.after(() => setTerrainProvider(null));
+    const found = async (itsGround) => {
+      setTerrainProvider({
+        name: 'fake',
+        elevations: async (points) => ({ elevations: points.map((p) => (p.lng > -5.995 ? itsGround : 100)), reason: null }),
+      });
+      return (await missionRelief._separation([relief], { position: null }, new Map([['r', { id: 1 }]]))).map((p) => p.message);
+    };
+    assert.deepEqual(await found(100), [], '30 m under it');
+    assert.match((await found(130))[0], /passes 0\.0 m from what other/);
+    assert.match((await found(null))[0], /0\.0 m \(horizontal: their heights cannot be compared\)/);
+  });
+
+  test('each task of the relief is corrected for its own takeoff, not all for the first one', async (t) => {
+    const ground = (lat) => (lat > 38.005 ? 150 : lat < 37.995 ? 120 : 100);
+    setTerrainProvider({
+      name: 'fake',
+      elevations: async (points) => ({ elevations: points.map((p) => ground(p.lat)), reason: null }),
+    });
+    t.after(() => setTerrainProvider(null));
+    // T1 goes from 100 m ground up to 150 m and lands there, where T2 takes off. The relief stands on 120 m ground.
+    const wp = (lats) => lats.map((lat, i) => ({ type: i === 0 ? 'takeoff' : 'inspection', pos: [lat, -6, 60], action: i ? { photo: 0 } : {} }));
+    const heights = async (category) => {
+      const failedDevice = await sequelize.models.Device.create({ name: `rel_${++n}`, category, camera: [] });
+      const spare = await sequelize.models.Device.create({ name: `rel_${++n}`, category, camera: [] });
+      await tell(spare.id, { latitude: 37.99, longitude: -6 });
+      const task = { device: failedDevice.name, params: { mode_landing: 2 } };
+      const tasks = [
+        { ...task, task_id: 'T2', depends_on: ['T1'], wp: wp([38.01, 38.012]) },
+        { ...task, task_id: 'T1', depends_on: [], wp: wp([38, 38.01]) },
+      ];
+      const context = { mission: { id: 1, name: 'm' }, task: { id: 1 }, graph: { tasks }, def: tasks[1], dependents: [tasks[0]], home: [38, -6, 60] };
+      const { data, problems } = await missionRelief._plan(context, spare, [0, 1]);
+      assert.deepEqual(problems, []);
+      return Object.fromEntries(data.tasks.map((x) => [x.task_id, x.wp.at(-1).pos[2]]));
+    };
+    for (const category of ['px4_mavlink', 'px4_ros2']) {
+      assert.deepEqual(await heights(category), { T1: 40, T2: 60 }, `${category}: both take off for T2 from where T1 ends`);
+    }
   });
 
   test('a failed vehicle whose whereabouts are unknown needs the explicit flag', async () => {

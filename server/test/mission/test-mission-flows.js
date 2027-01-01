@@ -341,6 +341,33 @@ describe('automatic flow (requestPlanningModel.onPlan)', () => {
     assert.ok(await until(() => actors.has(t.T2.id)));
   });
 
+  test('what the planner warned about is kept with the plan and told, and holds nothing back', async () => {
+    const warnings = ['one was NOT checked by the planner', 'two', 'three', 'four'];
+    const { missionId } = await requestPlanningModel.onPlan(await requested(), maritime(), { warnings });
+    assert.ok(missionId, 'its wording is not the GCS check: it takes off');
+    const plan = await missionModel.getPlanOfMission(missionId);
+    assert.deepEqual(plan.warnings, warnings);
+
+    const events = () => sequelize.models.Event.findAll({ where: { type: 'warning' } });
+    const ofPlan = async () => (await events()).filter((e) => e.attributes.planId === plan.id);
+    assert.ok(await until(async () => (await ofPlan()).length > 0));
+    const [event, ...rest] = await ofPlan();
+    assert.deepEqual(rest, []);
+    assert.match(event.attributes.message, /'auto': one was NOT checked by the planner; two; three; and 1 more/);
+
+    const { problems } = await missionModel.checkPlan(plan.id);
+    const planner = problems.filter((p) => p.code === 'planner');
+    assert.deepEqual(planner.map((p) => [p.level, p.message]), warnings.map((message) => ['warning', message]));
+  });
+
+  test('a plan whose planner said nothing has no warnings and raises no event', async () => {
+    const { missionId } = await requestPlanningModel.onPlan(await requested(), maritime());
+    const plan = await missionModel.getPlanOfMission(missionId);
+    assert.equal(plan.warnings, null);
+    const events = await sequelize.models.Event.findAll({ where: { type: 'warning' } });
+    assert.ok(!events.some((e) => e.attributes.planId === plan.id));
+  });
+
   test('legacy planner route[] runs every route at once (no dependencies)', async () => {
     const { missionId } = await requestPlanningModel.onPlan(await requested(), {
       route: [

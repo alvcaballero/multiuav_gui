@@ -60,6 +60,7 @@ const { reducer: missionReducerBase, actions } = createSlice({
     // Elevation profile cache
     elevation: {
       profile: [], // Array of {name, data, color} for each route
+      warning: null, // why the server could not measure some of it; kept with the profile, which outlives the page
     },
   },
   reducers: {
@@ -119,6 +120,7 @@ const { reducer: missionReducerBase, actions } = createSlice({
       state.routeSpeedMeta = {};
       // Clear elevation cache
       state.elevation.profile = [];
+      state.elevation.warning = null;
     },
 
     // New granular actions
@@ -394,6 +396,9 @@ const { reducer: missionReducerBase, actions } = createSlice({
     setElevationProfile(state, action) {
       state.elevation.profile = action.payload;
     },
+    setElevationWarning(state, action) {
+      state.elevation.warning = action.payload ?? null;
+    },
     updateElevationProfile(state, action) {
       // For updating specific route elevation data (e.g., when altitude changes)
       const { routeIndex, data } = action.payload;
@@ -403,6 +408,7 @@ const { reducer: missionReducerBase, actions } = createSlice({
     },
     clearElevation(state) {
       state.elevation.profile = [];
+      state.elevation.warning = null;
     },
 
     // Rotate all waypoints around a center point (lat/lng in degrees)

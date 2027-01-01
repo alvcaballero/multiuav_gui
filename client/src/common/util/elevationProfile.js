@@ -13,28 +13,68 @@ export const MAX_ALTITUDE_AGL_M = 120;
 
 // What makes the ground of a route's takeoff point (and so its absolute heights) differ: when it changes the profile
 // has to be asked again even if no waypoint moved.
-export const routeMetaKey = (
-  { task_id, depends_on, uav, altitude_ref },
-  homePos = null,
-  isSurface = false,
-) =>
+export const routeMetaKey = (route, isSurface = false) =>
   JSON.stringify([
-    task_id ?? null,
-    depends_on ?? [],
-    uav ?? null,
-    altitude_ref ?? null,
-    homePos ?? null,
+    route.task_id ?? null,
+    route.depends_on ?? [],
+    route.uav ?? null,
+    route.altitude_ref ?? null,
+    route.attributes?.mode_landing ?? null,
     Boolean(isSurface),
   ]);
 
 // What the server needs per route to place its takeoff point and read its heights
-export const routeMeta = ({ task_id, depends_on, uav, altitude_ref }, homePos = null) => ({
-  task_id,
-  depends_on,
-  device: uav,
-  altitude_ref,
-  ...(homePos ? { homePos } : {}),
+export const routeMeta = (route) => ({
+  task_id: route.task_id,
+  depends_on: route.depends_on,
+  device: route.uav,
+  altitude_ref: route.altitude_ref,
+  mode_landing: route.attributes?.mode_landing,
 });
+
+// The routes in the order of the task graph; the order of the list while the graph is not a valid one (mid-edit)
+const graphOrder = (routes) => {
+  const listed = routes.map((_, i) => i);
+  const ids = routes.map((rt) => rt.task_id);
+  if (new Set(ids).size !== ids.length || ids.some((id) => typeof id !== 'string')) return listed;
+  const done = new Set();
+  const order = [];
+  while (order.length < routes.length) {
+    const ready = listed.filter(
+      (i) => !done.has(ids[i]) && (routes[i].depends_on ?? []).every((id) => done.has(id)),
+    );
+    if (ready.length === 0) return listed;
+    ready.forEach((i) => done.add(ids[i]));
+    order.push(...ready);
+  }
+  return order;
+};
+
+// Where the vehicle ends the task: `mode_landing` 1 goes back to its takeoff, 3 to the first waypoint
+const landingOf = ({ wp, attributes }, takeoff) => {
+  const mode = Number(attributes?.mode_landing);
+  if (mode === 1) return takeoff;
+  return (mode === 3 ? wp[0] : wp[wp.length - 1]).pos;
+};
+
+/**
+ * For each route, the place whose ground its relative heights are over: its first waypoint or, when its vehicle flew
+ * another task before, where that one left it. The server's rule (`takeoffsInOrder`, missionSafety.js), and never
+ * where the vehicle is now: a plan always gives the same heights.
+ * @param {{ task_id?: string, depends_on?: string[], uav?: string, attributes?: object, wp: object[] }[]} routes
+ * @returns {(number[]|null)[]} `[lat, lng, …]`, null for a route with no waypoints
+ */
+export const takeoffPlaces = (routes) => {
+  const places = routes.map((rt) => rt.wp?.[0]?.pos ?? null);
+  const next = new Map(); // vehicle → where its next task takes off
+  for (const i of graphOrder(routes)) {
+    const { uav } = routes[i];
+    if (!uav || places[i] === null) continue;
+    places[i] = next.get(uav) ?? places[i];
+    next.set(uav, landingOf(routes[i], places[i]));
+  }
+  return places;
+};
 
 // The route's heights, one per waypoint, from the editor's route (`wp[].pos[2]`)
 export const altitudesOf = (route) => route.wp.map((wp) => wp.pos[2]);
@@ -152,6 +192,96 @@ export const retargetProfile = (profile, altitudes) => {
 // height reference changed (they move the takeoff ground the heights are measured from).
 export const hasMetaChanged = (profile, metaKeys) =>
   profile.length !== metaKeys.length || profile.some((item, i) => item.metaKey !== metaKeys[i]);
+
+// ─── Ground that is not known ────────────────────────────────────────────────
+
+const lacksTakeoffGround = (item) =>
+  !item.isSurface && item.altitudeRef !== AMSL && item.homeElevation === null;
+
+/**
+ * The routes with the heights the chart draws: `plotGround`, `plotLine` (the flight at every sample), `plotFlight`
+ * (only at the waypoints), `plotLow` and `plotHigh`, null where there is nothing to draw. They are over the sea,
+ * unless the takeoff ground of one of these routes is not known: its heights cannot be put over the sea, so ALL of
+ * them go over their own takeoff point (`overTakeoff`), which is what the plan says and needs no ground. A made-up
+ * ground is never drawn. The measured fields (`terrain_elevation`, `clearance`...) are left as they are.
+ * @param {object[]} items of `profileItem`
+ * @returns {{ overTakeoff: boolean, routes: object[], notDrawn: string[] }} `notDrawn`: the routes with no place on
+ *   that axis (heights over the sea from a takeoff whose ground is not known)
+ */
+export const plotProfile = (items) => {
+  const overTakeoff = items.some(lacksTakeoffGround);
+  const routes = items.map((item) => {
+    const base = overTakeoff ? item.homeElevation : 0;
+    const place = (height) =>
+      height === null || height === undefined || base === null ? null : height - base;
+    const lineAt = (point) => {
+      if (lacksTakeoffGround(item)) return point.h;
+      // a surface vehicle is drawn on its ground; with none, on the axis' zero
+      if (item.isSurface && (base === null || point.terrain_elevation === null)) return 0;
+      return place(point.flight);
+    };
+    const data = item.data.map((point) => {
+      const line = lineAt(point);
+      return {
+        ...point,
+        plotGround: place(point.terrain_elevation),
+        plotLine: line,
+        plotFlight: point.wp !== undefined ? line : null,
+        plotLow: place(point.low),
+        plotHigh: place(point.high),
+      };
+    });
+    return { ...item, data };
+  });
+  const notDrawn = routes
+    .filter(({ data }) => data.length > 0 && data.every((p) => p.plotLine === null))
+    .map(({ name }) => name);
+  return { overTakeoff, routes, notDrawn };
+};
+
+/**
+ * The stretches of the distance axis where some route has no ground drawn, joined where they overlap: each goes from
+ * the last sample with ground to the next one.
+ * @param {object[]} routes of `plotProfile`
+ * @returns {[number, number][]}
+ */
+export const unknownGroundRanges = (routes) => {
+  const ranges = routes.flatMap(({ data }) => {
+    const found = [];
+    let from = null;
+    data.forEach((point, i) => {
+      if (point.plotGround === null) {
+        from ??= data[i - 1]?.length ?? point.length;
+      } else if (from !== null) {
+        found.push([from, point.length]);
+        from = null;
+      }
+    });
+    if (from !== null) found.push([from, data[data.length - 1].length]);
+    return found;
+  });
+  const joined = [];
+  for (const [from, to] of ranges.filter(([a, b]) => b > a).sort((a, b) => a[0] - b[0])) {
+    const last = joined[joined.length - 1];
+    if (last && from <= last[1]) last[1] = Math.max(last[1], to);
+    else joined.push([from, to]);
+  }
+  return joined;
+};
+
+/**
+ * What of the profile could not be measured, so its clearance was not checked.
+ * @returns {{ unknown: number, total: number, takeoffs: string[] }} samples with no ground, all of them, and the
+ *   routes whose takeoff ground is not known
+ */
+export const terrainGaps = (profile) => {
+  const points = profile.flatMap((item) => item.data);
+  return {
+    unknown: points.filter((p) => p.terrain_elevation === null).length,
+    total: points.length,
+    takeoffs: profile.filter(lacksTakeoffGround).map((item) => item.name),
+  };
+};
 
 /**
  * The samples under their minimum clearance, the tightest first, each one said where it is: the route, the waypoint

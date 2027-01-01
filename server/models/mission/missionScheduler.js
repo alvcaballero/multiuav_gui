@@ -3,7 +3,7 @@ import { eventsController } from '../../controllers/events.js';
 import { missionLogger as logger } from '../../common/logger.js';
 import { SCHEDULE_STATUS as S, SCHEDULE_OPEN_STATUS, SCHEDULE_TRIGGER } from '../../config/status.js';
 import { missionModel, oneAtATime, PlanNotFoundError } from './mission.js';
-import { missionPlanModel } from './missionPlan.js';
+import { missionPlanModel, plannerProblems } from './missionPlan.js';
 import {
   missionScheduleModel,
   scheduleSettings,
@@ -11,7 +11,7 @@ import {
   parseSchedule,
   ScheduleError,
 } from './missionSchedule.js';
-import { requestPlanningModel, announceTakeoff } from './requestPlanning.js';
+import { requestPlanningModel, announcePlannerWarnings, announceTakeoff } from './requestPlanning.js';
 import { PreflightError, unverifiedOf } from './preflight.js';
 import { PROBLEM_LEVEL } from './missionValidator.js';
 
@@ -244,9 +244,10 @@ export class missionScheduler {
 
   static async _replan({ id, requestId }, token) {
     let missionData;
+    let warnings;
     let failure = null;
     try {
-      missionData = await requestPlanningModel.replan(requestId);
+      ({ plan: missionData, warnings } = await requestPlanningModel.replan(requestId));
       await missionPlanModel.assertFlyable(missionData);
     } catch (err) {
       failure = err.message;
@@ -264,17 +265,19 @@ export class missionScheduler {
         await tell(null, `${label(row)}: ${reason}`);
         return;
       }
-      const { id: planId } = await missionPlanModel.create(missionData, { source: 'automatic', requestId });
+      const plan = await missionPlanModel.create(missionData, { source: 'automatic', requestId, warnings });
+      const planId = plan.id;
       // With a date it goes through the notice again: what gets confirmed is this plan.
       const values = row.scheduledAt
         ? { status: S.SCHEDULED, reason: null }
         : { status: S.AWAITING_CONFIRMATION, reason: 'Plan replanned' };
       await missionScheduleModel.update(
         id,
-        { ...values, planId, replanFailed: false, problems: null },
+        { ...values, planId, replanFailed: false, problems: plannerProblems(plan) },
         { status: S.PLANNING }
       );
       await missionPlanModel.broadcast(missionData, { planId, name: row.name });
+      announcePlannerWarnings(plan, row.name);
     });
   }
 
@@ -306,6 +309,7 @@ export class missionScheduler {
         name: name || plan.name || `plan_${planId}`,
         planId: plan.id,
         requestId: plan.requestId,
+        problems: plannerProblems(plan),
         trigger: SCHEDULE_TRIGGER.SCHEDULED,
         status: S.SCHEDULED,
       });
@@ -427,6 +431,8 @@ export class missionScheduler {
       if (planId == null) status = S.PLANNING;
       // Only a new plan or a new date forget that the replan failed: otherwise it still takes a person.
       const forget = newPlan || newDate;
+      // What the last preflight said is old; what the planner said of the plan it keeps is not.
+      const problems = plannerProblems(plan ?? (planId != null ? await missionPlanModel.get(planId) : null));
 
       return await missionScheduleModel.update(
         row.id,
@@ -441,7 +447,7 @@ export class missionScheduler {
           ...((newDate || dropped) && { replannedAt: null }),
           ...(scheduledAt && { expiresAt: null }),
           confirmedAt: null,
-          problems: null,
+          problems,
         },
         { status: row.status }
       );

@@ -65,7 +65,7 @@ describe('calcElevation › height', () => {
     assert.equal(elevation[0].find((p) => p.wp === 0).uavheight, '230.0');
   });
 
-  test('two tasks of one device share the home of the first one in the graph, not the array', async () => {
+  test('a second task takes off where the first one in the graph ended, not the first of the array', async () => {
     // ground rises north: the second task starts 0.01° further north, on higher ground
     setTerrainProvider(fakeProvider((lat) => (lat < 37.405 ? 100 : 200)));
     const routes = [LEG(37.41, 30), LEG(37.4, 30)]; // array order: T2 first
@@ -74,7 +74,7 @@ describe('calcElevation › height', () => {
       { task_id: 'T1', depends_on: [], device: 'uav_1' },
     ];
     const { elevation } = await mapModel.calcElevation(routes, meta);
-    // T1 (the second route) goes first in the graph: its ground (100) is the home of both
+    // T1 (the second route) goes first in the graph and stays on low ground (100): T2 takes off there
     assert.equal(elevation[1].find((p) => p.wp === 0).uavheight, '130.0');
     assert.equal(elevation[0].find((p) => p.wp === 0).uavheight, '130.0');
   });
@@ -96,15 +96,14 @@ describe('calcElevation › height', () => {
     assert.equal(elevation[1].find((p) => p.wp === 0).uavheight, '130.0'); // home of the first route
   });
 
-  test('an assigned device homePos overrides WP 0 as the relative takeoff ground', async () => {
+  test('the takeoff is the plan`s first waypoint, wherever an old client says the vehicle is', async () => {
     setTerrainProvider(fakeProvider((lat) => (lat < 37.405 ? 100 : 250)));
-    // Route starts at lat 37.41 (ground 250 m), but the assigned vehicle is at homePos lat 37.4 (ground 100 m)
     const { elevation, routes } = await mapModel.calcElevation(
-      [LEG(37.41, 30)],
-      [{ task_id: 'T1', device: 'uav_1', homePos: [37.4, -6.0] }],
+      [LEG(37.41, 30)], // ground 250 m
+      [{ task_id: 'T1', device: 'uav_1', homePos: [37.4, -6.0] }], // ground 100 m
     );
-    assert.equal(routes[0].homeElevation, 100);
-    assert.equal(elevation[0].find((p) => p.wp === 0).uavheight, '130.0');
+    assert.equal(routes[0].homeElevation, 250);
+    assert.equal(elevation[0].find((p) => p.wp === 0).uavheight, '280.0');
   });
 });
 
@@ -133,5 +132,23 @@ describe('calcElevation › ground that is not known', () => {
   test('no warning when everything is known', async () => {
     setTerrainProvider(fakeProvider(() => 100));
     assert.equal((await mapModel.calcElevation([LEG(37.4, 30)])).warning, null);
+  });
+
+});
+
+describe('ApiElevation (GET /map/elevation)', () => {
+  test('a point with no data is null, never 0, and the answer says why', async () => {
+    setTerrainProvider(fakeProvider((lat) => (lat < 37 ? null : 100), 'no internet'));
+    const { status, reason, results } = await mapModel.ApiElevation([[37.4, -6], [36.5, -7.5]]);
+    assert.deepEqual(results.map((r) => r.elevation), [100, null]);
+    assert.equal(status, 'warning');
+    assert.equal(reason, 'no internet');
+  });
+
+  test('ground at 0 m is a height like any other', async () => {
+    setTerrainProvider(fakeProvider(() => 0));
+    const { status, results } = await mapModel.ApiElevation([[36.5, -7.5]]);
+    assert.equal(results[0].elevation, 0);
+    assert.equal(status, 'ok');
   });
 });

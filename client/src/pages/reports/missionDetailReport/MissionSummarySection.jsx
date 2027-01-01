@@ -1,4 +1,4 @@
-import { Alert, Box, Chip, Paper, Typography } from '@mui/material';
+import { Alert, AlertTitle, Box, Chip, Paper, Typography } from '@mui/material';
 
 import { formatTime } from '../../../common/util/formatter';
 import { missionStyle } from '../../../common/util/styles/missionStatus';
@@ -7,8 +7,8 @@ import { endIsUnknown, formatElapsed, measuresOf } from './reportFormat';
 
 const DONE_STATUS = new Set(['complete', 'end']);
 
-/** The mission at a glance: how it ended, when, who flew it and what it measured. */
-const MissionSummarySection = ({ mission, tasks, deviceName }) => {
+/** The mission at a glance: how it ended, what its planner warned about, when, who flew it and what it measured. */
+const MissionSummarySection = ({ mission, plannerWarnings, tasks, deviceName }) => {
   const status = missionStyle(mission.status);
   const measures = (mission.results ?? []).flatMap(measuresOf);
   const deviceIds = mission.uav ?? [];
@@ -22,6 +22,14 @@ const MissionSummarySection = ({ mission, tasks, deviceName }) => {
       {mission.errorMessage && (
         <Alert severity="error" sx={{ mb: 2 }}>
           {mission.errorMessage}
+        </Alert>
+      )}
+      {plannerWarnings?.length > 0 && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          <AlertTitle>The planner warned about this plan</AlertTitle>
+          {plannerWarnings.map((message, index) => (
+            <div key={`${message}-${index}`}>{message}</div>
+          ))}
         </Alert>
       )}
       {endIsUnknown(mission) && (

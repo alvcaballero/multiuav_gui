@@ -1,6 +1,7 @@
 // The planner that lives inside the GCS (docs/decisions/planner-api.md › Fases 4): a greedy nearest-neighbour, no solver.
-// Pure: `planNearestNeighbor(request) → { tasks, warnings }`, tested with data. The adapter around it
-// (adapters/builtin.js) gives it the same submit/poll face as an HTTP planner.
+// Pure: `planNearestNeighbor(request) → { tasks, warnings }`, tested with data, its heights as over flat ground. What
+// the server runs is `planOverTerrain` (terrainFollow.js): the same two steps (`routeTargets`, `finishPlan`) with the
+// heights put over the real ground in between. The adapter (adapters/builtin.js) gives it the face of an HTTP planner.
 //
 // It plans the mission types whose targets reduce to a list of points: vegetation (one camera shot over each point)
 // and overfly (pass at a safe height over targets, along lines, or sweeping areas with parallel passes: areaSweep.js).
@@ -29,8 +30,8 @@ export const BUILTIN_MANIFEST = Object.freeze({
  */
 export const MAX_TARGETS = 500;
 
-// What each case does. `heightKey`: the mission setting that holds the height over the takeoff the targets are
-// flown at. `camera`: look down and shoot at every point.
+// What each case does. `heightKey`: the mission setting that holds the height over the ground the targets are flown at.
+// `camera`: look down and shoot at every point.
 const CASES = {
   1: { action: 'INSPECT', wpType: 'inspection', heightKey: 'vertical_offset', camera: true },
   4: { action: 'OVERFLY', wpType: 'waypoint', heightKey: 'security_height', camera: false },
@@ -99,6 +100,12 @@ const baseOf = (device) => {
   return finite(lat) && finite(lon) ? { lat: Number(lat), lon: Number(lon) } : null;
 };
 
+/** Where the drone takes off: where it stands now when the request says so (`start`), else its base. */
+const startOf = (device, base) => {
+  const { latitude, longitude } = device.start ?? {};
+  return finite(latitude) && finite(longitude) ? { lat: Number(latitude), lon: Number(longitude) } : base;
+};
+
 /** One spacing for the whole mission, though it is a setting of each drone: the smallest, so nothing is left uncovered. */
 function passSpacingOf(drones, warnings) {
   const spacings = drones.map(({ device }) => {
@@ -151,14 +158,26 @@ function enduranceWarning(task, device) {
   );
 }
 
+/** The whole plan as over flat ground. Same request and errors as `routeTargets`. */
+export const planNearestNeighbor = (request) => finishPlan(routeTargets(request));
+
+/** The plan of some routes: their tasks, and a warning for each flight that does not fit its battery. */
+export function finishPlan({ routes, warnings }) {
+  const tooLong = routes.map(({ task, device }) => enduranceWarning(task, device)).filter(Boolean);
+  return { tasks: routes.map(({ task }) => task), warnings: [...warnings, ...tooLong] };
+}
+
 /**
+ * Who visits what, and in which order.
  * @param {object} request what buildPlannerRequest builds: `{ id, name, case, targetType, locations, devices }`.
  *   `targetType` (the `type` of the mission type) says what a group of `locations` is: with `area`, the outline of a
  *   polygon to sweep; with any other, points to fly over in order (a line is its vertices)
- * @returns {{ tasks: object[], warnings: string[] }}
+ * @returns {{ routes: { task: object, device: object, height: number, blockOf: (number|null)[] }[], warnings: string[] }}
+ *   one route per drone that works. `height`: the one asked for. `blockOf`: for each waypoint, the block it belongs to
+ *   (null: takeoff, climb and return)
  * @throws {BuiltinPlanError} the request cannot be planned (unknown case, too many targets, nothing to do it with)
  */
-export function planNearestNeighbor(request) {
+export function routeTargets(request) {
   const mode = CASES[request.case];
   if (!mode) throw new BuiltinPlanError(`the builtin planner does not plan case ${request.case}`);
   const warnings = [];
@@ -172,7 +191,7 @@ export function planNearestNeighbor(request) {
   const drones = [];
   for (const device of request.devices ?? []) {
     const base = baseOf(device);
-    if (base) drones.push({ device, base, blocks: [], distance: 0 });
+    if (base) drones.push({ device, base, start: startOf(device, base), blocks: [], distance: 0 });
     else warnings.push(`device ${device.id} has no base position, skipped`);
   }
   if (drones.length === 0) throw new BuiltinPlanError('there is no device with a base to plan with');
@@ -223,20 +242,17 @@ export function planNearestNeighbor(request) {
     drone.at = points.at(-1);
   }
 
-  const tasks = [];
-  for (const drone of drones.filter((d) => d.blocks.length > 0)) {
+  const working = drones.filter((drone) => drone.blocks.length > 0);
+  const routes = working.map((drone, i) => {
     drone.blocks = improveOrder(drone.base, drone.blocks);
-    const task = taskOf({ drone, mode, request, warnings, number: tasks.length + 1 });
-    tasks.push(task);
-    const tooLong = enduranceWarning(task, drone.device);
-    if (tooLong) warnings.push(tooLong);
-  }
-  return { tasks, warnings };
+    return routeOf({ drone, mode, request, warnings, number: i + 1 });
+  });
+  return { routes, warnings };
 }
 
-/** The mission of one drone: take off, climb over the base, visit its blocks, and finish as `landing_mode` says. */
-function taskOf({ drone, mode, request, warnings, number }) {
-  const { device, base } = drone;
+/** The route of one drone: take off, climb, visit its blocks, go back over the base and finish as `landing_mode` says. */
+function routeOf({ drone, mode, request, warnings, number }) {
+  const { device, base, start } = drone;
   const settings = device.settings ?? {};
   const profile = device.missionProfile;
   const noted = new Set();
@@ -282,11 +298,13 @@ function taskOf({ drone, mode, request, warnings, number }) {
   };
 
   const wp = [
-    { type: 'takeoff', pos: [base.lat, base.lon, takeoff], notes: 'takeoff' },
-    { type: 'waypoint', pos: [base.lat, base.lon, height], notes: 'climb to the working height' },
+    { type: 'takeoff', pos: [start.lat, start.lon, takeoff], notes: 'takeoff' },
+    { type: 'waypoint', pos: [start.lat, start.lon, height], notes: 'climb to the working height' },
   ];
-  for (const block of drone.blocks) {
+  const blockOf = [null, null];
+  for (const [b, block] of drone.blocks.entries()) {
     for (const point of block.points) {
+      blockOf.push(b);
       const action = actionsOf();
       wp.push({
         type: mode.wpType,
@@ -302,8 +320,9 @@ function taskOf({ drone, mode, request, warnings, number }) {
   // The route ends over the base: what the drone does there is `mode_landing` (landing, by default), so it comes
   // down on its base instead of wherever the last target was.
   wp.push({ type: 'waypoint', pos: [base.lat, base.lon, height], notes: RETURN_NOTE });
+  blockOf.push(null);
 
-  return {
+  const task = {
     task_id: `T${number}`,
     name: `${request.name ?? 'automatic'} · ${device.id}`,
     device: device.id,
@@ -312,4 +331,5 @@ function taskOf({ drone, mode, request, warnings, number }) {
     params,
     wp,
   };
+  return { task, device, height, blockOf };
 }

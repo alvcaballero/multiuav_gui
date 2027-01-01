@@ -48,7 +48,8 @@ client/
     │   │                   #   /api/device-models/capabilities, against `device.capabilities`): the server never
     │   │                   #   subscribes those, so offering them was a message that could not arrive. The lidar
     │   │                   #   cloud arrives as a summary without its `data` (server/CLAUDE.md › on-demand slots)
-    │   ├── reports/        # EventsPage, ReplayPage (/reports/replay?deviceId=1,2&from=&to=: the URL is its state),
+    │   ├── reports/        # What the planner warned about (`plan.warnings`) shows in the plans report and the mission's.
+    │   │                   #   EventsPage, ReplayPage (/reports/replay?deviceId=1,2&from=&to=: the URL is its state),
     │   │                   #   Mission*Report*Page, missionDetailReport/ (its sections; pure rules in reportFormat.js)
     │   └── other/          # TopicsPage (+SquareMove), MissionPageTest
     ├── components/         # Feature components, grouped by domain
@@ -105,10 +106,18 @@ client/
     │   │                   #   Validate button: POST /missions/check, the server's rules (never re-implemented here).
     │   │                   #   `MissionElevation` draws the elevation profile. The clearance over the ground (red where it is
     │   │                   #   under the minimum: the validator's rule) is derived in `common/util/elevationProfile.js` from what
-    │   │                   #   the server measured once, so a waypoint height that changes needs no new terrain request; a
-    │   │                   #   change of a route's device, dependencies or `altitude_ref` does ask again. Dragging over the
+    │   │                   #   the server measured once, so a waypoint height that changes needs no new terrain request.
+    │   │                   #   Heights are over the takeoff the plan has for each task (its first waypoint, or where the
+    │   │                   #   vehicle's task before ended), here, in the 3D view (`takeoffPlaces`, the mirror of the
+    │   │                   #   server's `takeoffsInOrder`) and in the validator, never over where the vehicle is now; a
+    │   │                   #   change of a route's device, dependencies, `mode_landing` or `altitude_ref` does ask again.
+    │   │                   #   The rule is the same for every interface. Dragging over the
     │   │                   #   chart zooms the distance axis (`zoomRange`, `inRange`: the vertical scale fits the window);
-    │   │                   #   "Reset zoom" or a new profile / another route goes back to all of it.
+    │   │                   #   "Reset zoom" or a new profile / another route goes back to all of it. Unknown ground is
+    │   │                   #   never drawn as 0: a grey band, a "Terrain not checked" chip (its reason is kept in
+    │   │                   #   `state.mission.elevation.warning`) and Retry; with no takeoff ground the routes are drawn
+    │   │                   #   over their takeoff point instead of over the sea (`plotProfile`). The KML follows the same
+    │   │                   #   rule (`common/util/missionKml.js`): no takeoff ground = `relativeToGround`, and it says so.
     │   │                   #   `useLoadMission` is every "Load plan" (Menu and Navbar): it asks first, with the
     │   │                   #   check's `battery` warnings of the ROOT tasks (`common/util/lowBattery.js`), whether to take
     │   │                   #   off under the battery minimum ("No" loads nothing), and then runs `loadPlanOnDevices`

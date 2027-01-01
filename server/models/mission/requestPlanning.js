@@ -4,7 +4,8 @@ import { planningController } from '../../controllers/planning.js';
 import { eventsController } from '../../controllers/events.js';
 import { missionLogger as logger } from '../../common/logger.js';
 import { DEVICE_STATUS, REQUEST_STATUS, SCHEDULE_STATUS, SCHEDULE_TRIGGER } from '../../config/status.js';
-import { SCHEDULE_NOTICE_MS } from '../../config/config.js';
+import { PREFLIGHT_MAX_DISTANCE_M, SCHEDULE_NOTICE_MS } from '../../config/config.js';
+import { haversineMeters } from '../../common/geo.js';
 import { missionScheduleModel, scheduleSettings, approvalDeadline } from './missionSchedule.js';
 import { unverifiedOf } from './preflight.js';
 import { availabilityOfAll } from './deviceAvailability.js';
@@ -13,10 +14,23 @@ import { requirementsOf } from '../planningRequirements.js';
 import { deviceMismatch, leanMissionProfile } from '../planners/plannerSupport.js';
 import { categoryModel } from '../category.js';
 import { missionModel, oneAtATime } from './mission.js';
-import { missionPlanModel, withFormatVersion } from './missionPlan.js';
+import { missionPlanModel, plannerProblems, withFormatVersion } from './missionPlan.js';
 import { missionRequestModel } from './missionRequest.js';
 import { requestNotices } from './requestNotices.js';
 import { formatProblem, PROBLEM_LEVEL } from './missionValidator.js';
+
+/**
+ * Where a device takes off from if it leaves now: where it stands. Null (the planner uses the base) when its position is
+ * not known or it is not at its base: a plan from there would hide what the preflight refuses (`far`, same distance).
+ */
+function startOf(position, base) {
+  const { latitude, longitude } = position ?? {};
+  if (!base || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  if (latitude === 0 && longitude === 0) return null; // no fix
+  const away = haversineMeters(latitude, longitude, Number(base.latitude), Number(base.longitude));
+  if (PREFLIGHT_MAX_DISTANCE_M > 0 && !(away <= PREFLIGHT_MAX_DISTANCE_M)) return null;
+  return { latitude, longitude };
+}
 
 // Why request() refused a request the caller can fix, besides the PLANNER_ERROR codes of the planners registry.
 export const REQUEST_ERROR = Object.freeze({
@@ -56,6 +70,24 @@ export function announceTakeoff(missionId, missionData) {
     type: 'info',
     deviceId: null,
     attributes: { action: 'initMission', message: `Init mission ${missionId}` },
+  });
+}
+
+const WARNINGS_TOLD = 3;
+
+/** The operator's event for a plan that came with warnings of its planner (nothing without any). The plan keeps all. */
+export function announcePlannerWarnings(plan, name) {
+  const warnings = plan.warnings ?? [];
+  if (warnings.length === 0) return;
+  const more = warnings.length > WARNINGS_TOLD ? `; and ${warnings.length - WARNINGS_TOLD} more (see the plan)` : '';
+  eventsController.addEvent({
+    type: 'warning',
+    deviceId: null,
+    attributes: {
+      action: 'PlannerWarnings',
+      planId: plan.id,
+      message: `The planner warned about plan ${plan.id} '${name}': ${warnings.slice(0, WARNINGS_TOLD).join('; ')}${more}`,
+    },
   });
 }
 
@@ -223,7 +255,7 @@ export class requestPlanningModel {
 
   /**
    * Plans a stored request again, for a takeoff still to come: nothing is stored or launched here.
-   * @returns {Promise<object>} the plan
+   * @returns {Promise<{ plan: object, warnings: string[] }>} the plan and what the planner warned about
    * @throws {Error} with the reason there is none
    */
   static async replan(requestId) {
@@ -248,7 +280,7 @@ export class requestPlanningModel {
       const none = opts.timedOut ? 'The planner did not answer' : 'The planner returned no valid tasks';
       throw new Error(opts.errorMessage ?? none);
     }
-    return plan;
+    return { plan, warnings: opts.warnings ?? [] };
   }
 
   /**
@@ -321,10 +353,11 @@ export class requestPlanningModel {
    * It never rejects: the planner calls it detached and has no business handling mission errors.
    * @param {number} requestId
    * @param {object|null} missionData - planner result, or null when the wait timed out
-   * @param {{ timedOut?: boolean, errorMessage?: string }} [opts] why there is no plan, when the planner said
+   * @param {{ timedOut?: boolean, errorMessage?: string, warnings?: string[] }} [opts] why there is no plan, when the
+   *   planner said; `warnings`: what it warned about the plan it gave (kept with the plan, and told to the operator)
    * @returns {Promise<{ missionId?: number, scheduleId?: number, status: 'OK' }|false>}
    */
-  static async onPlan(requestId, missionData, { timedOut = false, errorMessage: reason = null } = {}) {
+  static async onPlan(requestId, missionData, { timedOut = false, errorMessage: reason = null, warnings = [] } = {}) {
     logger.debug(`plan for mission request ${requestId}: ${JSON.stringify(missionData)}`);
     let missionId = null;
     const fail = async (errorMessage) => {
@@ -350,9 +383,11 @@ export class requestPlanningModel {
         return false;
       }
       await missionPlanModel.assertFlyable(missionData);
-      const { id: planId } = await missionPlanModel.create(missionData, { source: 'automatic', requestId });
-      // Shown as soon as it is ready, whatever happens to it next.
+      const plan = await missionPlanModel.create(missionData, { source: 'automatic', requestId, warnings });
+      const planId = plan.id;
+      // Shown as soon as it is ready, whatever happens to it next. So is what the planner warned about.
       await missionPlanModel.broadcast(missionData, { planId, name: request?.name });
+      announcePlannerWarnings(plan, request?.name || `request_${requestId}`);
 
       if (dated) {
         // Planned when it was already time to replan: it is as fresh as a replan would be.
@@ -360,7 +395,8 @@ export class requestPlanningModel {
           ? dated.scheduledAt.getTime() - SCHEDULE_NOTICE_MS - (await this.planningTimeoutMs(requestId))
           : Infinity;
         const replannedAt = Date.now() >= replanAt ? new Date() : null;
-        await oneAtATime(() => missionScheduleModel.planArrived(requestId, { planId, replannedAt }));
+        const arrived = { planId, replannedAt, problems: plannerProblems(plan) };
+        await oneAtATime(() => missionScheduleModel.planArrived(requestId, arrived));
         await missionRequestModel.markPlanned(requestId);
         return { scheduleId: dated.id, status: 'OK' };
       }
@@ -528,6 +564,8 @@ export class requestPlanningModel {
           config.settings.battery_level = uavData.attributes.batteryLevel / 100;
         }
       }
+      const start = later ? null : startOf(uavData, setting.base);
+      if (start) config.start = start;
       devicesSettings.push(config);
     }
     missionRequest.devices = devicesSettings.filter((item) => item != null);

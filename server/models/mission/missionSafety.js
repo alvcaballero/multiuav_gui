@@ -49,11 +49,28 @@ const isGeodetic = (pos) =>
   Array.isArray(pos) && pos.length >= 3 && pos.every(Number.isFinite) && Math.abs(pos[0]) <= 90 && Math.abs(pos[1]) <= 180;
 const allGeodetic = (tasks) => tasks.every((t) => (t.wp ?? []).every((w) => isGeodetic(w?.pos)));
 
-const metersBetween = (a, b) => {
+/** Horizontal meters between two `[lat, lng, ...]`, over a local plane. */
+export const metersBetween = (a, b) => {
   const east = (b[1] - a[1]) * EARTH_M_PER_DEG * Math.cos((a[0] * Math.PI) / 180);
   const north = (b[0] - a[0]) * EARTH_M_PER_DEG;
   return Math.hypot(east, north);
 };
+
+/**
+ * Where the ground is looked at along a leg: a point every `spacing` meters, both ends left out. The ONE place that
+ * decides it, so the validator, the map's elevation profile and the builtin planner look at the same ground.
+ * @param {number[]} a `[lat, lng, ...]`
+ * @param {number[]} b `[lat, lng, ...]`
+ * @param {number} spacing see `terrainSampleSpacing`
+ * @returns {{ f: number, lat: number, lng: number }[]} `f`: how far along the leg, 0 to 1
+ */
+export function pointsBetween(a, b, spacing) {
+  const count = Math.floor(metersBetween(a, b) / spacing);
+  return Array.from({ length: count }, (_, i) => {
+    const f = (i + 1) / (count + 1);
+    return { f, lat: a[0] + (b[0] - a[0]) * f, lng: a[1] + (b[1] - a[1]) * f };
+  });
+}
 
 /**
  * The mission's minimum clearance over the terrain, in meters (`min_terrain_clearance`, default 5).
@@ -71,15 +88,97 @@ export function terrainClearanceOf(missionData) {
   };
 }
 
+// ─── The ground each device takes off from ───────────────────────────────────
+
+const isRelative = (task) => (task.altitude_ref ?? ALTITUDE_REF.RELATIVE) === ALTITUDE_REF.RELATIVE;
+
+/** Takeoffs closer than this are on the same ground: their relative heights compare as they are. */
+const SAME_TAKEOFF_M = 5;
+export const sameTakeoff = (a, b) => metersBetween([a.lat, a.lng], [b.lat, b.lng]) <= SAME_TAKEOFF_M;
+
+// mission_schema.yaml `mode_landing`; any other (land, hover, none) ends at the last waypoint
+const GO_HOME = 1;
+const GO_TO_FIRST_WAYPOINT = 3;
+const placeOf = ({ pos }) => ({ lat: pos[0], lng: pos[1] });
+
+/**
+ * Where the vehicle is on the ground once the task ends. One that hovers at the end is taken to come down right there:
+ * who brings it down, and where, is not in the plan.
+ * @param {object} task
+ * @param {{ lat: number, lng: number }} takeoff where it took off for this task
+ */
+export function landingOf(task, takeoff) {
+  const mode = Number(task.params?.mode_landing);
+  if (mode === GO_HOME) return takeoff;
+  return placeOf(mode === GO_TO_FIRST_WAYPOINT ? task.wp[0] : task.wp.at(-1));
+}
+
+/**
+ * The place whose ground the relative heights of each task are over: where its vehicle takes off for it. That is the
+ * first waypoint for its first task and, for the next ones, where the one before left it (the dispatcher waits for the
+ * vehicle to land in between). The client repeats this in `takeoffPlaces` (elevationProfile.js).
+ * @template {object} T
+ * @param {T[]} tasks in the order they fly
+ * @returns {Map<T, { lat: number, lng: number }>} by task; without the ones that have no waypoints
+ */
+export function takeoffsInOrder(tasks) {
+  const takeoffs = new Map();
+  const next = new Map(); // device → where its next task takes off
+  for (const task of tasks) {
+    if (!(task.wp?.length > 0)) continue;
+    const takeoff = next.get(task.device) ?? placeOf(task.wp[0]);
+    takeoffs.set(task, takeoff);
+    next.set(task.device, landingOf(task, takeoff));
+  }
+  return takeoffs;
+}
+
+/**
+ * `takeoffsInOrder` for a valid graph, in its order.
+ * @param {object[]} tasks normalized tasks (geodetic positions)
+ * @returns {Map<string, { lat: number, lng: number }>} by task_id
+ */
+export function takeoffsOf(tasks) {
+  const byId = new Map(tasks.map((t) => [t.task_id, t]));
+  const inOrder = topologicalOrder(tasks).map((id) => byId.get(id));
+  return new Map([...takeoffsInOrder(inOrder)].map(([task, place]) => [task.task_id, place]));
+}
+
+/**
+ * The ground (m over the sea) at each of some places, null where it is not known. It never rejects.
+ * @template K
+ * @param {Map<K, { lat: number, lng: number }>} places
+ * @param {import('../terrain/terrainProvider.js').TerrainProvider} provider
+ * @returns {Promise<{ grounds: Map<K, number|null>, reason: string|null }>}
+ */
+export async function groundsOf(places, provider) {
+  const keys = [...places.keys()];
+  try {
+    const { elevations, reason } = await provider.elevations([...places.values()]);
+    return { grounds: new Map(keys.map((key, i) => [key, elevations[i] ?? null])), reason };
+  } catch (error) {
+    logger.error(`[MissionSafety] terrain provider ${provider?.name} failed: ${error.message}`);
+    return { grounds: new Map(keys.map((key) => [key, null])), reason: `the terrain provider failed (${error.message})` };
+  }
+}
+
 // ─── Separation between UAVs ─────────────────────────────────────────────────
 
 /**
  * UAV-to-UAV separation of a whole mission, one ERROR per pair of tasks in conflict (the tightest of
  * its leg pairs, plus how many there were: two drones on one turbine are dozens of pairs).
+ *
+ * Heights are compared over the sea: a relative one is over its own takeoff, and two drones may take off from
+ * different grounds. The provider is only asked when two routes come close seen from above and did not take off from
+ * the same place. A ground it does not know is a WARNING "separation was NOT checked in height", and that pair is
+ * compared as if both took off at the same height.
  * @param {object[]} tasks normalized tasks (geodetic positions)
- * @returns {object[]} problems
+ * @param {object} [options]
+ * @param {import('../terrain/terrainProvider.js').TerrainProvider} [options.terrain] without it, every takeoff is taken
+ *   to be at the same height, and nothing is said
+ * @returns {Promise<object[]>} problems
  */
-export function separationProblems(tasks) {
+export async function separationProblems(tasks, { terrain } = {}) {
   if (tasks.length < 2 || new Set(tasks.map((t) => t.device)).size < 2) return [];
   if (!allGeodetic(tasks)) {
     const message = 'UAV separation was NOT checked: the waypoint positions are not geodetic [lat, lng, height]';
@@ -89,16 +188,24 @@ export function separationProblems(tasks) {
   const first = tasks.flatMap((t) => t.wp ?? []).find((w) => isGeodetic(w?.pos));
   if (!first) return [];
   const [lat0, lng0] = first.pos;
-  const local = tasks.map((task) => ({
-    ...task,
-    wp: (task.wp ?? []).map((w) => ({
-      ...w,
-      pos: [(w.pos[1] - lng0) * EARTH_M_PER_DEG * Math.cos((lat0 * Math.PI) / 180), (w.pos[0] - lat0) * EARTH_M_PER_DEG, w.pos[2]],
-    })),
-  }));
+  const cosLat = Math.cos((lat0 * Math.PI) / 180);
+  /** The tasks over a local plane, each waypoint at the height `heightOf` gives it. */
+  const project = (heightOf) =>
+    tasks.map((task) => ({
+      ...task,
+      wp: (task.wp ?? []).map((w) => ({
+        ...w,
+        pos: [(w.pos[1] - lng0) * EARTH_M_PER_DEG * cosLat, (w.pos[0] - lat0) * EARTH_M_PER_DEG, heightOf(task, w.pos[2])],
+      })),
+    }));
+  const asWritten = () => findInterRouteCollisions(project((_task, h) => h));
+
+  const { conflicts, problems } = terrain
+    ? await conflictsOverTheSea(tasks, { terrain, project, asWritten })
+    : { conflicts: asWritten(), problems: [] };
 
   const pairs = new Map();
-  for (const c of findInterRouteCollisions(local)) {
+  for (const c of conflicts) {
     const key = `${c.routeA.id}|${c.routeB.id}`;
     const pair = pairs.get(key);
     if (pair) pair.count += 1;
@@ -106,7 +213,7 @@ export function separationProblems(tasks) {
   }
 
   const side = (s) => (s.hold ? `stopped at wp ${s.segmentIndex + 1}` : `on leg ${s.segmentIndex + 1}→${s.segmentIndex + 2}`);
-  return [...pairs.values()].map(({ tightest: c, count }) => {
+  const tooClose = [...pairs.values()].map(({ tightest: c, count }) => {
     const task = tasks.find((t) => t.task_id === c.routeA.id);
     const message =
       `too close to ${c.routeB.id} (${c.routeB.uav}): ${c.distance.toFixed(1)} m apart, ` +
@@ -115,6 +222,40 @@ export function separationProblems(tasks) {
       (count > 1 ? `; ${count} conflicting leg pairs in all` : '');
     return problem(ERROR, task, { wp: c.routeA.segmentIndex, field: 'separation', message });
   });
+  return [...tooClose, ...problems];
+}
+
+/** The conflicts of `separationProblems` with every height over the sea, and a warning for what has no ground. */
+async function conflictsOverTheSea(tasks, { terrain, project, asWritten }) {
+  // Whenever they pass: with the heights corrected the times change a little, the places do not.
+  const crossings = findInterRouteCollisions(project(() => 0), { timeWindow: Infinity });
+  if (crossings.length === 0) return { conflicts: [], problems: [] };
+
+  const byId = new Map(tasks.map((t) => [t.task_id, t]));
+  const takeoffs = takeoffsOf(tasks);
+  const pairOf = (c) => [byId.get(c.routeA.id), byId.get(c.routeB.id)];
+  const sameGround = ([a, b]) =>
+    isRelative(a) === isRelative(b) && (!isRelative(a) || sameTakeoff(takeoffs.get(a.task_id), takeoffs.get(b.task_id)));
+  const apart = crossings.map(pairOf).filter((pair) => !sameGround(pair));
+  if (apart.length === 0) return { conflicts: asWritten(), problems: [] };
+
+  const wanted = new Set(apart.flat().filter(isRelative).map((task) => task.task_id));
+  const { grounds, reason } = await groundsOf(new Map([...takeoffs].filter(([id]) => wanted.has(id))), terrain);
+  const groundOf = (task) => (isRelative(task) ? (grounds.get(task.task_id) ?? null) : 0);
+  const known = (pair) => pair.every((task) => groundOf(task) !== null);
+
+  const overTheSea = findInterRouteCollisions(project((task, h) => h + (groundOf(task) ?? 0)));
+  const conflicts = [
+    ...overTheSea.filter((c) => known(pairOf(c))),
+    ...asWritten().filter((c) => !known(pairOf(c))),
+  ].sort((a, b) => a.timeDiff - b.timeDiff);
+
+  const unknown = [...new Set(apart.filter((pair) => !known(pair)).flat().map((task) => task.device))];
+  if (unknown.length === 0) return { conflicts, problems: [] };
+  const message =
+    `UAV separation was NOT checked in height between ${unknown.join(', ')}, whose routes cross seen from above: ` +
+    `the ground at a takeoff is unknown (${reason ?? 'no elevation there'}). Compared as if all took off at the same height`;
+  return { conflicts, problems: [problem(WARNING, null, { wp: null, field: 'separation', message })] };
 }
 
 // ─── Clearance over the terrain ──────────────────────────────────────────────
@@ -132,16 +273,8 @@ function samplesOf(task, taskIndex, spacing) {
     samples.push({ taskIndex, leg: Math.min(k, Math.max(0, wp.length - 2)), lat, lng, h });
     if (k === wp.length - 1) break;
     const next = wp[k + 1].pos;
-    const between = Math.floor(metersBetween(wp[k].pos, next) / spacing);
-    for (let j = 1; j <= between; j += 1) {
-      const f = j / (between + 1);
-      samples.push({
-        taskIndex,
-        leg: k,
-        lat: lat + (next[0] - lat) * f,
-        lng: lng + (next[1] - lng) * f,
-        h: h + (next[2] - h) * f,
-      });
+    for (const { f, ...place } of pointsBetween(wp[k].pos, next, spacing)) {
+      samples.push({ taskIndex, leg: k, ...place, h: h + (next[2] - h) * f });
     }
   }
   return samples;
@@ -162,14 +295,9 @@ export async function terrainProblems(tasks, { provider, minClearance = DEFAULT_
   const notChecked = (why) => [problem(WARNING, null, { wp: null, field: 'terrain', message: `terrain was NOT checked: ${why}` })];
   if (!allGeodetic(aerial.map((a) => a.task))) return notChecked('the waypoint positions are not geodetic [lat, lng, height]');
 
-  // Relative heights are over the takeoff point: the ground of the device's first waypoint, in graph order.
-  const byId = new Map(tasks.map((t) => [t.task_id, t]));
-  const aerialIds = new Set(aerial.map((a) => a.task.task_id));
-  const homes = new Map(); // device → { lat, lng }
-  for (const id of topologicalOrder(tasks)) {
-    const task = byId.get(id);
-    if (aerialIds.has(id) && !homes.has(task.device)) homes.set(task.device, { lat: task.wp[0].pos[0], lng: task.wp[0].pos[1] });
-  }
+  const takeoffs = takeoffsOf(tasks);
+  const keyOf = ({ lat, lng }) => `${lat},${lng}`;
+  const homes = new Map(aerial.map(({ task }) => takeoffs.get(task.task_id)).map((place) => [keyOf(place), place]));
 
   const totalLength = aerial.reduce(
     (sum, { task }) => sum + task.wp.slice(1).reduce((s, w, i) => s + metersBetween(task.wp[i].pos, w.pos), 0),
@@ -186,15 +314,15 @@ export async function terrainProblems(tasks, { provider, minClearance = DEFAULT_
     logger.error(`[MissionSafety] terrain provider ${provider?.name} failed: ${error.message}`);
     return notChecked(`the terrain provider failed (${error.message})`);
   }
-  const homeElevation = new Map(homeList.map(([device], i) => [device, answer.elevations[i]]));
+  const homeElevation = new Map(homeList.map(([key], i) => [key, answer.elevations[i]]));
   const ground = answer.elevations.slice(homeList.length);
 
   const worst = new Map(); // `${taskIndex}:${leg}` → the sample with the least clearance
   let unknown = 0;
   samples.forEach((s, i) => {
     const task = tasks[s.taskIndex];
-    const relative = (task.altitude_ref ?? ALTITUDE_REF.RELATIVE) === ALTITUDE_REF.RELATIVE;
-    const home = homeElevation.get(task.device);
+    const relative = isRelative(task);
+    const home = homeElevation.get(keyOf(takeoffs.get(task.task_id)));
     if (ground[i] === null || ground[i] === undefined || (relative && (home === null || home === undefined))) {
       unknown += 1;
       return;

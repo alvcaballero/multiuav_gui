@@ -33,7 +33,8 @@ missionSMModel.createActorMission = (deviceId, missionId, taskId) => flights.pus
 missionSMModel.actorsInFlight = () => inFlight;
 const positions = new Map();
 positionsModel.getByDeviceId = (id) => positions.get(id);
-eventsController.addEvent = async () => {};
+const events = [];
+eventsController.addEvent = async (event) => events.push(event);
 let groundKnown = true;
 setTerrainProvider({
   name: 'test',
@@ -52,6 +53,7 @@ const wp = [
 const tasksFor = (name) => [{ task_id: 'T1', device: name, depends_on: [], params: {}, wp }];
 
 let plannerAnswer; // () => the planner's poll
+let plannerWarnings = []; // what it answers to the request
 let asked = []; // what the planner was sent
 let server, base;
 before(async () => {
@@ -71,7 +73,7 @@ before(async () => {
     check: async () => ({ ok: true }),
     submit: async (request) => {
       asked.push(request);
-      return { warnings: [] };
+      return { warnings: plannerWarnings };
     },
     poll: async () => plannerAnswer(),
   });
@@ -107,7 +109,9 @@ beforeEach(async () => {
   uav = await newDevice();
   planId = (await missionPlanModel.create({ tasks: tasksFor(uav.name) })).id;
   plannerAnswer = () => planned(uav.name);
+  plannerWarnings = [];
   asked = [];
+  events.length = 0;
   flights.length = 0;
   inFlight = [];
   notices.length = 0;
@@ -400,6 +404,42 @@ describe('replan', () => {
     assert.equal(await statusOf(id), S.AWAITING_CONFIRMATION);
     assert.equal(flights.length, 0);
     assert.equal(asked.length, 1);
+  });
+
+  test('what the planner warned about is on the row at once, and stays after an edit and the notice', async () => {
+    const message = 'the flight does not fit the battery';
+    const said = (current) => (current.problems ?? []).map((p) => [p.code, p.level, p.message]);
+    const told = () => events.filter((e) => e.attributes.action === 'PlannerWarnings').length;
+    const expected = [['planner', 'warning', message]];
+    plannerWarnings = [message];
+
+    // the first plan of a request with a date
+    const asking = await askWithDate(new Date(Date.now() + HOUR).toISOString());
+    const first = await until(async () => {
+      const current = await row(asking.body.scheduleId);
+      return current.status === S.SCHEDULED && current;
+    });
+    assert.deepEqual(said(first), expected);
+    assert.equal(told(), 1);
+
+    // a replan
+    const request = await requested();
+    const id = await schedule({ replan: true }, request.planId);
+    assert.deepEqual(said(await row(id)), []);
+    await missionScheduler.cancel(first.id);
+    await tick(-350);
+    const replanned = await until(async () => {
+      const current = await row(id);
+      return current.planId !== request.planId && current;
+    });
+    assert.deepEqual(said(replanned), expected);
+    assert.deepEqual((await missionPlanModel.get(replanned.planId)).warnings, [message]);
+    assert.equal(told(), 2);
+
+    await call('PATCH', `/schedules/${id}`, { name: 'renamed' });
+    assert.deepEqual(said(await row(id)), expected);
+    await tick(1);
+    assert.deepEqual(said(await row(id)), expected);
   });
 
   test('failed, the previous plan flies only with a yes, even with autoLaunch and after an edit', async () => {

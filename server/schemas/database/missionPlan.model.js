@@ -39,6 +39,11 @@ const MissionPlanSchema = {
       'Who produced it when an LLM did: { chatId, turnId, agent, promptHash } (the ChatUsage row of that request). ' +
       'A Mission reaches it through planId. Null for a plan nobody generated',
   },
+  warnings: {
+    type: DataTypes.JSON,
+    allowNull: true,
+    comment: 'What its planner warned about, as it said it (string[]). Null when it said nothing or nobody planned it',
+  },
   createdAt: {
     allowNull: false,
     type: DataTypes.DATE,

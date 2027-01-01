@@ -428,6 +428,25 @@ describe('plan runner', () => {
     assert.equal(adapter.polls, polls, 'no poll after the plan');
   });
 
+  test('Smart-Flies warns when it takes the request and with the plan: each warning is given once', async () => {
+    const runner = createPlanRunner({ pollMs: POLL_MS, log: quiet });
+    const adapter = createSmartFliesAdapter({
+      url: 'http://sf.test',
+      logger: quiet,
+      fetchFn: async (url) => ({
+        ok: true,
+        status: 200,
+        json: async () =>
+          url.includes('/mission_request')
+            ? { warnings: ['unknown model "x500"'] }
+            : // the plan's file: the same one, with its quotes changed, and what it found while planning
+              { results: { 1: { route: [1], warnings: ["unknown model 'x500'", 'uav_1: mode_yaw=2 not offered'] } } },
+      }),
+    });
+    const { opts } = await run(runner, { planner: plannerOf(adapter) });
+    assert.deepEqual(opts, { warnings: ["unknown model 'x500'", 'uav_1: mode_yaw=2 not offered'] });
+  });
+
   test('a planner that never answers times out after its timeoutS', async () => {
     const runner = createPlanRunner({ pollMs: POLL_MS, log: quiet });
     const adapter = scripted([{ status: 'running' }]);

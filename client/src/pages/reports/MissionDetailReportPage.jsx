@@ -65,6 +65,7 @@ const MissionReport = ({ id }) => {
   const [mission, setMission] = useState(undefined);
   // What it flew (its plan), and what was asked: null for a mission loaded by hand.
   const [plan, setPlan] = useState(null);
+  const [plannerWarnings, setPlannerWarnings] = useState(EMPTY);
   const [request, setRequest] = useState(null);
   const [tasks, setTasks] = useState(null);
   const [files, setFiles] = useState(null);
@@ -96,11 +97,12 @@ const MissionReport = ({ id }) => {
   useAsyncTask(
     async ({ signal }) => {
       if (mission?.planId == null) return;
-      const { missionData, requestId } = await fetchJson(
+      const { missionData, requestId, warnings } = await fetchJson(
         `/api/missions/plans/${mission.planId}`,
         signal,
       );
       setPlan(missionData);
+      setPlannerWarnings(warnings ?? EMPTY);
       if (requestId != null) {
         setRequest(await fetchJson(`/api/missions/requests/${requestId}`, signal));
       }
@@ -220,7 +222,12 @@ const MissionReport = ({ id }) => {
     <Box sx={{ overflow: 'auto', py: 2 }}>
       <Container maxWidth="xl">
         <Stack spacing={2}>
-          <MissionSummarySection mission={mission} tasks={tasks} deviceName={deviceName} />
+          <MissionSummarySection
+            mission={mission}
+            plannerWarnings={plannerWarnings}
+            tasks={tasks}
+            deviceName={deviceName}
+          />
           <Box ref={mapRef}>
             <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
               <Typography variant="h6" sx={{ flex: 1 }}>

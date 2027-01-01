@@ -6,7 +6,7 @@ import { positionsController } from '../../controllers/positions.js';
 import { terrainProvider } from '../terrain/terrainProvider.js';
 import { convertMissionXYZToLatLong } from './coordinateConverter.js';
 import { normalizeMission, withTargetIds, TaskGraphError, TASK_GRAPH_VERSION } from './taskGraph.js';
-import { assertMissionValid, missionProblems, PROBLEM_LEVEL } from './missionValidator.js';
+import { assertMissionValid, missionProblems, PLANNER_PROBLEM, PROBLEM_LEVEL } from './missionValidator.js';
 
 // Plans are stored as received, tagged with their format: consumers (client RuteConvert)
 // parse route[] as '3' and tasks[] as '4'.
@@ -23,6 +23,18 @@ const validatorArgs = () => [
   { terrain: terrainProvider() },
 ];
 
+/** What the planner of a stored plan warned about, in the shape of the validator's problems. */
+export const plannerProblems = (plan) =>
+  (plan?.warnings ?? []).map((message) => ({
+    level: PROBLEM_LEVEL.WARNING,
+    code: PLANNER_PROBLEM,
+    task: null,
+    device: null,
+    wp: null,
+    field: null,
+    message,
+  }));
+
 /**
  * The stored plans (schemas/database/missionPlan.model.js): how to do it, as a task graph. A plan is never edited:
  * one that changes is another plan, so every mission keeps pointing at exactly what it flew.
@@ -33,14 +45,16 @@ export class missionPlanModel {
    * Every stored plan is a valid task graph (tasks[] or legacy route[]): validated here
    * so a plan saved straight over HTTP can't fail only later, when it is executed.
    * Throws TaskGraphError (status 400) on an invalid graph.
+   * `warnings`: what the planner warned about (string[]), kept with the plan for whoever flies it.
    */
-  static async create(missionData, { name = null, source = 'manual', requestId = null } = {}) {
+  static async create(missionData, { name = null, source = 'manual', requestId = null, warnings = [] } = {}) {
     normalizeMission(missionData);
     return await sequelize.models.MissionPlan.create({
       missionData: withFormatVersion(withTargetIds(missionData)),
       name,
       source,
       requestId,
+      warnings: warnings.length > 0 ? warnings : null,
     });
   }
 

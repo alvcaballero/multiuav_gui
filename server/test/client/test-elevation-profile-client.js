@@ -12,13 +12,18 @@ import {
   inRange,
   lowClearanceCount,
   lowClearancePoints,
+  plotProfile,
   profileItem,
   retargetProfile,
+  routeMeta,
   routeMetaKey,
+  takeoffPlaces,
+  terrainGaps,
+  unknownGroundRanges,
   zoomRange,
 } from '../../../client/src/common/util/elevationProfile.js';
 import { mapModel } from '../../models/map.js';
-import { terrainProblems } from '../../models/mission/missionSafety.js';
+import { takeoffsOf, terrainProblems } from '../../models/mission/missionSafety.js';
 import { setTerrainProvider } from '../../models/terrain/terrainProvider.js';
 
 // The elevation profile marks in red what the mission validator would refuse (flight height - ground under the
@@ -79,6 +84,121 @@ describe('the profile marks what the validator refuses', () => {
     const profile = await profileOf([ROUTE]);
     assert.equal(lowClearanceCount(profile), 0);
     assert.ok(profile[0].data.every((p) => p.clearance === null));
+  });
+
+  // The chart, the 3D view and the validator each find the takeoff on their own: they must agree.
+  describe('a second task of the same vehicle, listed first', () => {
+    // T1 goes from 100 m ground up to a plateau at 150 m; T2 flies over that plateau, 20 m over its takeoff
+    const plateau = (lat) => (lat > 37.4015 ? 150 : 100);
+    const T1 = [[37.4, -6.0, 80], [37.402, -6.0, 80]];
+    const T2 = [[37.404, -6.0, 20], [37.406, -6.0, 20]];
+    const all = async (mode_landing) => {
+      const routes = [
+        { task_id: 'T2', depends_on: ['T1'], uav: 'uav_1', attributes: { mode_landing: 2 }, wp: T2.map((pos) => ({ pos })) },
+        { task_id: 'T1', depends_on: [], uav: 'uav_1', attributes: { mode_landing }, wp: T1.map((pos) => ({ pos })) },
+      ];
+      const tasks = routes.map(({ uav, attributes, ...task }) => ({ ...task, device: uav, params: attributes }));
+      const places = takeoffPlaces(routes);
+      const takeoffs = takeoffsOf(tasks);
+      routes.forEach(({ task_id }, i) => {
+        assert.deepEqual(takeoffs.get(task_id), { lat: places[i][0], lng: places[i][1] });
+      });
+
+      setTerrainProvider(provider(plateau));
+      const profile = await profileOf(routes.map((rt) => rt.wp.map((wp) => wp.pos)), routes.map(routeMeta));
+      const problems = await terrainProblems(tasks, { provider: provider(plateau), isAerial: () => true });
+      return {
+        from: places[0].slice(0, 2),
+        clearance: Math.min(...profile[0].data.map((p) => p.clearance)),
+        refused: [...new Set(problems.map((p) => p.task))],
+      };
+    };
+
+    for (const [name, mode] of [['lands', 2], ['hovers', 0], ['does not say', undefined]]) {
+      it(`takes off where the first one ended when it ${name}`, async () => {
+        assert.deepEqual(await all(mode), { from: [37.402, -6.0], clearance: 20, refused: [] });
+      });
+    }
+
+    it('takes off from the first takeoff when the first one returns home, or to its first waypoint', async () => {
+      // 100 + 20 - 150: inside the plateau
+      for (const mode of [1, 3]) {
+        assert.deepEqual(await all(mode), { from: [37.4, -6.0], clearance: -30, refused: ['T2'] });
+      }
+    });
+  });
+
+  it('a graph that is not valid yet (mid-edit) falls back to the order of the list', () => {
+    const [a, b] = [[1, 1, 5], [2, 2, 5]];
+    const cycle = [
+      { task_id: 'A', depends_on: ['B'], uav: 'uav_1', wp: [{ pos: a }] },
+      { task_id: 'B', depends_on: ['A'], uav: 'uav_1', wp: [{ pos: b }] },
+    ];
+    assert.deepEqual(takeoffPlaces(cycle), [a, a]);
+    assert.deepEqual(takeoffPlaces([{ wp: [{ pos: a }] }, { wp: [{ pos: b }] }]), [a, b]); // no vehicle: its own
+    assert.deepEqual(takeoffPlaces([{ uav: 'uav_1', wp: [] }]), [null]);
+  });
+});
+
+describe('the route is drawn even where the ground is not known', () => {
+  const NORTH = ROUTE.map(([lat, lng, h]) => [lat + 0.1, lng, h]);
+  const onlySouth = (lat) => (lat < 37.45 ? 500 : null);
+
+  it('with every ground known, the heights drawn are over the sea', async () => {
+    setTerrainProvider(provider(RIDGE));
+    const { overTakeoff, routes } = plotProfile(await profileOf([ROUTE]));
+    assert.equal(overTakeoff, false);
+    assert.deepEqual(routes[0].data.filter((p) => p.wp !== undefined).map((p) => p.plotFlight), [130, 130]);
+    assert.ok(routes[0].data.every((p) => p.plotGround === p.terrain_elevation && p.plotLow === p.low));
+    assert.deepEqual(unknownGroundRanges(routes), []);
+  });
+
+  it('with no ground at all, over the takeoff point, and nothing made up as ground', async () => {
+    setTerrainProvider(provider(() => null));
+    const profile = await profileOf([ROUTE]);
+    const { overTakeoff, routes, notDrawn } = plotProfile(profile);
+    assert.equal(overTakeoff, true);
+    assert.ok(routes[0].data.every((p) => p.plotLine === 30 && p.plotGround === null && p.plotLow === null));
+    assert.deepEqual(notDrawn, []);
+    const [range, ...others] = unknownGroundRanges(routes);
+    assert.deepEqual(others, []);
+    assert.equal(range[0], 0);
+    assert.equal(range[1], profile[0].data.at(-1).length);
+    assert.deepEqual(terrainGaps(profile), { unknown: 10, total: 10, takeoffs: ['R0'] });
+  });
+
+  it('one takeoff not known puts all of them over their takeoff: 500 m and 30 m never share an axis', async () => {
+    setTerrainProvider(provider(onlySouth));
+    const profile = await profileOf([ROUTE, NORTH]);
+    const { overTakeoff, routes } = plotProfile(profile);
+    assert.equal(overTakeoff, true);
+    for (const { data } of routes) assert.ok(data.every((p) => p.plotLine === 30));
+    assert.ok(routes[0].data.every((p) => p.plotGround === 0));
+    assert.ok(routes[1].data.every((p) => p.plotGround === null));
+    // on its own, the known one is over the sea again
+    assert.equal(plotProfile([profile[0]]).routes[0].data[0].plotLine, 530);
+  });
+
+  it('a hole in the middle of the ground is one range, up to the samples that have it', async () => {
+    setTerrainProvider(provider((lat) => (RIDGE(lat) === 150 ? null : 100)));
+    const profile = await profileOf([ROUTE]);
+    const { overTakeoff, routes } = plotProfile(profile);
+    assert.equal(overTakeoff, false);
+    const ranges = unknownGroundRanges(routes);
+    assert.equal(ranges.length, 1);
+    const [[from, to]] = ranges;
+    const hole = routes[0].data.filter((p) => p.plotGround === null);
+    assert.ok(hole.length > 0 && hole.every((p) => p.length > from && p.length < to));
+    assert.deepEqual(terrainGaps(profile), { unknown: hole.length, total: 10, takeoffs: [] });
+  });
+
+  it('heights over the sea with no takeoff ground have no place on that axis, and it is said', async () => {
+    setTerrainProvider(provider(() => null));
+    const profile = await profileOf([ROUTE, NORTH], [{}, { altitude_ref: 'amsl' }]);
+    assert.deepEqual(plotProfile(profile).notDrawn, ['R1']);
+    const alone = plotProfile([profile[1]]);
+    assert.equal(alone.overTakeoff, false);
+    assert.equal(alone.routes[0].data[0].plotLine, 30);
   });
 });
 
@@ -201,6 +321,7 @@ describe('when the profile has to be asked again', () => {
     assert.equal(hasMetaChanged(profile, [routeMetaKey(route({ uav: 'uav_2' }))]), true);
     assert.equal(hasMetaChanged(profile, [routeMetaKey(route({ depends_on: ['T0'] }))]), true);
     assert.equal(hasMetaChanged(profile, [routeMetaKey(route({ altitude_ref: 'amsl' }))]), true);
+    assert.equal(hasMetaChanged(profile, [routeMetaKey(route({ attributes: { mode_landing: 1 } }))]), true);
   });
 
   it('a route added or removed does too', () => {

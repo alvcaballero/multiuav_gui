@@ -1,12 +1,22 @@
 import { PREFLIGHT_MAX_DISTANCE_M } from '../../config/config.js';
 import { haversineMeters } from '../../common/geo.js';
 import { positionsModel } from '../positions/positions.js';
+import { deviceModelsModel } from '../deviceModels/deviceModels.js';
+import { terrainProvider } from '../terrain/terrainProvider.js';
 import { deviceHolds } from './deviceAvailability.js';
-import { batteryProblems, PROBLEM_LEVEL } from './missionValidator.js';
-import { descendants } from './taskGraph.js';
+import { groundsOf, isAerialVehicleType, sameTakeoff } from './missionSafety.js';
+import { batteryProblems, PLANNER_PROBLEM, PROBLEM_LEVEL } from './missionValidator.js';
+import { ALTITUDE_REF, descendants } from './taskGraph.js';
 
 // What the fleet of NOW says about a plan about to be loaded or commanded. The plan itself (graph, what each vehicle
 // can carry, separation, terrain) is missionValidator's business.
+
+/**
+ * The plan's heights are over the ground of the first waypoint, and the vehicle's are over where it takes off: with
+ * more meters than this between both grounds it is said. A starting point, not a measured value: the elevation map has
+ * errors of its own.
+ */
+const MAX_GROUND_DIFFERENCE_M = 2;
 
 /** The preflight refused. `code` is LOADED_MISSION when the only thing in the way is a loaded mission to replace. */
 export class PreflightError extends Error {
@@ -21,11 +31,17 @@ export class PreflightError extends Error {
 }
 
 /**
- * What could NOT be checked (the terrain, the separation, the distance to the start): not an error, but nothing
- * takes off on its own over it.
+ * What could NOT be checked (the terrain, the separation, the distance to the start), or was checked for other heights
+ * than the ones it will fly (`ground_difference`): not an error, but nothing takes off on its own over it. What a
+ * planner says is not the GCS's check: its wording decides nothing.
  */
 export const unverifiedOf = (problems) =>
-  problems.filter((p) => p.code === 'position_unknown' || p.message.includes('was NOT checked'));
+  problems.filter(
+    (p) =>
+      p.code === 'position_unknown' ||
+      p.code === 'ground_difference' ||
+      (p.code !== PLANNER_PROBLEM && p.message.includes('was NOT checked'))
+  );
 
 /** The first task a device flies: the one no other task of the same device comes before (the graph orders them). */
 function firstTaskOfDevice(tasks, own) {
@@ -43,6 +59,38 @@ function distanceToStart(task, position) {
 }
 
 /**
+ * The vehicles that stand higher or lower than the first waypoint they were planned from: all their heights over the
+ * takeoff move by that much, and the terrain and separation checks did not see it. Both grounds come from the
+ * elevation map, never from the GPS.
+ * @param {{ task: string, device: string, start: object, here: object }[]} places `start` / `here`: `{ lat, lng }`
+ */
+async function groundDifferences(places) {
+  const apart = places.filter(({ start, here }) => !sameTakeoff(start, here));
+  if (apart.length === 0) return [];
+  const { grounds, reason } = await groundsOf(
+    new Map(apart.flatMap(({ start, here }) => [start, here].map((place) => [place, place]))),
+    terrainProvider()
+  );
+  return apart.flatMap(({ task, device, start, here }) => {
+    const [planned, real] = [grounds.get(start), grounds.get(here)];
+    if (planned === null) return []; // the validator already says that the terrain was not checked
+    const found = (code, message) => [{ level: PROBLEM_LEVEL.WARNING, code, task, device, message }];
+    if (real === null) {
+      const why = reason ? `: ${reason}` : '';
+      return found('ground_unknown', `The ground under ${device} is unknown, its height was NOT checked${why}`);
+    }
+    const metres = Math.abs(real - planned);
+    if (metres <= MAX_GROUND_DIFFERENCE_M) return [];
+    const side = real < planned ? 'lower' : 'higher';
+    return found(
+      'ground_difference',
+      `${device} is on ground ${metres.toFixed(1)} m ${side} than its first waypoint: it will fly about ` +
+        `${metres.toFixed(1)} m ${side} than planned`
+    );
+  });
+}
+
+/**
  * @param {object} args
  * @param {{ tasks: object[] }} args.graph a normalized mission (normalizeMission)
  * @param {Map<string, object>} args.devices by name, the ones the graph names that exist
@@ -57,6 +105,7 @@ export async function preflight({ graph, devices, ignoreMissionId, allowLowBatte
   const add = (code, task, device, message, extra = {}) =>
     problems.push({ level: PROBLEM_LEVEL.ERROR, code, task, device, message, ...extra });
   const holds = await deviceHolds([...devices.values()], { ignoreMissionId });
+  const places = []; // where each vehicle that flies relative heights was planned from, and where it is
 
   for (const name of new Set(graph.tasks.map((t) => t.device))) {
     const own = graph.tasks.filter((t) => t.device === name);
@@ -91,12 +140,19 @@ export async function preflight({ graph, devices, ignoreMissionId, allowLowBatte
       }
     }
 
-    if (PREFLIGHT_MAX_DISTANCE_M === 0) continue;
     const distance = distanceToStart(first, position);
+    const tooFar = PREFLIGHT_MAX_DISTANCE_M > 0 && distance > PREFLIGHT_MAX_DISTANCE_M;
+    const flies = isAerialVehicleType(deviceModelsModel.get(device.deviceModel)?.vehicleType);
+    if (flies && distance !== null && !tooFar && own.some((t) => t.altitude_ref !== ALTITUDE_REF.AMSL)) {
+      const [lat, lng] = first.wp[0].pos;
+      places.push({ task, device: name, start: { lat, lng }, here: { lat: position.latitude, lng: position.longitude } });
+    }
+
+    if (PREFLIGHT_MAX_DISTANCE_M === 0) continue;
     if (distance === null) {
       const message = `The position of ${name} is unknown: the distance to the first waypoint was NOT checked`;
       problems.push({ level: PROBLEM_LEVEL.WARNING, code: 'position_unknown', task, device: name, message });
-    } else if (distance > PREFLIGHT_MAX_DISTANCE_M) {
+    } else if (tooFar) {
       add(
         'far',
         task,
@@ -105,5 +161,6 @@ export async function preflight({ graph, devices, ignoreMissionId, allowLowBatte
       );
     }
   }
+  problems.push(...(await groundDifferences(places)));
   return problems;
 }

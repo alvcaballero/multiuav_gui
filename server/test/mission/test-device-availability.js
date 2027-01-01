@@ -17,7 +17,9 @@ import { ARM_STATE, DEVICE_STATUS, FLIGHT_PHASE, MISSION_STATUS as M, TASK_STATU
 let actors = [];
 missionSMModel.actorsInFlight = () => actors;
 const attributes = new Map(); // deviceId -> position attributes
-positionsModel.getByDeviceId = (id) => (attributes.has(id) ? { attributes: attributes.get(id) } : undefined);
+const places = new Map(); // deviceId -> { latitude, longitude }
+positionsModel.getByDeviceId = (id) =>
+  attributes.has(id) || places.has(id) ? { ...places.get(id), attributes: attributes.get(id) ?? {} } : undefined;
 
 let n = 0;
 let device;
@@ -145,6 +147,34 @@ describe('device availability', () => {
     });
     const planned = request.devices.map((d) => d.id);
     assert.deepEqual(planned, [device.name]);
+    mock.restoreAll();
+  });
+
+  test('the planner is told where a device takes off now, only when that is at its base', async () => {
+    mock.method(devicesController, 'getAllDevices', async () => [
+      { ...device, category: 'px4_ros2', deviceModel: 'x500', attributes: {} },
+    ]);
+    const startWith = async (place, later = false) => {
+      if (place) places.set(device.id, place);
+      else places.delete(device.id);
+      const request = await requestPlanningModel.buildPlannerRequest({
+        id: 1,
+        locations: [],
+        meteo: [],
+        missionType: planningController.getMissionType(4),
+        planner: { id: 'fake', manifest: BUILTIN_MANIFEST },
+        assignments: [{ devices: { id: device.id }, base: { id: 1, latitude: 37.4, longitude: -6 } }],
+        later,
+      });
+      return request.devices[0].start;
+    };
+    const near = { latitude: 37.4002, longitude: -6 }; // 22 m
+    assert.deepEqual(await startWith(near), near);
+    assert.equal(await startWith(near, true), undefined, 'a mission with a date leaves from the base');
+    assert.equal(await startWith({ latitude: 37.41, longitude: -6 }), undefined, '1.1 km away: the preflight says it');
+    assert.equal(await startWith({ latitude: 0, longitude: 0 }), undefined, 'no fix');
+    assert.equal(await startWith(null), undefined);
+    places.clear();
     mock.restoreAll();
   });
 

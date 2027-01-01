@@ -21,7 +21,7 @@ import {
 import { missionRequestModel } from './missionRequest.js';
 import { missionFailure } from './missionFailure.js';
 import { missionScheduleModel } from './missionSchedule.js';
-import { missionPlanModel } from './missionPlan.js';
+import { missionPlanModel, plannerProblems } from './missionPlan.js';
 import { requestNotices } from './requestNotices.js';
 import { missionForTask, normalizeMission, descendants, waitForBatteryOf, autoTakeoffOf } from './taskGraph.js';
 import { preflight, PreflightError } from './preflight.js';
@@ -341,7 +341,7 @@ export class missionModel {
       if (problems.some((p) => p.level === PROBLEM_LEVEL.ERROR)) throw new PreflightError(problems);
       return await this._launch(
         plan,
-        { ...flight, warnings: [...flight.warnings, ...problems] },
+        { ...flight, warnings: [...plannerProblems(plan), ...flight.warnings, ...problems] },
         { trigger: 'manual', awaitCommand: true, allowLowBattery }
       );
     });
@@ -349,15 +349,16 @@ export class missionModel {
 
   /**
    * What the plan and the fleet say about taking off now, without doing it.
-   * @returns {Promise<{ plan: object, flight: object, problems: object[] }>} `problems`: the validator's warnings and
-   *   the preflight's errors and warnings
+   * @returns {Promise<{ plan: object, flight: object, problems: object[] }>} `problems`: what its planner warned
+   *   about, the validator's warnings and the preflight's errors and warnings
    * @throws {PlanNotFoundError} and what missionPlanModel.assertFlyable throws
    */
   static async checkPlan(planId, { replaceLoaded = false, allowLowBattery = false } = {}) {
     const plan = await missionPlanModel.get(planId);
     if (!plan) throw new PlanNotFoundError(planId);
     const flight = await missionPlanModel.assertFlyable(plan.missionData);
-    const problems = [...flight.warnings, ...(await preflight({ ...flight, replaceLoaded, allowLowBattery }))];
+    const now = await preflight({ ...flight, replaceLoaded, allowLowBattery });
+    const problems = [...plannerProblems(plan), ...flight.warnings, ...now];
     return { plan, flight, problems };
   }
 
@@ -897,6 +898,15 @@ export class missionModel {
       allowLowBattery: mission.allowLowBattery,
     });
     if (problems.some((p) => p.level === PROBLEM_LEVEL.ERROR)) throw new PreflightError(problems);
+    // The answer to a command carries no warnings, and the vehicle may have been moved since the load said them.
+    for (const { device, message } of problems.filter((p) => p.code === 'ground_difference')) {
+      eventsController.addEvent({
+        type: 'warning',
+        deviceId: devices.get(device).id,
+        missionId: mission.id,
+        attributes: { action: 'Preflight', message },
+      });
+    }
   }
 
   /**

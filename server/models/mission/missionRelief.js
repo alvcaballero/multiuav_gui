@@ -21,7 +21,7 @@ import { missionFailure, DECISION_STATUS, RESOLVED_BY, MissionDecisionError } fr
 import { preflight } from './preflight.js';
 import { deviceHolds } from './deviceAvailability.js';
 import { PROBLEM_LEVEL } from './missionValidator.js';
-import { isAerialVehicleType } from './missionSafety.js';
+import { groundsOf, isAerialVehicleType, landingOf, sameTakeoff, takeoffsOf } from './missionSafety.js';
 import { normalizeMission, descendants, topologicalOrder, ALTITUDE_REF } from './taskGraph.js';
 import { reliefRoute } from './reliefRoute.js';
 
@@ -47,15 +47,19 @@ const fixOf = (position) => {
   return Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0) ? [lat, lng] : null;
 };
 
-/** Metres between two `[lat, lng, height]` polylines; `flat` ignores the heights (not comparable). */
-function pathDistance(a, b, flat) {
+/**
+ * Metres between two `[lat, lng, height]` polylines. `flat` ignores the heights (not comparable); `rise`: how much
+ * higher the zero of the heights of `b` is.
+ */
+function pathDistance(a, b, { flat = false, rise = 0 } = {}) {
   const [lat0, lng0] = a[0];
   const cos = Math.cos((lat0 * Math.PI) / 180);
   const legs = (path) => {
+    const zero = path === b ? rise : 0;
     const points = path.map(([lat, lng, h]) => ({
       x: (lng - lng0) * EARTH_M_PER_DEG * cos,
       y: (lat - lat0) * EARTH_M_PER_DEG,
-      z: flat ? 0 : (h ?? 0),
+      z: flat ? 0 : (h ?? 0) + zero,
     }));
     if (points.length === 1) points.push(points[0]);
     return points.slice(1).map((end, i) => ({ start: points[i], end }));
@@ -143,11 +147,13 @@ export class missionRelief {
       fix && ageMs != null && ageMs <= this.positionMaxAgeMs && device && device.status !== DEVICE_STATUS.OFFLINE
     );
     const attributes = position?.attributes;
+    // Compared with routes over the sea: a height over the ellipsoid counts as not known.
+    const altitude = attributes?.altitudeDatum ? null : (position?.altitude ?? null);
     const down = attributes?.armState === ARM_STATE.DISARMED || attributes?.flightPhase === FLIGHT_PHASE.ON_GROUND;
     return {
       deviceId: task.deviceId,
       name: device?.name ?? null,
-      position: fix && { latitude: fix[0], longitude: fix[1], altitude: position.altitude ?? null },
+      position: fix && { latitude: fix[0], longitude: fix[1], altitude },
       ageMs,
       known,
       inAir: known ? !down : null,
@@ -167,44 +173,48 @@ export class missionRelief {
     return null;
   }
 
-  static async _groundOffset(home, base) {
-    try {
-      const { elevations } = await terrainProvider().elevations([
-        { lat: home[0], lng: home[1] },
-        { lat: base[0], lng: base[1] },
-      ]);
-      return elevations.every(Number.isFinite) ? elevations[0] - elevations[1] : null;
-    } catch (err) {
-      logger.warn(`relief: the terrain provider failed: ${err.message}`);
-      return null;
-    }
+  /** Metres the ground at `from` is over the ground at `to`, null when one is not known. */
+  static async _groundOffset(from, to) {
+    const { grounds } = await groundsOf(new Map([from, to].map((place, i) => [i, place])), terrainProvider());
+    return grounds.get(0) === null || grounds.get(1) === null ? null : grounds.get(0) - grounds.get(1);
   }
 
   /** The relief's mission data for one device, and what of it could not be checked. */
   static async _plan(context, device, todo) {
     const { mission, graph, def, dependents, home, task } = context;
     const base = fixOf(positionsModel.getByDeviceId(device.id));
-    const offset = await this._groundOffset(home, base);
     const problems = [];
-    if (offset === null && isRelative(def) && haversineMeters(base[0], base[1], home[0], home[1]) > 5) {
-      const message = 'The ground height difference between the two takeoff points is unknown: heights were NOT corrected';
-      problems.push(warning('terrain_offset', device.name, message));
-    }
-    const route = (of, indexes) => reliefRoute({ task: of, todo: indexes, home, base, heightOffset: offset ?? 0 });
+    // Each task's heights go from the takeoff the plan had for it to the one the relief has: where it is now, and then
+    // where its own task before left it.
+    const planned = takeoffsOf(graph.tasks);
+    let takeoff = { lat: base[0], lng: base[1] };
+    const route = async (of, indexes) => {
+      const from = planned.get(of.task_id);
+      const offset = await this._groundOffset(from, takeoff);
+      if (offset === null && isRelative(of) && !sameTakeoff(from, takeoff) && problems.length === 0) {
+        const message = 'The ground height difference between the two takeoff points is unknown: heights were NOT corrected';
+        problems.push(warning('terrain_offset', device.name, message));
+      }
+      const cut = reliefRoute({ task: of, todo: indexes, home, base, heightOffset: offset ?? 0 });
+      if (cut) takeoff =landingOf({ ...of, wp: cut.wp }, takeoff);
+      return cut;
+    };
 
     const tasks = [];
     const source = {};
-    const failed = route(def, todo);
+    const failed = await route(def, todo);
     if (failed) {
       const { wait_for: _wait, min_battery: _min, ...rest } = def;
       tasks.push({ ...rest, device: device.name, depends_on: [], wp: failed.wp });
       source[def.task_id] = failed.source;
     }
-    for (const dependent of dependents) {
+    const order = topologicalOrder(graph.tasks);
+    const inOrder = [...dependents].sort((a, b) => order.indexOf(a.task_id) - order.indexOf(b.task_id));
+    for (const dependent of inOrder) {
       const all = dependent.wp.map((_, i) => i);
       // The failed device's later tasks go to the relief too, over its own place.
       const moves = dependent.device === def.device;
-      const own = moves ? route(dependent, all) : { wp: dependent.wp, source: all };
+      const own = moves ? await route(dependent, all) : { wp: dependent.wp, source: all };
       if (!own) continue;
       tasks.push({ ...dependent, device: moves ? device.name : dependent.device, wp: own.wp });
       source[dependent.task_id] = own.source;
@@ -249,24 +259,49 @@ export class missionRelief {
 
   static async _separation(tasks, failedVehicle, devices) {
     const problems = [];
+    const takeoffs = takeoffsOf(tasks);
     const flying = await missionControl.flyingRoutes();
+    const near = tasks.flatMap((task) =>
+      flying
+        .filter((other) => other.deviceId !== devices.get(task.device)?.id && other.path.length)
+        .filter((other) => pathDistance(flownPath(task), other.path, { flat: true }) <= SEPARATION_M)
+        .map((other) => ({ task, other, from: takeoffs.get(task.task_id) }))
+    );
+    // Relative heights are over each one's own takeoff: comparable once the ground of both is known.
+    const comparable = near.filter(({ task, other }) => isRelative(task) && other.relative && other.takeoff);
+    const places = new Map(
+      comparable
+        .filter(({ other, from }) => !sameTakeoff(from, other.takeoff))
+        .flatMap(({ other, from }) => [from, other.takeoff].map((place) => [`${place.lat},${place.lng}`, place]))
+    );
+    const { grounds } = places.size > 0 ? await groundsOf(places, terrainProvider()) : { grounds: new Map() };
+    const groundAt = ({ lat, lng }) => grounds.get(`${lat},${lng}`) ?? null;
+
+    for (const found of near) {
+      const { task, other, from } = found;
+      let rise = null; // null: the heights cannot be compared, only the horizontal distance counts
+      if (comparable.includes(found)) {
+        const [mine, its] = [groundAt(from), groundAt(other.takeoff)];
+        if (sameTakeoff(from, other.takeoff)) rise = 0;
+        else if (mine !== null && its !== null) rise = its - mine;
+      }
+      const distance = pathDistance(flownPath(task), other.path, rise === null ? { flat: true } : { rise });
+      if (distance > SEPARATION_M) continue;
+      const how = rise === null ? ' (horizontal: their heights cannot be compared)' : '';
+      const message = `${task.task_id} passes ${distance.toFixed(1)} m${how} from what ${other.name} has left to fly`;
+      problems.push(error('separation', task.device, message, task.task_id));
+    }
+
     for (const task of tasks) {
       const id = devices.get(task.device)?.id;
-      for (const other of flying.filter((f) => f.deviceId !== id && f.path.length)) {
-        const flat = !isRelative(task) || !other.relative;
-        const distance = pathDistance(flownPath(task), other.path, flat);
-        if (distance > SEPARATION_M) continue;
-        const message = `${task.task_id} passes ${distance.toFixed(1)} m from what ${other.name} has left to fly`;
-        problems.push(error('separation', task.device, message, task.task_id));
-      }
       const { position, known, inAir, deviceId, name } = failedVehicle;
       if (!position || deviceId === id) continue;
       const there = [[position.latitude, position.longitude, 0]];
       // Down: only where the relief touches the ground matters. In the air (or not known): all of its route.
       const distance =
         inAir === false
-          ? Math.min(...[task.wp[0], task.wp.at(-1)].map((wp) => pathDistance([wp.pos], there, true)))
-          : pathDistance(flownPath(task), there, true);
+          ? Math.min(...[task.wp[0], task.wp.at(-1)].map((wp) => pathDistance([wp.pos], there, { flat: true })))
+          : pathDistance(flownPath(task), there, { flat: true });
       if (distance > SEPARATION_M) continue;
       const message = `${task.task_id} passes ${distance.toFixed(1)} m (horizontal) from where ${name} ${known ? 'is' : 'was last seen'}`;
       problems.push((known ? error : warning)('failed_vehicle', task.device, message, task.task_id));

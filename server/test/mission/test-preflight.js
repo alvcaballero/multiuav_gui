@@ -1,7 +1,8 @@
-import { test, describe, before, beforeEach } from 'node:test';
+import { test, describe, before, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import sequelize from '../../common/sequelize.js';
-import { preflight, PreflightError } from '../../models/mission/preflight.js';
+import { preflight, PreflightError, unverifiedOf } from '../../models/mission/preflight.js';
+import { setTerrainProvider } from '../../models/terrain/terrainProvider.js';
 import { normalizeMission } from '../../models/mission/taskGraph.js';
 import { positionsModel } from '../../models/positions/positions.js';
 import { offsetLatLon } from '../../common/geo.js';
@@ -122,5 +123,69 @@ describe('preflight', () => {
       ['position_unknown', 'T1', usv.name, 'warning'],
       ['position_unknown', 'T2', uav.name, 'warning'],
     ]);
+  });
+});
+
+describe('preflight › the ground under the vehicle', () => {
+  afterEach(() => setTerrainProvider(null));
+  /** The vehicles stand at HOME and the first waypoint is 40 m north: `planned` is the ground there, `real` at HOME. */
+  const slope = (planned, real, reason = null) => {
+    const calls = [];
+    const middle = at(20).latitude;
+    setTerrainProvider({
+      name: 'fake',
+      elevations: async (points) => {
+        calls.push(points);
+        return { elevations: points.map((p) => (p.lat > middle ? planned : real)), reason };
+      },
+    });
+    return calls;
+  };
+
+  test('lower or higher than the first waypoint: a warning with the metres, and it does not fly on its own', async () => {
+    slope(108, 100);
+    const problems = await check([task('T1', uav, [], 40)]);
+    assert.deepEqual(codes(problems), [['ground_difference', 'T1', uav.name, 'warning']]);
+    assert.match(problems[0].message, /8\.0 m lower than planned/);
+    assert.deepEqual(unverifiedOf(problems), problems);
+    slope(100, 108);
+    assert.match((await check([task('T1', uav, [], 40)]))[0].message, /8\.0 m higher than planned/);
+  });
+
+  test('up to 2 m says nothing', async () => {
+    slope(102, 100);
+    assert.deepEqual(await check([task('T1', uav, [], 40)]), []);
+  });
+
+  test('in place, the ground is not even asked for', async () => {
+    const calls = slope(108, 100);
+    assert.deepEqual(await check([task('T1', uav)]), []);
+    assert.equal(calls.length, 0);
+  });
+
+  test('heights over the sea do not depend on where it takes off', async () => {
+    slope(108, 100);
+    assert.deepEqual(await check([{ ...task('T1', uav, [], 40), altitude_ref: 'amsl' }]), []);
+  });
+
+  test('a vehicle that does not fly has no height to compare', async () => {
+    slope(108, 100);
+    uav.deviceModel = 'generic_usv';
+    assert.deepEqual(await check([task('T1', uav, [], 40)]), []);
+  });
+
+  test('too far is already a refusal: its ground is not looked at', async () => {
+    slope(108, 100);
+    const problems = await check([task('T1', uav, [], PREFLIGHT_MAX_DISTANCE_M + 20)]);
+    assert.deepEqual(problems.map((p) => p.code), ['far']);
+  });
+
+  test('no ground under the vehicle is NOT checked; no ground at the waypoint is the validator`s to say', async () => {
+    slope(108, null, 'no data');
+    const problems = await check([task('T1', uav, [], 40)]);
+    assert.deepEqual(codes(problems), [['ground_unknown', 'T1', uav.name, 'warning']]);
+    assert.deepEqual(unverifiedOf(problems), problems);
+    slope(null, 100);
+    assert.deepEqual(await check([task('T1', uav, [], 40)]), []);
   });
 });

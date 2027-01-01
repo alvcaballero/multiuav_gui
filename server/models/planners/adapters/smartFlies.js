@@ -4,10 +4,15 @@
 // Every planner adapter has the same three calls, so the GCS does not care which protocol sits behind:
 //   check()          → { ok, reason? }                      is it up
 //   submit(request)  → { warnings: string[] }               throws if the planner refuses the request
-//   poll(id)         → { status: 'running' | 'done' | 'failed', plan?, error? }   never throws
+//   poll(id)         → { status: 'running' | 'done' | 'failed', plan?, warnings?, error? }   never throws
 // (docs/decisions/planner-api.md)
 
 const CHECK_TIMEOUT_MS = 3000;
+
+// It warns twice: about the vehicles when it takes the request, and about everything, those included, in the plan's
+// file, where it writes " as '. Both are given the same quotes, so planRunner sees a repeated one as the same.
+const warningsOf = (body) =>
+  Array.isArray(body?.warnings) ? body.warnings.map((warning) => String(warning).replaceAll('"', "'")) : [];
 
 /**
  * @param {{ url: string, headers?: Record<string,string>, fetchFn?: typeof fetch, logger?: object }} options
@@ -34,7 +39,7 @@ export function createSmartFliesAdapter({ url, headers = {}, fetchFn = fetch, lo
       if (!response.ok) throw new Error(await response.text());
       const body = await response.json();
       logger.debug(`Smart-Flies accepted mission ${missionRequest.id}: ${JSON.stringify(body)}`);
-      return { warnings: Array.isArray(body?.warnings) ? body.warnings : [] };
+      return { warnings: warningsOf(body) };
     },
 
     async poll(id) {
@@ -54,7 +59,7 @@ export function createSmartFliesAdapter({ url, headers = {}, fetchFn = fetch, lo
       // The planner keys its results by the STRING form of the id (json[str(id)] in api.py).
       const result = data?.results?.[String(id)];
       if (result && typeof result === 'object' && Object.hasOwn(result, 'route')) {
-        return { status: 'done', plan: result };
+        return { status: 'done', plan: result, warnings: warningsOf(result) };
       }
       // On a failure the planner writes `{ "<id>": "Planner failed: ..." }` as that mission's file.
       const failure = typeof result === 'string' ? result : result?.[String(id)];

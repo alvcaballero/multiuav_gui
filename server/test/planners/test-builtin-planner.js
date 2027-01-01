@@ -553,7 +553,8 @@ describe('the builtin as a planner', () => {
     const builtin = adapter();
     assert.deepEqual(await builtin.check(), { ok: true });
     const { warnings } = await builtin.submit(request({ locations: [group('t', at(2))] }));
-    assert.deepEqual(warnings, []);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /terrain was NOT taken into account/, 'the tests run with no terrain provider');
     const first = await builtin.poll(1);
     assert.equal(first.status, 'done');
     assert.equal(first.plan.tasks.length, 1);

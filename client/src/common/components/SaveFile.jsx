@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useSelector } from 'react-redux';
 import {
+  Alert,
   Card,
   CardContent,
   Typography,
@@ -18,13 +19,15 @@ import { makeStyles } from 'tss-react/mui';
 
 import YAML from 'yaml';
 
+import { routeMeta } from '../util/elevationProfile';
+import { missionKml, routesWithoutGround } from '../util/missionKml';
 import { routeColor, routeColorKey, toKmlColor } from '../util/styles/routeColors';
 
 const useStyles = makeStyles()((theme) => ({
   card: {
     pointerEvents: 'auto',
     width: '500px',
-    height: '180px',
+    minHeight: '180px',
   },
   media: {
     height: theme.dimensions.popupImageHeight,
@@ -76,9 +79,30 @@ const useStyles = makeStyles()((theme) => ({
   },
 }));
 
+// The ground (m over the sea) of each route's takeoff, null where it is not known. The whole routes are sent: a takeoff
+// may be where the vehicle's task before ended, and the server has already asked for the ground of what is on the chart.
+const takeoffGrounds = async (routes) => {
+  try {
+    const response = await fetch('/api/map/elevation', {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        routes: routes.map(({ wp }) => wp.map(({ pos }) => pos)),
+        routeMeta: routes.map(routeMeta),
+      }),
+    });
+    const { routes: summaries } = response.ok ? await response.json() : {};
+    return routes.map((_, i) => summaries?.[i]?.homeElevation ?? null);
+  } catch {
+    return routes.map(() => null); // the server is not reachable: the file is still saved, with its warning
+  }
+};
+
 const SaveFile = ({ SetOpenSave }) => {
   const { classes } = useStyles();
   const mission = useSelector((state) => state.mission);
+  // the tasks the last KML has without their height over the sea
+  const [withoutGround, setWithoutGround] = useState([]);
 
   const [fileType, setFileType] = useState('yaml');
   const [fileName, setFileName] = useState(mission.name);
@@ -86,6 +110,7 @@ const SaveFile = ({ SetOpenSave }) => {
   const saveMission = async () => {
     let fileData;
     let archivetype = 'text/plain';
+    setWithoutGround([]);
     if (fileType == 'yaml') {
       let yamlmission = { version: '3' }; //JSON.parse(JSON.stringify(mission));
       yamlmission['name'] = mission.name;
@@ -95,58 +120,12 @@ const SaveFile = ({ SetOpenSave }) => {
     }
     if (fileType == 'kml') {
       archivetype = 'application/xml';
-      let xmlString = '<?xml version="1.0" encoding="UTF-8"?>\n';
-      xmlString += '<kml>\n';
-      xmlString += '<Document>\n';
-      mission.route.map((elem, elem_n) => {
-        xmlString += `<Style id="sn_ylw-pushpin1${elem_n}">\n`;
-        xmlString += '<LineStyle>\n';
-        xmlString += `<color>${toKmlColor(routeColor(routeColorKey(elem, elem_n)))}</color>\n`;
-        xmlString += '<width>3</width>\n';
-        xmlString += '</LineStyle>\n';
-        xmlString += '</Style>\n';
-      });
-      const initElev = await Promise.all(
-        mission.route.map(async (initwp) => {
-          if (!initwp.wp.length) return 0;
-          const response = await fetch(
-            `/api/map/elevation?locations=[[${initwp.wp[0].pos[0]},${initwp.wp[0].pos[1]}]]`,
-          );
-          if (!response.ok) return 0;
-          const myresponse = await response.json();
-          return myresponse.results[0].elevation;
-        }),
+      const homes = await takeoffGrounds(mission.route);
+      const colors = mission.route.map((elem, elem_n) =>
+        toKmlColor(routeColor(routeColorKey(elem, elem_n))),
       );
-
-      mission.route.map((elem, elem_n) => {
-        xmlString += '<Placemark>\n';
-        xmlString += `<name>${elem.uav}-${elem.name}</name>\n`;
-        xmlString += `<styleUrl>#sn_ylw-pushpin1${elem_n}</styleUrl>\n`;
-        xmlString += '<open>1</open>\n';
-        xmlString += '<LineString>\n';
-        let auxcoord = '';
-        elem.wp.map((mywp) => {
-          auxcoord =
-            auxcoord +
-            mywp.pos[1] +
-            ',' +
-            mywp.pos[0] +
-            ',' +
-            Number(+mywp.pos[2] + +initElev[elem_n]) +
-            ' ';
-        });
-        xmlString += '<tessellate>1</tessellate>\n';
-        xmlString += '<altitudeMode>absolute</altitudeMode>\n'; // relativeToGround
-        xmlString += '<coordinates>\n';
-        xmlString += auxcoord + '\n';
-        xmlString += '</coordinates>\n';
-        xmlString += '</LineString>\n';
-        xmlString += '</Placemark>\n';
-      });
-
-      xmlString += '</Document>\n';
-      xmlString += '</kml>';
-      fileData = xmlString;
+      fileData = missionKml(mission.route, homes, colors);
+      setWithoutGround(routesWithoutGround(mission.route, homes));
     }
     if (fileType == 'plan') {
       archivetype = 'application/json';
@@ -256,6 +235,11 @@ const SaveFile = ({ SetOpenSave }) => {
               ))}
             </Select>
           </FormControl>
+          {withoutGround.length > 0 && (
+            <Alert severity="warning" sx={{ mt: 1 }}>
+              {`No terrain elevation at the takeoff of ${withoutGround.join(', ')}: the KML has those heights over the ground, not over the sea.`}
+            </Alert>
+          )}
         </CardContent>
         <CardActions classes={{ root: classes.actions }} disableSpacing>
           <Button onClick={saveMission}>Save plan</Button>

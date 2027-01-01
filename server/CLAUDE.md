@@ -185,7 +185,7 @@ Location: `server/schemas/database/`
 | User              | Auth/user registry                                     |
 | Device            | UAV registry                                           |
 | MissionRequest    | WHAT was asked (objective, locations, planner, `externalId`), who asked (`requestedBy`) and whether it got a plan |
-| MissionPlan       | HOW to do it: the task graph. Never edited. `requestId` = the request it answers, null if nobody asked (drawn by hand, saved by an agent) |
+| MissionPlan       | HOW to do it: the task graph. Never edited. `requestId` = the request it answers, null if nobody asked (drawn by hand, saved by an agent). `warnings` = what its planner warned about |
 | Mission           | One EXECUTION of a plan (`planId`, always): status, devices, results |
 | MissionTask       | One node of the mission's task graph (`taskKey`, `dependsOn`, `action`) |
 | PositionHistory   | Sampled position history for the map's time slider      |
@@ -414,6 +414,11 @@ its dependents are skipped instead of waiting forever.
   off on its own ONLY if `ALLOW_LAUNCH_AUTOMATIC_MISSION` is on, the preflight has no error and nothing was left
   unverified (`unverifiedOf`: terrain or separation NOT checked, `position_unknown`); else it waits in an approval row
   (below). ExtApp's `start` and the `initMission` event go out only at takeoff (`announceTakeoff`).
+  **What the planner warned about** is kept in `MissionPlan.warnings` (string[]) and raises ONE `warning` event
+  (`PlannerWarnings`, `announcePlannerWarnings`: the first 3 and how many more); a replan too. `plannerProblems(plan)`
+  gives them the validator's shape with `code: 'planner'`: they are in `checkPlan`'s `problems`, a load's `warnings` and a
+  schedule row's `problems` from the moment the plan arrives. They only inform: `unverifiedOf` skips that code, so a
+  planner's wording never holds a takeoff back. A preview stores nothing, so a plan loaded from it has none.
 - **Launch now** (`POST /missions/plans/:id/launch`, body `{ name?, replaceLoaded? }`): preflight, then it takes off,
   `{ missionId, planId, warnings }`. With `scheduledAt` in the body nothing is launched (schedules, below). A body that is
   not JSON, or scheduling keys without a date, are a 400: they must never be read as "now".
@@ -462,7 +467,10 @@ its dependents are skipped instead of waiting forever.
   `busy` (flying, returning or in a running mission), `loaded` (another loaded mission; skipped with
   `replaceLoaded`), `battery` (roots, `batteryProblems`; skipped with the low battery confirmation, stored in
   `Mission.allowLowBattery` for the command), `far` (first waypoint of the device's FIRST task farther than
-  `PREFLIGHT_MAX_DISTANCE_M` from its position); warning `position_unknown`. A refusal is 409
+  `PREFLIGHT_MAX_DISTANCE_M` from its position). Warnings: `position_unknown`; `ground_difference` (an aerial vehicle
+  with relative heights stands on ground more than 2 m higher or lower than that waypoint, by the elevation map: it
+  will fly that much off the plan, and neither the terrain nor the separation check saw it); `ground_unknown`. None of
+  the three takes off on its own (`unverifiedOf`); on a command `ground_difference` is an Event. A refusal is 409
   `{ error, code: 'PREFLIGHT', problems: [{ level, code, task, device, message, missionId? }] }`, code
   `LOADED_MISSION` when the only errors are `loaded`; a refused command leaves the mission waiting. The command
   ignores its own mission and the tasks that will not fly (a root that failed to load and what depends on it).
@@ -521,7 +529,8 @@ its dependents are skipped instead of waiting forever.
 - **Relief** (`missionRelief.js` + `reliefRoute.js`, tests `test-mission-failure.js`, `test-relief-route.js`):
   `POST /missions/tasks/:id/relief/proposal {deviceId?, includeUnproven?}` stores a NEW plan with what is left (plus the
   dependents it blocked); `…/relief/launch {planId, confirmFailedUnknown?}` flies exactly that one, after preflight and
-  separation against what is still in the air, as a mission with `relation: 'relief'`. Without `deviceId` it takes the
+  separation against what is still in the air (heights over the ground of each takeoff; horizontal only when one is not
+  known), as a mission with `relation: 'relief'`. Without `deviceId` it takes the
   nearest eligible one, never the one that failed (a person may still pick it, with a warning). Moved tasks are `skipped` in the
   parent, whose coverage adds what the relief flew (`plan.relief.tasks` maps waypoints back).
 - Every read-decide-dispatch runs in a **per-mission serialized queue**: that, not a DB
@@ -625,7 +634,7 @@ strict; an invalid file enables NO planner and says why). `plannersRegistry` che
 again every 30 s. `select()` gives the one a request names, else the `default: true`, else the first enabled; a NAMED
 planner that is down is an error, never a silent switch (it would change the plan). Every adapter has the same
 contract: `check() → {ok, reason?}`, `submit(request) → {warnings}` (throws on a refusal), `poll(id) → {status:
-'running'|'done'|'failed', plan?, error?}` (never throws); `adapters/smartFlies.js` is the only one today and wraps
+'running'|'done'|'failed', plan?, warnings?, error?}` (never throws; its warnings are added to `submit`'s, once each); `adapters/smartFlies.js` is the only one today and wraps
 the legacy `/mission_request` + `/get_plan` (its manifest is declared in the YAML: it cannot describe itself).
 `planRunner` submits, polls every 10 s and gives up after the planner's `timeoutS` (120); it calls `onResult(plan,
 opts)` ONCE (`requestPlanningModel.request` passes `onPlan`, which owns what comes of it; `opts` = `{ timedOut }` or
@@ -681,13 +690,24 @@ split), then `twoOpt.js` improves each drone's order (return to base included; a
 `targetType: 'area'` a group is an outline (first vertex repeated or not) and `areaSweep.js` turns it into parallel passes at
 most `pass_spacing` apart, one block, so ONE drone per area; a concave outline is swept in pieces, and a hop that leaves it is
 a warning. A self-crossing outline, or one that needs more points than the limit, is refused. One task per drone (`takeoff` → climb → targets → a `return to base` waypoint over the base at the working height; what it does there is
-`mode_landing`, landing by default),
-geodetic relative heights, and only keys of the device's `missionProfile` (an option not offered → its default, a
+`mode_landing`, landing by default), and only keys of the device's `missionProfile` (an option not offered → its default, a
 number → its range, each one a warning). A flight that does not fit the battery is a WARNING (`flightBudget.js`; it says so
 when the 40 min are assumed). It does not avoid collisions nor share the work by energy; it takes at most `MAX_TARGETS`
 (500 points flown; ~0.2 s at worst). It plans inside `submit` and `poll` hands the plan over once; `planRunner` polls
 once right away so it does not wait a period. Smart-Flies takes only `object` targets for `case 1`, so vegetation
 goes to the builtin and a tower never does.
+
+**Its heights follow the terrain** (`builtin/terrainFollow.js`, `planOverTerrain`, what the adapter runs; test
+`test-builtin-terrain.js`). The operator's height (`security_height`, `vertical_offset`) is over the GROUND of each target;
+the mission still carries heights over the takeoff: `asked + ground there - ground at the takeoff`. Where the ground
+between two waypoints leaves the leg more than a fifth of that height off (1 to 5 m), it adds waypoints
+(`notes: 'follow the terrain'`, no `target_id` nor action): up and down inside a block, only up on the way to, between and
+back from the blocks. Ground from `terrainProvider()` (30 s at most), sampled like the validator. No data for a drone's
+waypoints = its heights as over flat ground plus a warning, never a 0. It also warns when it flies below 0 or above 120 m
+over the takeoff (`px4_ros2`'s node refuses those). `planNearestNeighbor` alone is the plan over flat ground.
+**Takeoff**: `device.start` (`{ latitude, longitude }`, from `buildPlannerRequest`: where the device stands now, only within
+`PREFLIGHT_MAX_DISTANCE_M` of its base and never in a mission with a date), else the base. It always returns to the base.
+Smart-Flies ignores `start`.
 
 Not there yet (plan, later phases): callback + cancel (phase 5), the `v1` protocol.
 
@@ -871,28 +891,41 @@ Two checks that need the WHOLE mission, so they run where it is validated (every
 - **Separation between UAVs**: `findInterRouteCollisions` (see Known gaps) over the tasks, projected to a local plane.
   A conflict is an **ERROR** (the mission is not loaded): one per pair of tasks, the tightest leg pair plus how many there
   were. It follows `depends_on`, the dwell time and each leg's `wp.speed`, so tasks in sequence never conflict.
+  Heights are compared OVER THE SEA: a relative one is over its own takeoff (`takeoffsOf`), so the ground there is added
+  (`groundsOf`). The provider is asked only when two routes come within 10 m seen from above and did not take off from the
+  same place (5 m). An unknown ground is a WARNING "UAV separation was NOT checked in height" (`unverifiedOf`: it does not
+  take off on its own) and that pair is compared as if both took off at the same height. Without `options.terrain`, all
+  are taken to be at the same height. `POST /missions/validate` (XYZ) still compares them so: the load is what refuses.
 - **Clearance over the terrain**: every waypoint plus a point every 25 m along each leg (at most ~300 per mission, one
   request) of every AERIAL task (vehicle type multirotor / fixed wing / VTOL / flapping wing) against the ground. A
-  relative height (`altitude_ref`, the default) is over the takeoff point, so the ground there (the device's first
-  waypoint in graph order) is added to it; `amsl` is compared as is. Under the minimum is an **ERROR**, one per leg
+  relative height (`altitude_ref`, the default) is over the takeoff point, so the ground there is added to it; `amsl` is
+  compared as is. **The takeoff is the TASK's** (`takeoffsInOrder`, the one rule of both checks, the profile and the
+  relief): the first waypoint for a device's first task, then where the one before left it (`mode_landing` 1 = the same
+  takeoff, 3 = its first waypoint, else its last), whatever the interface: `px4_ros2`'s node measures from each takeoff
+  too. Its `home` is the EKF origin, which a new takeoff does not move, so `home + height` is not the height of its route
+  (`obstacleAssist._takeoffAltitude`). Under the minimum is an **ERROR**, one per leg
   (the worst 5 per task, then a count). The minimum is the mission's `min_terrain_clearance` (meters, default **5**; a
   value that is not a number ≥ 0 is an ERROR). **Where the ground is unknown it is a WARNING "terrain was NOT checked: why"**
   (no internet, outside the dataset, provider `none`), never a pass and never a 0. `missionProblems` takes the provider
   as `options.terrain`; without it the terrain is not looked at (the unit tests of the validator pass none).
 - **Terrain providers** (`models/terrain/`, factory `createTerrainProvider(name)`, `PROVIDERS`): `opentopodata` (the
-  public API, `eudem25m`: Europe only, 25 m, so a tower or a tree is not in it; 100 points and 1 request/s per call, so a
-  batch is split and paced) and `none`. A new source (local tiles, a GeoTIFF) is one more entry there with
+  public API, or your own server at `TERRAIN_URL`, datasets included in the URL and not paced; 100 points per request, 1
+  request/s and 1000 a day, so a batch is split, ALL the requests of the server are paced in one queue and every answer is
+  kept in memory, failures aside; 10 s per request, and one that fails ends its batch) and `none`. Datasets: `eudem25m`
+  (Europe, 25 m: a tower or a tree is not in it), then `mapzen` for what it does not have. **The sea is 0 m**: `eudem25m`
+  has none and `mapzen` gives the depth of the bottom, so a negative of `mapzen` is 0 around Europe (`isEuropeanSea`)
+  and `null` elsewhere (it may be land under the sea level). A new source (local tiles, a GeoTIFF) is one more entry there with
   `elevations([{ lat, lng }]) → { elevations: (number|null)[], reason }`; nothing else changes. `terrainProvider()` is the
   one the server uses: `TERRAIN_PROVIDER` (default `opentopodata`), or `none` when `NO_ELEVATION=true`. The map's
   elevation profile the editor draws (`POST /map/elevation`, `mapModel.calcElevation`) measures like the validator: the
-  same provider and sample spacing (`terrainSampleSpacing`), a relative height over the takeoff ground of the DEVICE
-  (first task of that device in the graph; the client sends `routeMeta: [{ task_id, depends_on, device, altitude_ref }]`
-  per route, without it each route starts from its own point), `altitude_ref` respected, and a ground it does not know
+  same provider and sample points (`terrainSampleSpacing` + `pointsBetween`, shared with the builtin planner too), a relative height over the takeoff ground of the task
+  (the client sends `routeMeta: [{ task_id, depends_on, device, altitude_ref, mode_landing }]` per route, without it each route starts from its own point; never where the vehicle is now, so a plan always gives the
+  same profile: the preflight compares the real vehicle), `altitude_ref` respected, and a ground it does not know
   is `null` with a `warning` text (never 0 m). Each sample also carries the height the route asks there (`h`, and
   `seg` + `f` between waypoints) and the answer has `routes: [{ altitudeRef, homeElevation }]` and `minClearance`, so the
   client derives the absolute flight height and the clearance itself (`client/src/common/util/elevationProfile.js`,
-  tested in `test-elevation-profile-client.js`) and draws in red what the validator would refuse. The plain lookup (`mapModel.ApiElevation`, `GET /map/elevation`) still
-  answers an unknown point as 0 m with `status: 'warning'`. The chart only draws; the minimum clearance is judged by the validator. `pnpm test` runs with `TERRAIN_PROVIDER=none` so no test goes to the network.
+  tested in `test-elevation-profile-client.js`) and draws in red what the validator would refuse. The plain lookup (`mapModel.ApiElevation`, `GET /map/elevation`, the
+  3D scene's YAML) answers an unknown point as `null` too, with `status: 'warning'` and the `reason`. The chart only draws; the minimum clearance is judged by the validator. `pnpm test` runs with `TERRAIN_PROVIDER=none` so no test goes to the network.
 - Not covered: obstacles with no catalog entry, the climb out of the takeoff point (the first waypoint is checked, the
   ground under the first meters is not).
 - **`POST /missions/validate`** (XYZ, the LLM gate) checks the terrain too: it converts the mission with

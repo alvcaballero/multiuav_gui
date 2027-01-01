@@ -165,6 +165,31 @@ describe('context', () => {
     assert.equal(pick(context, 'sidestep_right').valid, true);
   });
 
+  test('a vehicle that reports its local origin: its route has a height only when it takes off there', async () => {
+    const { id, taskId } = await blocked();
+    const other = await blocked();
+    // The plan takes off at the first waypoint (blocked()), about 110 m north of where the vehicle is.
+    const origin = (deviceId, [lat, lng]) => tell(deviceId, { localOrigin: [lat, lng, 100] });
+    const takeoff = async (deviceId) => {
+      const { latitude, longitude } = positionsModel.getByDeviceId(deviceId);
+      return [latitude + 0.001, longitude];
+    };
+    const heightOfOther = async () => {
+      const others = await obstacleAssist._others(id, { ...positionsModel.getByDeviceId(id) });
+      return others.find((o) => o.name === `obs_${n}`).path.at(-1).z;
+    };
+    await origin(id, await takeoff(id));
+    await origin(other.id, await takeoff(other.id));
+    assert.equal((await obstacleAssist.context(taskId)).nextWaypoint.altitudeDiffM, 0);
+    assert.equal(await heightOfOther(), 0);
+
+    // Switched on somewhere else: the origin stayed there, and says nothing of the ground it takes off from
+    await origin(id, [36, -6]);
+    await origin(other.id, [36, -6]);
+    assert.equal((await obstacleAssist.context(taskId)).nextWaypoint.altitudeDiffM, null);
+    assert.equal(await heightOfOther(), null);
+  });
+
   test('a silent sensor proposes no move', async () => {
     const { taskId } = await blocked(PX4, {}, null);
     const context = await obstacleAssist.context(taskId);

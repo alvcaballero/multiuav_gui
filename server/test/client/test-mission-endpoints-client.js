@@ -124,6 +124,7 @@ describe('client missionEndpoints: computeRouteEndpoints', () => {
     ];
     const [, ep2] = computeRouteEndpoints(routes, telemetry);
     assert.equal(ep2.approach.fromPrevTask, true);
+    assert.equal(ep2.approach.prevRouteIndex, 0);
     assert.deepEqual(ep2.approach.from, [37.401, -6.0, 25]);
   });
 });

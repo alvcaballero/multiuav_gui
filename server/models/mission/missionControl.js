@@ -41,6 +41,7 @@ import { missionSMModel } from './missionSM.js';
 import { taskDispatcher } from './taskDispatcher.js';
 import { normalizeMission } from './taskGraph.js';
 import { missionFailure } from './missionFailure.js';
+import { takeoffsOf } from './missionSafety.js';
 
 export class MissionControlError extends Error {
   constructor(message, status = 409, code = 'WRONG_STATE', errors) {
@@ -523,7 +524,8 @@ export class missionControl {
 
   /**
    * What each vehicle in the air has left to fly, from where it is (its home when it is returning).
-   * @returns {Promise<{ deviceId: number, name: string, relative: boolean, path: number[][] }[]>} `[lat, lng, height]`
+   * @returns {Promise<{ deviceId: number, name: string, relative: boolean, takeoff: { lat: number, lng: number }|null,
+   *   path: number[][] }[]>} `path`: `[lat, lng, height]`, a `relative` height being over the ground at `takeoff`
    */
   static async flyingRoutes() {
     const routes = [];
@@ -531,7 +533,8 @@ export class missionControl {
       const position = positionsModel.getByDeviceId(task.deviceId);
       const attributes = position?.attributes ?? {};
       const plan = await missionModel.getPlanOfMission(task.missionId);
-      const def = plan && normalizeMission(plan.missionData).tasks.find((t) => t.task_id === task.taskKey);
+      const planned = plan?.missionData ? normalizeMission(plan.missionData).tasks : [];
+      const def = planned.find((t) => t.task_id === task.taskKey);
       const left = await this._route(task);
       const height = left[0]?.[2] ?? 0;
       const here = position?.latitude != null ? [[position.latitude, position.longitude, height]] : [];
@@ -541,6 +544,7 @@ export class missionControl {
         deviceId: task.deviceId,
         name: await this._name(task.deviceId),
         relative: (def?.altitude_ref ?? 'relative') === 'relative',
+        takeoff: takeoffsOf(planned).get(task.taskKey) ?? null,
         path: [...here, ...(returning ? home : left)],
       });
     }

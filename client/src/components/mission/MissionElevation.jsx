@@ -1,4 +1,4 @@
-import { Fragment, memo, useState, useMemo } from 'react';
+import { Fragment, memo, useRef, useState, useMemo } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import {
   Area,
@@ -39,10 +39,13 @@ import {
   highAltitudePoints,
   inRange,
   lowClearancePoints,
+  plotProfile,
   profileItem,
   retargetProfile,
   routeMeta,
   routeMetaKey,
+  terrainGaps,
+  unknownGroundRanges,
   zoomRange,
 } from '../../common/util/elevationProfile';
 import { isSurfaceVehicleType } from '../devices/deviceIdentity';
@@ -163,7 +166,9 @@ const CustomTooltip = ({ active, payload, label, routeByRt }) => {
             ? `${Math.round(Number(item.uavheight))} m`
             : Number.isFinite(item.flight)
               ? `${Math.round(item.flight)} m`
-              : null;
+              : Number.isFinite(item.h)
+                ? `${Math.round(item.h)} m over takeoff`
+                : null;
         const hasClearance = item.clearance !== null && item.clearance !== undefined;
         const isLow = item.low !== null && item.low !== undefined;
         const isHigh = item.high !== null && item.high !== undefined;
@@ -229,8 +234,9 @@ const MissionElevation = memo(({ active = true }) => {
   const dispatch = useDispatch();
   const [selectRT, setSelectRT] = useState(-1);
   const [loading, setLoading] = useState(false);
-  // what the server could not measure (no internet, outside the DEM): null when everything was
-  const [warning, setWarning] = useState(null);
+  // "Retry" asks for the same ground again: each click is one more, and `answeredRetry` the last one that got an answer
+  const [retry, setRetry] = useState(0);
+  const answeredRetry = useRef(0);
   // Zoom on the distance axis: `zoom` is the window shown ([from, to] in m, null = all of it), `drag` the selection
   // being made with the mouse
   const [zoom, setZoom] = useState(null);
@@ -240,29 +246,8 @@ const MissionElevation = memo(({ active = true }) => {
 
   const missionRoute = useSelector((state) => state.mission.route);
   const elevProfile = useSelector((state) => state.mission.elevation.profile);
-
-  // Primitive string selector: only changes when an assigned vehicle's home/takeoff position
-  // actually changes (never causes 500ms position-tick re-renders).
-  const deviceHomesJson = useSelector((state) => {
-    const devices = Object.values(state.devices.items || {});
-    const positions = state.session.positions || {};
-    return JSON.stringify(
-      state.mission.route.map((rt) => {
-        if (!rt?.uav) return null;
-        const dev = devices.find((d) => d?.name === rt.uav);
-        const pos = dev ? positions[dev.id] : null;
-        const home = pos?.attributes?.home;
-        if (Array.isArray(home) && Number.isFinite(home[0]) && Number.isFinite(home[1])) {
-          return [Number(home[0].toFixed(5)), Number(home[1].toFixed(5))];
-        }
-        if (Number.isFinite(pos?.latitude) && Number.isFinite(pos?.longitude)) {
-          return [Number(pos.latitude.toFixed(4)), Number(pos.longitude.toFixed(4))];
-        }
-        return null;
-      }),
-    );
-  });
-  const deviceHomes = useMemo(() => JSON.parse(deviceHomesJson), [deviceHomesJson]);
+  // why the server could not measure some of the ground (no internet, outside the DEM)
+  const warning = useSelector((state) => state.mission.elevation.warning);
 
   const surfaceFlagsJson = useSelector((state) => {
     const devices = Object.values(state.devices.items || {});
@@ -276,13 +261,11 @@ const MissionElevation = memo(({ active = true }) => {
   const surfaceFlags = useMemo(() => JSON.parse(surfaceFlagsJson), [surfaceFlagsJson]);
 
   const missionGeometry = useMemo(() => getWpListFromRoute(missionRoute), [missionRoute]);
-  // what moves the takeoff ground of a route besides its waypoints (device, dependencies, height reference, vehicle home, surface mode)
+  // what moves the takeoff ground of a route besides its waypoints (device, dependencies, height reference, surface
+  // mode, how the task ends). Never where the vehicle is: the takeoff is the plan's, as for the validator
   const metaKeys = useMemo(
-    () =>
-      missionRoute.map((rt, idx) =>
-        routeMetaKey(rt, deviceHomes[idx] ?? null, Boolean(surfaceFlags[idx])),
-      ),
-    [missionRoute, deviceHomes, surfaceFlags],
+    () => missionRoute.map((rt, idx) => routeMetaKey(rt, Boolean(surfaceFlags[idx]))),
+    [missionRoute, surfaceFlags],
   );
   const metaSignature = metaKeys.join('|');
   const lowPoints = useMemo(() => lowClearancePoints(elevProfile), [elevProfile]);
@@ -304,23 +287,26 @@ const MissionElevation = memo(({ active = true }) => {
     [selectRT, elevProfile],
   );
 
-  const chartData = useMemo(() => selectedItems.flatMap((item) => item.data), [selectedItems]);
+  // What is drawn: over the sea, or over the takeoff point when the ground of one is not known
+  const {
+    overTakeoff,
+    routes: plotted,
+    notDrawn,
+  } = useMemo(() => plotProfile(selectedItems), [selectedItems]);
+  const groundGaps = useMemo(() => unknownGroundRanges(plotted), [plotted]);
+  const gaps = useMemo(() => terrainGaps(elevProfile), [elevProfile]);
+  const hasGaps = gaps.unknown > 0 || gaps.takeoffs.length > 0;
+
+  const chartData = useMemo(() => plotted.flatMap((item) => item.data), [plotted]);
 
   const { minValue, maxValue, range } = useMemo(() => {
     // the vertical scale fits what is in the window, or the zoomed ground would stay squashed in the full range
     const visible = inRange(chartData, zoom);
     // ground the server does not know is null: it must not pull the scale down to 0 m
-    const terrainElevations = visible
-      .filter((p) => p.terrain_elevation !== null)
-      .map((p) => Number(p.terrain_elevation));
     // the flight height of every sample (not only the waypoints): a window between two waypoints still has a flight
-    const uavHeights = visible
-      .map((p) =>
-        Number.isFinite(p.flight) ? p.flight : p.uavheight != null ? Number(p.uavheight) : null,
-      )
+    const allValues = visible
+      .flatMap((p) => [p.plotGround, p.plotLine])
       .filter((v) => Number.isFinite(v));
-
-    const allValues = [...terrainElevations, ...uavHeights];
     const min = allValues.length > 0 ? Math.min(...allValues) : 0;
     const max = allValues.length > 0 ? Math.max(...allValues) : 0;
     const span = max - min || 10;
@@ -330,17 +316,19 @@ const MissionElevation = memo(({ active = true }) => {
 
   // Ground elevation at WP 0 of the first selected route: used to anchor horizontal grid lines,
   // and (when viewing a single route) as the 0 m origin of the secondary right-hand Y-axis.
+  // Over the takeoff point, that is the axis' own zero.
   const wp0Ground = useMemo(() => {
     const first = selectedItems[0];
     if (!first) return null;
+    if (overTakeoff) return 0;
     const wp0 = first.data.find((p) => p.wp === 0);
     const ground = wp0?.terrain_elevation ?? first.homeElevation;
     return ground !== null && ground !== undefined && Number.isFinite(Number(ground))
       ? Number(ground)
       : null;
-  }, [selectedItems]);
+  }, [selectedItems, overTakeoff]);
 
-  const showRelativeAxis = selectedItems.length === 1 && wp0Ground !== null;
+  const showRelativeAxis = selectedItems.length === 1 && wp0Ground !== null && !overTakeoff;
 
   const yAxisConfig = useMemo(
     () => buildElevationYAxis(minValue, maxValue, range, wp0Ground),
@@ -378,6 +366,7 @@ const MissionElevation = memo(({ active = true }) => {
       if (!hasLastRouteWaypoints) return;
 
       if (
+        retry === answeredRetry.current &&
         !hasGeometryChanged(currentWaypoints, profileCoordinates) &&
         !hasMetaChanged(elevProfile, metaKeys)
       ) {
@@ -396,7 +385,7 @@ const MissionElevation = memo(({ active = true }) => {
           headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
           body: JSON.stringify({
             routes: currentWaypoints,
-            routeMeta: missionRoute.map((rt, idx) => routeMeta(rt, deviceHomes[idx] ?? null)),
+            routeMeta: missionRoute.map(routeMeta),
           }),
           signal,
         });
@@ -427,14 +416,15 @@ const MissionElevation = memo(({ active = true }) => {
           );
           setSelectRT(-1);
           setZoom(null); // new distances: the old window means nothing
-          setWarning(result.warning ?? null);
+          answeredRetry.current = retry;
+          dispatch(missionActions.setElevationWarning(result.warning));
           dispatch(missionActions.setElevationProfile(elevationData));
         }
       } finally {
         setLoading(false);
       }
     },
-    [missionGeometry, metaSignature],
+    [missionGeometry, metaSignature, retry],
   );
 
   return (
@@ -574,16 +564,40 @@ const MissionElevation = memo(({ active = true }) => {
           </>
         )}
 
-        {warning && (
-          <MuiTooltip title={`Incomplete terrain: ${warning}`}>
-            <Chip
+        {hasGaps && (
+          <>
+            <MuiTooltip
+              title={`The clearance over the ground was not checked there. ${warning ?? ''}`.trim()}
+            >
+              <Chip
+                size="small"
+                color="warning"
+                icon={<WarningAmberIcon />}
+                label={
+                  gaps.unknown > 0
+                    ? `Terrain not checked: ${gaps.unknown} of ${gaps.total} points without elevation`
+                    : `Terrain not checked: no takeoff elevation (${gaps.takeoffs.join(', ')})`
+                }
+                sx={{ flexShrink: 0 }}
+              />
+            </MuiTooltip>
+            <Button
               size="small"
-              color="warning"
-              variant="outlined"
-              label="Incomplete terrain"
+              disabled={loading}
+              onClick={() => setRetry((n) => n + 1)}
               sx={{ flexShrink: 0 }}
-            />
-          </MuiTooltip>
+            >
+              Retry
+            </Button>
+          </>
+        )}
+
+        {overTakeoff && (
+          <Typography variant="caption" color="text.secondary" noWrap sx={{ flexShrink: 0 }}>
+            {`Heights over takeoff (0 m), not over the sea${
+              notDrawn.length > 0 ? `. Not drawn: ${notDrawn.join(', ')} (select it alone)` : ''
+            }`}
+          </Typography>
         )}
 
         {zoom ? (
@@ -656,6 +670,23 @@ const MissionElevation = memo(({ active = true }) => {
                 />
               )}
               <CartesianGrid strokeDasharray="3 3" />
+              {/* No ground to draw there. `hidden`: with a zoom, the part inside the window still shows */}
+              {groundGaps.map(([from, to]) => (
+                <ReferenceArea
+                  key={`gap-${from}`}
+                  x1={from}
+                  x2={to}
+                  ifOverflow="hidden"
+                  fill={theme.palette.text.disabled}
+                  fillOpacity={0.15}
+                  label={{
+                    value: 'No terrain data',
+                    position: 'insideBottom',
+                    fontSize: 12,
+                    fill: theme.palette.text.secondary,
+                  }}
+                />
+              ))}
               {showWp0GroundLine && (
                 <ReferenceLine
                   y={wp0Ground}
@@ -665,11 +696,11 @@ const MissionElevation = memo(({ active = true }) => {
                 />
               )}
               <Tooltip content={<CustomTooltip routeByRt={routeByRt} />} />
-              {selectedItems.map((item, idx) => (
+              {plotted.map((item, idx) => (
                 <Fragment key={`route-${idx}`}>
                   <Area
                     type="monotone"
-                    dataKey="terrain_elevation"
+                    dataKey="plotGround"
                     data={item.data}
                     name={item.name}
                     legendType="none"
@@ -683,7 +714,7 @@ const MissionElevation = memo(({ active = true }) => {
                   />
                   <Line
                     connectNulls
-                    dataKey="uavheight"
+                    dataKey="plotFlight"
                     data={item.data}
                     name={item.name}
                     stroke={item.color}
@@ -704,7 +735,7 @@ const MissionElevation = memo(({ active = true }) => {
                   {/* Where the flight is under the minimum clearance over the ground: what the validator refuses.
                       After the route's own line so a waypoint's dot never hides it. */}
                   <Line
-                    dataKey="low"
+                    dataKey="plotLow"
                     data={item.data}
                     name={`${item.name}-low`}
                     legendType="none"
@@ -716,7 +747,7 @@ const MissionElevation = memo(({ active = true }) => {
                   />
                   {/* Where the flight exceeds the maximum AGL altitude (120 m over the ground). */}
                   <Line
-                    dataKey="high"
+                    dataKey="plotHigh"
                     data={item.data}
                     name={`${item.name}-high`}
                     legendType="none"

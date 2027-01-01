@@ -22,6 +22,8 @@ import { commandRegistry } from '../commands/commandRegistry.js';
 import { CommandType } from '../../config/commandTypes.js';
 
 export const PROBLEM_LEVEL = Object.freeze({ ERROR: 'error', WARNING: 'warning' });
+// `code` of what a planner warned about (missionPlan.js, plannerProblems): it informs, it never holds a takeoff back.
+export const PLANNER_PROBLEM = 'planner';
 
 export class MissionValidationError extends Error {
   constructor(problems) {
@@ -359,7 +361,8 @@ export function batteryProblems(task, device, position) {
  * @param {(device: object) => object|undefined} [positionOf] the device's cached position, for the battery check
  * @param {object} [options]
  * @param {import('../terrain/terrainProvider.js').TerrainProvider} [options.terrain] checks the terrain clearance
- *   (`min_terrain_clearance` of the mission, default 5 m) when given
+ *   (`min_terrain_clearance` of the mission, default 5 m) when given, and lets the separation count the height of
+ *   each takeoff
  * @returns {Promise<{ ok: boolean, problems: object[] }>} ok = no ERROR (warnings do not block)
  */
 export async function missionProblems(missionData, findDevice, positionOf = () => undefined, { terrain } = {}) {
@@ -389,7 +392,7 @@ export async function missionProblems(missionData, findDevice, positionOf = () =
   }
 
   // The mission as a whole. A task that already failed on its own is still part of it: the others fly around it.
-  problems.push(...separationProblems(tasks));
+  problems.push(...(await separationProblems(tasks, { terrain })));
   const { clearance, problems: clearanceProblems } = terrainClearanceOf(missionData);
   problems.push(...clearanceProblems);
   if (terrain && clearanceProblems.length === 0) {

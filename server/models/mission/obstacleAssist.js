@@ -34,7 +34,7 @@ import { missionModel } from './mission.js';
 import { missionSMModel } from './missionSM.js';
 import { missionControl, MissionControlError, CONTROL_RESULT } from './missionControl.js';
 import { missionIncidents } from './missionIncidents.js';
-import { DEFAULT_TERRAIN_CLEARANCE_M } from './missionSafety.js';
+import { DEFAULT_TERRAIN_CLEARANCE_M, sameTakeoff, takeoffsOf } from './missionSafety.js';
 import { normalizeMission, ALTITUDE_REF } from './taskGraph.js';
 import { courseTo, lidarSectors, toLocal, horizontal, wrap180 } from './obstacleGeometry.js';
 import { evaluateManoeuvres, targetOf, MANOEUVRE, MOVES } from './obstacleManoeuvres.js';
@@ -243,10 +243,25 @@ export class obstacleAssist {
     return null;
   }
 
+  /** The task as its plan says it, with the place it takes off from (`takeoff`). */
   static async _definition(task) {
     const plan = await missionModel.getPlanOfMission(task.missionId);
     if (!plan?.missionData) return null;
-    return normalizeMission(plan.missionData).tasks.find((t) => t.task_id === task.taskKey) ?? null;
+    const { tasks } = normalizeMission(plan.missionData);
+    const def = tasks.find((t) => t.task_id === task.taskKey);
+    return def ? { ...def, takeoff: takeoffsOf(tasks).get(def.task_id) ?? null } : null;
+  }
+
+  /**
+   * How high over the sea (as the vehicle reports it) the relative heights of its task are measured from, null when it
+   * is not known. It is the home, which the vehicle sets where it takes off; but one that reports a `localOrigin` has
+   * that origin as its home, and it stays where it was when the task takes off from somewhere else.
+   */
+  static _takeoffAltitude(def, attributes) {
+    const [lat, lng] = attributes?.localOrigin ?? [];
+    if (lat != null && !(def.takeoff && sameTakeoff(def.takeoff, { lat, lng }))) return null;
+    if (attributes?.altitudeDatum) return null; // over the ellipsoid, not over the sea
+    return attributes?.home?.[2] ?? null;
   }
 
   /** The other vehicles heard this session: where they are and what they have left to fly, local to `vehicle`. */
@@ -258,17 +273,18 @@ export class obstacleAssist {
     });
     for (const position of Object.values(await positionsModel.getAll())) {
       if (Number(position.deviceId) === deviceId || position.receivedAt == null || position.latitude == null) continue;
-      paths.set(Number(position.deviceId), [local(position.latitude, position.longitude, position.altitude)]);
+      const altitude = position.attributes?.altitudeDatum ? null : position.altitude;
+      paths.set(Number(position.deviceId), [local(position.latitude, position.longitude, altitude)]);
     }
     for (const actor of missionSMModel.actorsInFlight()) {
       if (actor.deviceId === deviceId) continue;
       const task = await missionModel.getTask(actor.taskId);
       const def = task && (await this._definition(task));
       if (!def) continue;
-      const home = positionsModel.getByDeviceId(task.deviceId)?.attributes?.home?.[2];
+      const zero = this._takeoffAltitude(def, positionsModel.getByDeviceId(task.deviceId)?.attributes);
       const amsl = def.altitude_ref === ALTITUDE_REF.AMSL;
       const route = (def.wp ?? []).slice(task.currentWp ?? 0).map(({ pos: [lat, lng, h] }) => {
-        const altitude = amsl ? h : home == null || h == null ? null : home + h;
+        const altitude = amsl ? h : zero == null || h == null ? null : zero + h;
         return local(lat, lng, altitude);
       });
       paths.set(task.deviceId, [...(paths.get(task.deviceId) ?? []), ...route]);
@@ -395,7 +411,7 @@ export class obstacleAssist {
     const next = remainingRoute[0] ?? null;
     const relative = def?.altitude_ref !== ALTITUDE_REF.AMSL;
     const targetAltitude =
-      next?.altitude == null ? null : relative ? (vehicle?.homeAltitude ?? NaN) + next.altitude : next.altitude;
+      next?.altitude == null ? null : relative ? (this._takeoffAltitude(def, attributes) ?? NaN) + next.altitude : next.altitude;
 
     const proposalId = randomUUID().slice(0, 8);
     const expiresAt = now + this.limits.proposalTtlMs;

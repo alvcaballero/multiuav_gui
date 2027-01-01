@@ -7,6 +7,7 @@ import { missionActions, sessionActions } from '../../store';
 import { routeColor, routeColorKey } from '../../common/util/styles/routeColors';
 import { Line } from '@react-three/drei';
 import { collectRouteTelemetry, computeRouteEndpoints } from '../../common/util/missionEndpoints';
+import { takeoffPlaces } from '../../common/util/elevationProfile';
 import { splitRouteSegments } from '../../common/util/routeSegments';
 import { resolveRouteWaypointPoses } from '../../common/util/waypointPose';
 
@@ -89,43 +90,17 @@ function routesToLineRuns(routesXYZ, routes) {
 // Resolves the 3D scene Y baseline for each route so waypoints match both the terrain DEM
 // and the elevation profile:
 // - AMSL routes: y = wp.alt - originElevAmsl (or wp.alt on flat maps)
-// - Relative routes with an assigned vehicle that has telemetry: terrain height at vehicle home
-//   (or current GPS position), matching `deviceSceneAltitude`
-// - Relative routes without an assigned vehicle: terrain height at WP 0 of the takeoff route
-function resolveRouteBaseY(routes, devices, positions, getTerrainHeight, originElevAmsl) {
-  const devicesByName = new Map();
-  Object.values(devices || {}).forEach((dev) => {
-    if (dev?.name) devicesByName.set(dev.name, dev);
-  });
-
-  // First route per UAV acts as its takeoff route when the vehicle has no live telemetry
-  const firstRouteByUav = new Map();
-  routes.forEach((rt, idx) => {
-    if (rt?.uav && !firstRouteByUav.has(rt.uav) && rt.wp?.length > 0) {
-      firstRouteByUav.set(rt.uav, idx);
-    }
-  });
-
+// - Relative routes: terrain height at the takeoff the plan has for the task (`takeoffPlaces`), as the elevation profile
+//   and the validator. Never at the vehicle: one that takes off from lower ground is drawn under its route, which is
+//   where it flies
+function resolveRouteBaseY(routes, getTerrainHeight, originElevAmsl) {
+  const takeoffs = takeoffPlaces(routes);
   return routes.map((rt, idx) => {
-    if (rt?.altitude_ref === 'amsl') {
+    if (rt.altitude_ref === 'amsl') {
       return originElevAmsl !== null ? -originElevAmsl : 0;
     }
-
-    if (rt?.uav) {
-      const dev = devicesByName.get(rt.uav);
-      const pos = dev ? positions?.[dev.id] : null;
-      const home = pos?.attributes?.home;
-      if (Array.isArray(home) && Number.isFinite(home[0]) && Number.isFinite(home[1])) {
-        return getTerrainHeight(home[0], home[1]);
-      }
-      if (Number.isFinite(pos?.latitude) && Number.isFinite(pos?.longitude)) {
-        return getTerrainHeight(pos.latitude, pos.longitude);
-      }
-    }
-
-    const homeIdx = rt?.uav && firstRouteByUav.has(rt.uav) ? firstRouteByUav.get(rt.uav) : idx;
-    const wp0 = routes[homeIdx]?.wp?.[0]?.pos ?? rt?.wp?.[0]?.pos;
-    return wp0 ? getTerrainHeight(wp0[0], wp0[1]) : 0;
+    const takeoff = takeoffs[idx];
+    return takeoff ? getTerrainHeight(takeoff[0], takeoff[1]) : 0;
   });
 }
 
@@ -221,7 +196,7 @@ const MissionWaypoints = memo(
   },
 );
 
-// `positions` ({ [deviceId]: position }): what the routes' ground level and their approach lines are measured from.
+// `positions` ({ [deviceId]: position }): what the routes' approach and return lines are drawn from.
 // The live ones unless given. With them the plan is one already flown (a report): it is only drawn, so nothing of it
 // depends on live telemetry and its waypoints do not select those of the plan in the editor.
 const R3FMission = ({ routes = EMPTY_ROUTES, showGhost = true, positions }) => {
@@ -251,20 +226,11 @@ const R3FMission = ({ routes = EMPTY_ROUTES, showGhost = true, positions }) => {
     [dispatch],
   );
 
-  // Primitive selector: R3FMission only re-renders when a route's resolved base altitude
-  // actually changes, not on every live telemetry tick.
-  const routeBaseYKey = useSelector((state) => {
-    if (routes.length === 0) return '';
-    const originElevAmsl = getTerrainOriginElevAmsl();
-    const baseY = resolveRouteBaseY(
-      routes,
-      state.devices.items,
-      positions ?? state.session.positions,
-      getTerrainHeight,
-      originElevAmsl,
-    );
-    return baseY.map((v) => v.toFixed(2)).join(',');
-  });
+  // `getTerrainHeight` is a new function whenever the terrain (and so the origin's elevation) changes
+  const routeBaseY = useMemo(
+    () => resolveRouteBaseY(routes, getTerrainHeight, getTerrainOriginElevAmsl()),
+    [routes, getTerrainHeight],
+  );
 
   // Primitive selector: quantized telemetry for assigned UAVs (approach & RTH dashed paths).
   const routeTelemetryJson = useSelector((state) => {
@@ -277,13 +243,11 @@ const R3FMission = ({ routes = EMPTY_ROUTES, showGhost = true, positions }) => {
 
   const routesXYZ = useMemo(() => {
     if (routes.length === 0) return [];
-    const baseY = routeBaseYKey ? routeBaseYKey.split(',').map(Number) : [];
-    return routesToXYZ(origin3d, routes, baseY);
-  }, [routes, origin3d, routeBaseYKey]);
+    return routesToXYZ(origin3d, routes, routeBaseY);
+  }, [routes, origin3d, routeBaseY]);
 
   const endpointLines = useMemo(() => {
     if (routes.length === 0 || routesXYZ.length === 0) return [];
-    const baseY = routeBaseYKey ? routeBaseYKey.split(',').map(Number) : [];
     const endpoints = computeRouteEndpoints(routes, routeTelemetry);
     const toScene = (pt) => [pt[0], pt[2], -pt[1]];
     const geoToScene = (lat, lon, alt) =>
@@ -298,9 +262,10 @@ const R3FMission = ({ routes = EMPTY_ROUTES, showGhost = true, positions }) => {
       const lastPt = toScene(rtXYZ[rtXYZ.length - 1]);
 
       if (ep.approach) {
-        const { from, mode, fromPrevTask } = ep.approach;
+        const { from, mode, fromPrevTask, prevRouteIndex } = ep.approach;
+        // the end of the task before, at the height that one has there: its heights are over its own takeoff
         const fromAlt = fromPrevTask
-          ? (baseY[ep.routeIndex] ?? 0) + from[2]
+          ? (routeBaseY[prevRouteIndex] ?? 0) + from[2]
           : getTerrainHeight(from[0], from[1]) + from[2];
         const startPt = geoToScene(from[0], from[1], fromAlt);
         const horizDist = Math.hypot(firstPt[0] - startPt[0], firstPt[2] - startPt[2]);
@@ -340,7 +305,7 @@ const R3FMission = ({ routes = EMPTY_ROUTES, showGhost = true, positions }) => {
       }
     }
     return lines;
-  }, [routes, routesXYZ, routeBaseYKey, routeTelemetry, origin3d, getTerrainHeight]);
+  }, [routes, routesXYZ, routeBaseY, routeTelemetry, origin3d, getTerrainHeight]);
 
   const routeWP = useMemo(() => {
     return routesXYZ.length > 0 ? routesTowaypoints(routesXYZ, routes, getTerrainHeight) : [];

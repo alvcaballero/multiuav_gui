@@ -32,6 +32,9 @@ export const ElementTypesEditBuiltin =
     : process.env.ELEMENT_TYPES_EDIT_BUILTIN === 'true';
 // Where the terrain elevation comes from (models/terrain/terrainProvider.js PROVIDERS): `opentopodata` | `none`
 export const TerrainProvider = process.env.TERRAIN_PROVIDER || 'opentopodata';
+// Another opentopodata (self-hosted, for no internet), with its dataset(s): http://localhost:5000/v1/eudem25m,mapzen.
+// Unset: the public API (the default lives in models/terrain/providers/opentopodata.js)
+export const TerrainUrl = process.env.TERRAIN_URL || undefined;
 export const useExternalDb = process.env.DB === 'true';
 export const dbType = process.env.DB_TYPE;
 export const dbUser = process.env.DB_USER;
