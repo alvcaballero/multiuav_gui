@@ -31,6 +31,8 @@ const subscriber = z
     timeout_s: z.number().positive().optional(),
     // MAVLink: the stream asked from the vehicle. ROS: the most rosbridge lets through (throttle_rate).
     rate_hz: z.number().positive().optional(),
+    // position: what `altitude` is measured from when it is not the sea (kept in `attributes.altitudeDatum`)
+    altitude_datum: z.enum(['ellipsoid']).optional(),
     scale: z.number().optional(),
     unit: z.enum(['rad', 'deg']).optional(),
     // gimbal (Vector3Stamped): which component of the vector holds each angle ('x', '-y'…; default pitch x, roll y,

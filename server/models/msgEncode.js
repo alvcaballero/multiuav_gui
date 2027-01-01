@@ -20,7 +20,8 @@
 import { MissionToRos, MissionToRos2 } from './mission/missionEncodeConfig.js';
 import { MissionToPsdkV2 } from './mission/missionEncodePsdk.js';
 import { encodeMavlinkMission } from './mission/missionEncodeMavlink.js';
-import { MAVLINK_MISSION } from './mission/missionSymbols.js';
+import { toMissionUpdate } from './mission/missionEncodeAerostack2.js';
+import { AEROSTACK2_MISSION, MAVLINK_MISSION } from './mission/missionSymbols.js';
 
 const encoders = new Map(); // msgType → (msg) => message
 
@@ -77,6 +78,7 @@ register(['aerialcore_common/ConfigMission', 'multiuav_interfaces/ConfigMission'
 register('muav_gcs_interfaces/srv/LoadMission', MissionToRos2);
 register('psdk_interfaces/srv/InitWaypointV2Setting', MissionToPsdkV2);
 for (const dialect of Object.values(MAVLINK_MISSION)) register(dialect, (task) => encodeMavlinkMission(task, dialect));
+register(AEROSTACK2_MISSION, toMissionUpdate); // the orders of mission/aerostack2Link.js, not a task
 
 // ─── services with an empty request ───────────────────────────────────────────
 register(

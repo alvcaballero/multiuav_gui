@@ -1,6 +1,6 @@
 # Fallback for a multirotor whose model nobody declared: no physics, no firmware (any); it lists the GENERIC interfaces of its type, never one made for a specific vehicle (catec, griffin…).
 vehicleType: multirotor
-interfaces: [ px4_ros2, px4_mavros, px4_mavlink, ardupilot_mavlink ]
+interfaces: [ px4_ros2, px4_mavros, px4_mavlink, ardupilot_mavlink, aerostack2 ]
 capabilities: "*"
 label: 'Multirotor (generic)'
 icon: multirotor # what a model of this type is drawn as on the map when it has no icon of its own (client mapIcons)

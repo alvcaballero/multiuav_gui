@@ -124,6 +124,15 @@ export const PublisherKey = Object.freeze({
   // PX4 /fmu/in/vehicle_command (px4_msgs/msg/VehicleCommand). Habilita los comandos
   // de vuelo directos (Takeoff, Land, ReturnHome, Hold, Arm/Disarm, KillMotors, MoveRelative).
   VEHICLE_COMMAND: 'vehicle_command',
+  // Aerostack2: todas publican el mismo as2_msgs/msg/MissionUpdate en /mission_update; la key es
+  // lo único que dice qué se pide (mission/aerostack2Link.js). Mismos literales que en ServiceKey.
+  CONFIGURE_MISSION: 'configure_mission',
+  COMMAND_MISSION: 'command_mission',
+  PAUSE_MISSION: 'pause_mission',
+  RESUME_MISSION: 'resume_mission',
+  STOP_MISSION: 'stop_mission',
+  LAND: 'land',
+  RETURN_HOME: 'return_home',
 });
 
 // publisherKeys conocidas — para validar el bloque publishers: de devices_msg.

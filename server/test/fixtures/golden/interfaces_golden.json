@@ -787,6 +787,71 @@
       }
     }
   },
+  "aerostack2": {
+    "subscribers": {
+      "position": {
+        "name": "/sensor_measurements/gps",
+        "messageType": "sensor_msgs/NavSatFix",
+        "altitude_datum": "ellipsoid",
+        "rate_hz": 5
+      },
+      "local_position": {
+        "name": "/self_localization/pose",
+        "messageType": "geometry_msgs/PoseStamped",
+        "rate_hz": 10
+      },
+      "speed": {
+        "name": "/self_localization/twist",
+        "messageType": "geometry_msgs/TwistStamped",
+        "rate_hz": 5
+      },
+      "battery": {
+        "name": "/sensor_measurements/battery",
+        "messageType": "sensor_msgs/BatteryState",
+        "rate_hz": 1
+      },
+      "vehicle_status": {
+        "name": "/platform/info",
+        "messageType": "as2_msgs/msg/PlatformInfo",
+        "rate_hz": 5
+      },
+      "mission_state": {
+        "name": "/mission_status",
+        "messageType": "std_msgs/String",
+        "timeout_s": 15
+      }
+    },
+    "publishers": {
+      "configure_mission": {
+        "name": "/mission_update",
+        "messageType": "as2_msgs/msg/MissionUpdate"
+      },
+      "command_mission": {
+        "name": "/mission_update",
+        "messageType": "as2_msgs/msg/MissionUpdate"
+      },
+      "pause_mission": {
+        "name": "/mission_update",
+        "messageType": "as2_msgs/msg/MissionUpdate"
+      },
+      "resume_mission": {
+        "name": "/mission_update",
+        "messageType": "as2_msgs/msg/MissionUpdate"
+      },
+      "stop_mission": {
+        "name": "/mission_update",
+        "messageType": "as2_msgs/msg/MissionUpdate"
+      },
+      "land": {
+        "name": "/mission_update",
+        "messageType": "as2_msgs/msg/MissionUpdate"
+      },
+      "return_home": {
+        "name": "/mission_update",
+        "messageType": "as2_msgs/msg/MissionUpdate"
+      }
+    }
+  },
   "ardupilot_mavlink": {
     "subscribers": {
       "vehicle_status": {

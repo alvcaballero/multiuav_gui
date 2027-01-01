@@ -1,0 +1,63 @@
+firmwares: [ px4 ]
+vehicleTypes: [ multirotor ]
+control: companion
+defaultModel: x500
+# A drone that runs Aerostack2, spoken to in its own messages (as2_msgs), without a bridge node. The device name is
+# the Aerostack2 namespace (drone0 → /drone0/...): it is also the `drone_id` its mission interpreter answers to.
+# Missions need the mission interpreter adapter running with topics in the namespace:
+#   python3 -m as2_python_api.mission_interpreter.ros2_adapter --n <device name> --add_namespace
+# Flown in PX4 SITL with as2_platform_pixhawk: missions in a row, pause, stop, return home, and a second takeoff 9 m higher.
+# That platform must leave Offboard when it disarms, or PX4 refuses to arm for the next mission.
+
+subscribers:
+  position:
+    name: '/sensor_measurements/gps'
+    messageType: 'sensor_msgs/NavSatFix'
+    # as2_platform_pixhawk fills it with PX4's altitude_ellipsoid, not with the height over the sea
+    altitude_datum: ellipsoid
+    rate_hz: 5
+  local_position:
+    name: '/self_localization/pose'
+    messageType: 'geometry_msgs/PoseStamped'
+    rate_hz: 10
+  speed:
+    name: '/self_localization/twist'
+    messageType: 'geometry_msgs/TwistStamped'
+    rate_hz: 5
+  battery:
+    name: '/sensor_measurements/battery' # already 0-100
+    messageType: 'sensor_msgs/BatteryState'
+    rate_hz: 1
+  vehicle_status:
+    name: '/platform/info'
+    messageType: 'as2_msgs/msg/PlatformInfo'
+    rate_hz: 5
+  # JSON of the interpreter, one every 2 s by default (--timer_freq 0.5)
+  mission_state:
+    name: '/mission_status'
+    messageType: 'std_msgs/String'
+    timeout_s: 15
+# One topic for everything; the key says what is asked (models/mission/aerostack2Link.js). No Arm, Disarm, Hold nor
+# KillMotors: see server/CLAUDE.md › Aerostack2.
+publishers:
+  configure_mission:
+    name: '/mission_update'
+    messageType: 'as2_msgs/msg/MissionUpdate'
+  command_mission:
+    name: '/mission_update'
+    messageType: 'as2_msgs/msg/MissionUpdate'
+  pause_mission:
+    name: '/mission_update'
+    messageType: 'as2_msgs/msg/MissionUpdate'
+  resume_mission:
+    name: '/mission_update'
+    messageType: 'as2_msgs/msg/MissionUpdate'
+  stop_mission:
+    name: '/mission_update'
+    messageType: 'as2_msgs/msg/MissionUpdate'
+  land:
+    name: '/mission_update'
+    messageType: 'as2_msgs/msg/MissionUpdate'
+  return_home:
+    name: '/mission_update'
+    messageType: 'as2_msgs/msg/MissionUpdate'

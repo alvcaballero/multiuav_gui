@@ -265,6 +265,15 @@ profiles:
     params: [mode_yaw, mode_trace, mode_landing, mode_goto_first, mode_gimbal, idle_vel, max_vel, mode_speed]
     waypoint_params: [mode_turn, gimbal, speed, yaw]
 
+  # Aerostack2's mission interpreter (missionEncodeAerostack2.js): takeoff, go_to and land. Its plan has no wait, photo,
+  # video nor gimbal step, and a go_to always stops at its waypoint.
+  aerostack2:
+    actions: []
+    params: [mode_yaw, mode_trace, mode_landing, idle_vel, mode_speed]
+    waypoint_params: [speed, yaw]
+    # Keeping the yaw: its yaw controller has no rate limit, so a turn is as quick as the error asks
+    defaults: { mode_yaw: 1 }
+
   # Optional profile for surface / ground vehicles (USV, UGV): omits aerial flight-path and yaw modes.
   # Equipment-dependent actions/params (camera, gimbal) remain gated by capabilities.yaml.
   surface:

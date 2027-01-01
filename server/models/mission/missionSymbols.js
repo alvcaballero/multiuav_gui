@@ -132,6 +132,26 @@ export const MAVLINK_MISSION = Object.freeze({
   ARDUPILOT: 'mavlink/ARDUPILOT_MISSION',
 });
 
+// The configure_mission messageType of an Aerostack2 drone (missionEncodeAerostack2.js).
+export const AEROSTACK2_MISSION = 'as2_msgs/msg/MissionUpdate';
+
+// mode_yaw: as2_msgs/msg/YawMode. The rest are behaviours of the plan, not numbers of a message: only the KEYS
+// matter, they are the options offered.
+export const AEROSTACK2_SYMBOLS = Object.freeze({
+  mode_yaw: {
+    HEADING_MODE_AUTO: 1, // PATH_FACING
+    HEADING_MODE_FIXED: 0, // KEEP_YAW
+    HEADING_MODE_WAYPOINT_CUSTOM: 2, // FIXED_YAW, with an angle
+  },
+  mode_trace: { FLIGHT_PATH_MODE_STRAIGHT_AND_STOP: 0 }, // one go_to per waypoint: it stops at each
+  mode_landing: {
+    MISSION_FINISHED_NO_ACTION: 0,
+    MISSION_FINISHED_GO_HOME: 1,
+    MISSION_FINISHED_AUTO_LANDING: 2,
+    MISSION_FINISHED_GO_TO_FIRST_WAYPOINT: 3,
+  },
+});
+
 // `params.mode_speed` (mission_schema.yaml): 0 SPEED_MODE_IDLE (also when absent) flies the whole route at idle_vel,
 // 1 SPEED_MODE_WAYPOINT flies each wp.speed (the leg arriving there, fallback idle_vel). It is not a firmware number:
 // each encoder translates it (DJI's inverted flags, PX4's DO_CHANGE_SPEED items), and every part that times a route
@@ -148,12 +168,16 @@ const SERVICE_TO_SYMBOLS = {
   'muav_gcs_interfaces/srv/LoadMission': CONFIG_SYMBOLS,
   [MAVLINK_MISSION.PX4]: MAVLINK_SYMBOLS,
   [MAVLINK_MISSION.ARDUPILOT]: MAVLINK_SYMBOLS,
+  [AEROSTACK2_MISSION]: AEROSTACK2_SYMBOLS,
 };
 
 // The serviceTypes a configure_mission endpoint can declare: msgEncode.js encodes a mission for
 // each, and commandRegistry.js recognizes LoadMission by them. Lives here (a module with no
 // imports) so neither of them imports the other, which would close a cycle through category.js.
-export const MISSION_SERVICE_TYPES = Object.freeze(Object.keys(SERVICE_TO_SYMBOLS));
+// Not Aerostack2's: that type carries every order of the mission, so it is recognized by its key too.
+export const MISSION_SERVICE_TYPES = Object.freeze(
+  Object.keys(SERVICE_TO_SYMBOLS).filter((type) => type !== AEROSTACK2_MISSION)
+);
 
 // Returns the symbol table for a configure_mission serviceType, or null when the
 // service is absent/unknown (no device selected, or a device without a mission
@@ -176,6 +200,7 @@ const SERVICE_TO_PROFILE = {
   'muav_gcs_interfaces/srv/LoadMission': 'v2',
   [MAVLINK_MISSION.PX4]: 'mavlink',
   [MAVLINK_MISSION.ARDUPILOT]: 'mavlink',
+  [AEROSTACK2_MISSION]: 'aerostack2',
 };
 
 // The catalog profile name a configure_mission serviceType implies; 'default' when

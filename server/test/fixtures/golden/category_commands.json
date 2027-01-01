@@ -1,4 +1,14 @@
 {
+  "aerostack2": [
+    "CommandMission",
+    "Land",
+    "LoadMission",
+    "PauseMission",
+    "ResumeMission",
+    "ReturnHome",
+    "SetLocalOrigin",
+    "StopMission"
+  ],
   "agv": [
     "NavigateToPose",
     "SetLocalOrigin"

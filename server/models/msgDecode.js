@@ -18,6 +18,8 @@ import {
   px4GpsFix,
   djiGpsFix,
   navSatFix,
+  aerostack2Platform,
+  aerostack2MissionExecState,
 } from './vehicleStates.js';
 import { PlannedTrajectorySchema, TRAJECTORY_MAX_POINTS } from '../schemas/zod/positions.js';
 
@@ -32,7 +34,8 @@ import { PlannedTrajectorySchema, TRAJECTORY_MAX_POINTS } from '../schemas/zod/p
 //   gimbal.unit          'rad' converts the angles to degrees (default: already degrees)
 //   imu.heading_offset   degrees added to the yaw to get the course (default 90)
 //   attribute            name under `position.attributes` where that source keeps its own last fix (default: the slot)
-//   priority, fresh_ms   a slot that carries lat/lon next to another one (DJI position / position_rtk):
+//   altitude_datum       what the altitude is measured from when it is not the sea (`ellipsoid`)
+//   priority, fresh_ms  a slot that carries lat/lon next to another one (DJI position / position_rtk):
 //                        the higher priority wins while it is fresher than `fresh_ms` (see positionReducers.js)
 
 const toDeg = (rad) => (rad * 180) / Math.PI;
@@ -141,12 +144,13 @@ const hasOrientation = (msg) => {
 
 // ─── position ──────────────────────────────────────────────────────────────────
 
-register('position', 'sensor_msgs/NavSatFix', ({ msg, deviceId }) => ({
+register('position', 'sensor_msgs/NavSatFix', ({ msg, deviceId, params }) => ({
   id: msg.header.seq,
   deviceId,
   latitude: msg.latitude,
   longitude: msg.longitude,
   altitude: round(msg.altitude, 1),
+  ...(params.altitude_datum ? { altitudeDatum: params.altitude_datum } : {}),
   deviceTime: getDatetime(), // "2023-03-09T22:12:44.000+00:00",
   ...gpsOfNavSatFix(msg),
 }));
@@ -187,6 +191,18 @@ register('local_position', 'geometry_msgs/PointStamped', ({ msg, deviceId }) => 
   deviceId,
   localposition: { x: msg.point.x, y: msg.point.y, z: msg.point.z },
 }));
+
+// ROS (REP-103): ENU position, FLU body.
+register('local_position', 'geometry_msgs/PoseStamped', ({ msg, deviceId }) => {
+  const { position, orientation: q } = msg.pose;
+  const yaw = toDeg(Math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)));
+  return {
+    deviceId,
+    localposition: { x: position.x, y: position.y, z: position.z },
+    course: round(wrap180(90 - yaw), 1),
+    attitude: rollPitch(q, { flu: true }),
+  };
+});
 
 register('local_position', 'px4_msgs/msg/VehicleLocalPosition', ({ msg, deviceId }) => {
   const patch = {
@@ -260,6 +276,12 @@ register('vehicle_status', 'px4_msgs/msg/VehicleStatus', ({ msg, deviceId }) => 
   systemId: msg.system_id, // MAV_SYS_ID: the target_system of every VehicleCommand to it
 }));
 
+// Aerostack2's platform node. Without its autopilot (`connected`) the rest is a default, not a reading.
+register('vehicle_status', 'as2_msgs/msg/PlatformInfo', ({ msg, deviceId }) => {
+  if (!msg.connected) return null;
+  return { deviceId, ...aerostack2Platform({ armed: msg.armed, offboard: msg.offboard, state: msg.status?.state }) };
+});
+
 register('vehicle_command_ack', 'px4_msgs/msg/VehicleCommandAck', ({ msg, deviceId }) => ({
   deviceId,
   commandAck: getVehicleCommand(msg.command),
@@ -331,6 +353,26 @@ register('mission_state', 'psdk_interfaces/msg/WaypointV2MissionStatePush', ({ m
     missionExecWp: msg.cur_waypoint_index,
     missionExecSpeed: round(msg.velocity * 0.01, 1),
     ...(MISSION_STARTING.has(missionExecState) ? { wp_reached: 0 } : {}),
+  };
+});
+
+// Aerostack2's mission interpreter: a JSON with where it is in its plan. `planStatus` is for aerostack2Link.js, which
+// knows what was ordered: here an empty interpreter and one that finished look the same.
+register('mission_state', 'std_msgs/String', ({ msg, deviceId }) => {
+  let status;
+  try {
+    status = JSON.parse(msg.data);
+  } catch {
+    return null;
+  }
+  if (!Number.isInteger(status?.pending_items) || !Number.isInteger(status.done_items)) return null;
+  const { state, pending_items: pending, done_items: done, current_item: item } = status;
+  const current = item?.behavior ?? null;
+  return {
+    deviceId,
+    missionExecState: aerostack2MissionExecState({ state, current }),
+    missionExecStateRaw: state,
+    planStatus: { state, pending, done, current },
   };
 });
 

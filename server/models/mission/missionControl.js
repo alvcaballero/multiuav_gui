@@ -424,9 +424,10 @@ export class missionControl {
         type === CommandType.RETURN_HOME ? this._isReturning(deviceId, since) : this._isStopped(deviceId, since),
     }[kind];
     const gone = (t) => kind === 'abort' && CLOSED.includes(t.status);
+    // `confirmed`: the command itself waited to see it in the telemetry (Aerostack2, whose mode never says it returns).
     const seen = await this._wait(
       taskId,
-      (t) => !current() || gone(t) || obeys(),
+      (t) => !current() || gone(t) || response?.confirmed || obeys(),
       response ? this.confirmTimeoutMs : 0
     );
     if (!current()) return answer(UNCONFIRMED, 'Superseded by a newer order', extra);
@@ -595,7 +596,8 @@ export class missionControl {
     }
     const seen = await this._wait(
       task.id,
-      () => !current() || !missionSMModel.isHolding(task.id) || this._isReturning(task.deviceId, since),
+      () =>
+        !current() || response?.confirmed || !missionSMModel.isHolding(task.id) || this._isReturning(task.deviceId, since),
       response ? this.confirmTimeoutMs : 0
     );
     if (!current()) return answer(UNCONFIRMED, 'Superseded by a newer order', extra);

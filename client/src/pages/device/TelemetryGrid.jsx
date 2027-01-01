@@ -13,7 +13,7 @@ import {
 } from '../../common/util/vehicleState';
 import { freshReading, reconcileDeviceState } from '../../common/util/deviceState';
 import { effectiveTaskStyle } from '../../common/util/styles/missionStatus';
-import { homeVector } from '../../common/util/homeGeometry';
+import { altitudeDatumLabel, homeVector } from '../../common/util/homeGeometry';
 import { altitudeAlert, batteryVisualSeverity } from '../../common/util/deviceHealth';
 
 const useStyles = makeStyles()((theme) => ({
@@ -231,7 +231,10 @@ const TelemetryGrid = ({ device, position, missionInfo, paused }) => {
       label: 'Altitude',
       value: fixed(relAltitude ?? position?.altitude),
       unit: 'm',
-      sub: relAltitude != null ? `AMSL ${fixed(position.altitude, 0)} m` : 'AMSL (no home set)',
+      sub:
+        relAltitude != null
+          ? `${altitudeDatumLabel(position)} ${fixed(position.altitude, 0)} m`
+          : `${altitudeDatumLabel(position)} (no home set)`,
       color: tooHigh ? theme.palette.warning.main : undefined,
       title: tooHigh,
     },

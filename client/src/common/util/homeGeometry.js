@@ -49,6 +49,10 @@ export const heightOf = (position) => {
   return null;
 };
 
+/** What `position.altitude` is measured from: over the sea, unless the vehicle gives it over the ellipsoid. */
+export const altitudeDatumLabel = (position) =>
+  position?.attributes?.altitudeDatum === 'ellipsoid' ? 'ellipsoidal' : 'AMSL';
+
 /** The distance to home as text: meters under a kilometer, then kilometers. */
 export const formatDistance = (meters) =>
   meters < 1000 ? `${Math.round(meters)}m` : `${(meters / 1000).toFixed(1)}km`;

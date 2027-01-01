@@ -22,6 +22,7 @@ import { MissionMonitor } from './models/chat/missionMonitor.js';
 import express, { json } from 'express';
 import { createServer } from 'http';
 import { join } from 'path';
+import { MISSION_STOP_REASON } from './config/status.js';
 import { corsMiddleware } from './middlewares/cors.js';
 import { setupLogger } from './middlewares/logger.js';
 import { errorHandler } from './middlewares/errorHandler.js';
@@ -60,6 +61,8 @@ import { EveOrchestrator, eveRelay } from './models/chat/eve/eveOrchestrator.js'
 import { missionWpTracking } from './models/mission/missionWpTracking.js';
 import { taskDispatcher } from './models/mission/taskDispatcher.js';
 import { missionSMModel } from './models/mission/missionSM.js';
+import { missionModel } from './models/mission/mission.js';
+import { aerostack2Link } from './models/mission/aerostack2Link.js';
 import { missionLanding } from './models/mission/missionLanding.js';
 import { missionControl } from './models/mission/missionControl.js';
 import { obstacleAssist } from './models/mission/obstacleAssist.js';
@@ -250,6 +253,22 @@ missionSMModel.init();
 
 // A vehicle that landed and disarmed after its last waypoint has finished its task, whether it says so or not.
 missionLanding.init();
+// The plans Aerostack2 flies: read off its telemetry, they close, fail or advance the task of the device.
+aerostack2Link.start({
+  failMission: ({ deviceId, message }) => missionSMModel.holdDeviceTask({ deviceId, message }),
+  finishMission: ({ deviceId, name }) =>
+    missionModel
+      .deviceFinishMission({ name, id: deviceId })
+      .catch((err) => logger.error(`Could not close the mission of ${name}: ${err.message}`)),
+  stoppedMission: ({ deviceId, message }) =>
+    eventBus.emitSafe(EVENTS.DEVICE_MISSION_STOPPED, { deviceId, message, reason: MISSION_STOP_REASON.USER }),
+  progress: ({ deviceId, wpReached }) =>
+    positionsController
+      .updatePosition({ deviceId, wp_reached: wpReached })
+      .catch((err) => logger.error(`Could not store the waypoint of device ${deviceId}: ${err.message}`)),
+  addEvent: (event) => eventsController.addEvent(event),
+});
+eventBus.onSafe(EVENTS.TELEMETRY_PATCH, (patch) => aerostack2Link.onPatch(patch));
 // Pause / resume / abort: confirms each order by telemetry.
 missionControl.init();
 // Manoeuvres for a vehicle stopped by an obstacle.

@@ -89,6 +89,45 @@ const MAV_MISSION_EXEC_STATE = {
 
 export const mavlinkMissionExecState = (code) => MAV_MISSION_EXEC_STATE[code] ?? MISSION_EXEC_STATE.UNKNOWN;
 
+// ─── Aerostack2 as2_msgs/msg/PlatformInfo (status: PlatformStatus) ────────────
+// The platform's own state machine, not the autopilot's: it leaves EMERGENCY only by restarting its node, and says
+// FLYING after a landing Aerostack2 did not order. Disarmed is on the ground whatever it says.
+
+export const AS2_PLATFORM_STATE = Object.freeze({
+  EMERGENCY: -1,
+  DISARMED: 0,
+  LANDED: 1,
+  TAKING_OFF: 2,
+  FLYING: 3,
+  LANDING: 4,
+});
+
+const AS2_PHASE = {
+  [AS2_PLATFORM_STATE.DISARMED]: FLIGHT_PHASE.ON_GROUND,
+  [AS2_PLATFORM_STATE.LANDED]: FLIGHT_PHASE.ON_GROUND,
+  [AS2_PLATFORM_STATE.TAKING_OFF]: FLIGHT_PHASE.TAKEOFF,
+  [AS2_PLATFORM_STATE.FLYING]: FLIGHT_PHASE.IN_AIR,
+  [AS2_PLATFORM_STATE.LANDING]: FLIGHT_PHASE.LANDING,
+};
+
+export function aerostack2Platform({ armed, offboard, state }) {
+  const emergency = state === AS2_PLATFORM_STATE.EMERGENCY;
+  return {
+    armState: armed ? ARM_STATE.ARMED : ARM_STATE.DISARMED,
+    flightPhase: armed ? (AS2_PHASE[state] ?? FLIGHT_PHASE.UNKNOWN) : FLIGHT_PHASE.ON_GROUND,
+    flightPhaseRaw: state,
+    flightMode: emergency ? FLIGHT_MODE.EMERGENCY : offboard ? FLIGHT_MODE.OFFBOARD : FLIGHT_MODE.OTHER,
+    failsafe: emergency,
+  };
+}
+
+// Status of its mission interpreter (JSON, as2_python_api mission_interpreter): 0 IDLE, 1 RUNNING, 2 PAUSED. The state
+// is that of the CURRENT behaviour, which may be waiting to start: with one there, the plan is running.
+export const aerostack2MissionExecState = ({ state, current }) => {
+  if (!current) return MISSION_EXEC_STATE.IDLE;
+  return state === 2 ? MISSION_EXEC_STATE.PAUSED : MISSION_EXEC_STATE.RUNNING;
+};
+
 // ─── GPS fix type ──────────────────────────────────────────────────────────────
 
 // GPS_FIX_TYPE (MAVLink GPS_RAW_INT.fix_type).

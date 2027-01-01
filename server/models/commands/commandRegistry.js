@@ -12,11 +12,11 @@
 
 import { createCommandRegistry, sequence } from './commandEncoders.js';
 import { CommandType } from '../../config/commandTypes.js';
-import { ServiceKey } from '../../config/deviceMsgCatalog.js';
+import { PublisherKey, ServiceKey } from '../../config/deviceMsgCatalog.js';
 import { buildVehicleCommand, buildGimbalTakeControl } from './vehicleCommand.js';
 import { buildMavlinkCommand, MAVLINK_COMMAND_TYPES } from './mavlinkCommand.js';
 import { normalizeMission } from '../mission/taskGraph.js';
-import { MISSION_SERVICE_TYPES } from '../mission/missionSymbols.js';
+import { AEROSTACK2_MISSION, MISSION_SERVICE_TYPES } from '../mission/missionSymbols.js';
 
 export const commandRegistry = createCommandRegistry();
 const { register, registerLocal } = commandRegistry;
@@ -145,6 +145,24 @@ register(CommandType.UPLOAD_MISSION, { key: ServiceKey.UPLOAD_MISSION }, passAtt
 register(CommandType.PAUSE_MISSION, { key: ServiceKey.PAUSE_MISSION }, noRequest);
 register(CommandType.RESUME_MISSION, { key: ServiceKey.RESUME_MISSION }, noRequest);
 register(CommandType.STOP_MISSION, { key: ServiceKey.STOP_MISSION }, noRequest);
+
+// Aerostack2: every order is the same message on the same topic, so the key says which one, and what comes out is the
+// ORDER: aerostack2Link.js turns it into messages with the state of the drone and waits for its answer (commands.js).
+for (const [type, key, order] of [
+  [CommandType.COMMAND_MISSION, PublisherKey.COMMAND_MISSION, 'start'],
+  [CommandType.PAUSE_MISSION, PublisherKey.PAUSE_MISSION, 'pause'],
+  [CommandType.RESUME_MISSION, PublisherKey.RESUME_MISSION, 'resume'],
+  [CommandType.STOP_MISSION, PublisherKey.STOP_MISSION, 'stop'],
+  [CommandType.LAND, PublisherKey.LAND, 'land'],
+  [CommandType.RETURN_HOME, PublisherKey.RETURN_HOME, 'home'],
+]) {
+  register(type, { key, msgType: AEROSTACK2_MISSION }, () => ({ order }));
+}
+register(
+  CommandType.LOAD_MISSION,
+  { key: PublisherKey.CONFIGURE_MISSION, msgType: AEROSTACK2_MISSION },
+  ({ attributes, device, vehicleType }) => ({ order: 'load', task: missionTaskForDevice(attributes, device, vehicleType) })
+);
 
 // ─── camera ───────────────────────────────────────────────────────────────────
 register(CommandType.SETUP_CAMERA, { key: ServiceKey.SETUP_CAMERA }, passAttributes);

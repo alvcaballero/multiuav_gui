@@ -18,7 +18,9 @@ import { BATTERY_LOW_PERCENT, BATTERY_LOW_RESET_MARGIN, OBSTACLE_STALE_MS } from
  * @property {number} [latitude] - with `longitude` and `deviceTime`
  * @property {number} [longitude]
  * @property {string} [deviceTime]
- * @property {number} [altitude]
+ * @property {number} [altitude] - over the sea, unless `altitudeDatum` says otherwise
+ * @property {string} [altitudeDatum] - 'ellipsoid': tens of meters from the height over the sea. Differences of two
+ *   altitudes of the SAME vehicle (over its home) are right; against another vehicle or the terrain they are not
  * @property {string} [positionSource] - slot that produced lat/lon; set by `decodeMsg` only when the entry declares `priority`/`fresh_ms`
  * @property {number} [positionPriority] - higher wins (default 0)
  * @property {string} [positionAttribute] - key of `attributes` that keeps the last fix of this source (default: the slot)
@@ -63,6 +65,8 @@ import { BATTERY_LOW_PERCENT, BATTERY_LOW_RESET_MARGIN, OBSTACLE_STALE_MS } from
  * @property {number} [missionExecStateRaw] - the firmware's own state code
  * @property {number} [missionExecWp] - the waypoint it is flying to, as the vehicle counts them
  * @property {number} [missionExecSpeed] - m/s, the mission's own speed
+ * @property {{state:number, pending:number, done:number, current:string|null}} [planStatus] - Aerostack2's mission
+ *   interpreter; not cached, read off the patch by aerostack2Link.js
  * @property {{kind:string, raw:number, stamp:number, reason?:string, reasonRaw?:number, wp?:number, allDone?:boolean}} [missionEvent]
  *   - MISSION_EVENT; a repeat of the last ones (same raw + stamp) is dropped
  * @property {number|null} [wp_reached] - reached waypoint count reported by the autopilot/protocol
@@ -152,7 +156,7 @@ const isNullIsland = (p) => p.latitude === 0 && p.longitude === 0;
 function gatePosition(position, patch, now) {
   if (!has(patch, 'latitude')) return;
   const drop = () => {
-    for (const key of ['latitude', 'longitude', 'altitude', 'deviceTime']) delete patch[key];
+    for (const key of ['latitude', 'longitude', 'altitude', 'altitudeDatum', 'deviceTime']) delete patch[key];
   };
   const slot = patch.positionSource;
   const key = patch.positionAttribute ?? slot;
@@ -276,6 +280,7 @@ export const REDUCERS = [
     },
   },
   { when: (p) => has(p, 'altitude'), apply: (pos, p) => (pos.altitude = p.altitude) },
+  { when: (p) => has(p, 'altitudeDatum'), apply: (pos, p) => (pos.attributes.altitudeDatum = p.altitudeDatum) },
   { when: (p) => has(p, 'course'), apply: (pos, p) => (pos.course = p.course) },
   { when: (p) => has(p, 'speed'), apply: (pos, p) => (pos.speed = p.speed) },
   {
@@ -362,9 +367,10 @@ export const REDUCERS = [
     },
   },
   {
-    // `attributes.home` is what the client measures heights from. For a vehicle that reports the origin of its local
-    // frame that has to be the origin, since its missions are flown from there: a home (the PX4 one moves on every
-    // arming), one saved by hand or one restored from the history would draw it off its route.
+    // `attributes.home` is what the client measures heights from and where the vehicle goes back to. For one that
+    // reports the origin of its local frame it is that origin: its node returns there, and one saved by hand or
+    // restored from the history is of another session. It does NOT move with a later takeoff, so it is not the zero of
+    // the mission's heights (those are over each takeoff: missionSafety.takeoffsInOrder).
     when: (p) => has(p, 'localOrigin'),
     apply: (pos, p) => {
       pos.attributes.localOrigin = [...p.localOrigin];

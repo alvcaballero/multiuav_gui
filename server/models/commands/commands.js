@@ -9,6 +9,8 @@ import { logger } from '../../common/logger.js';
 import { commandSchema, resolveCommand, validateAttributes } from './commandSchema.js';
 import { commandRegistry, missionTaskForDevice } from './commandRegistry.js';
 import { formatProblem, PROBLEM_LEVEL, taskProblems, batteryProblems } from '../mission/missionValidator.js';
+import { aerostack2Link } from '../mission/aerostack2Link.js';
+import { AEROSTACK2_MISSION } from '../mission/missionSymbols.js';
 import { contentsOf } from './commandEncoders.js';
 import { encodeMsg, hasMsgEncoder } from '../msgEncode.js';
 
@@ -39,6 +41,10 @@ validateMsgEncoders();
 const FIRMWARE_COMMAND_MSG_TYPE = /^(px4_msgs\/msg\/VehicleCommand|mavlink\/\w+_COMMAND)$/;
 const firmwareCommandIds = (endpoint, messages) =>
   FIRMWARE_COMMAND_MSG_TYPE.test(endpoint.msgType) ? messages.map((m) => m?.command).filter(Number.isInteger) : [];
+
+// msgTypes that travel on a topic, which answers nothing, and whose vehicle answers by telemetry: the command is a
+// conversation (send, wait to see it) instead of one message. `({ device, send, ...content }) → response`.
+const CONVERSATIONS = new Map([[AEROSTACK2_MISSION, (ctx) => aerostack2Link.order(ctx)]]);
 
 // endpoint resuelto → cómo se lo muestra (/types) y se lo loguea: `publishers.VehicleCommand`.
 const viaOf = (endpoint) => (endpoint ? `${endpoint.block}.${endpoint.key}` : null);
@@ -163,6 +169,11 @@ export class commandsModel {
     let messages;
     try {
       const content = commandRegistry.encode(type, endpoint, { attributes, position, device, vehicleType });
+      const converse = CONVERSATIONS.get(endpoint.msgType);
+      if (converse) {
+        const send = (order) => gateway.sendCommand({ device, endpoint, message: encodeMsg(endpoint.msgType, order) });
+        return { ...(await converse({ device, ...content, send })), commandIds: [] };
+      }
       messages = contentsOf(content).map((c) => encodeMsg(endpoint.msgType, c));
     } catch (err) {
       return { state: 'error', msg: err.message };

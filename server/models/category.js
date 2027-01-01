@@ -1,6 +1,6 @@
 import { readDataFile } from '../common/utils.js';
 import { interfacesDir, missionSchema } from '../config/config.js';
-import { KNOWN_SERVICE_KEYS, KNOWN_SUBSCRIBER_KEYS, KNOWN_PUBLISHER_KEYS, ServiceKey } from '../config/deviceMsgCatalog.js';
+import { KNOWN_SERVICE_KEYS, KNOWN_SUBSCRIBER_KEYS, KNOWN_PUBLISHER_KEYS, PublisherKey, ServiceKey } from '../config/deviceMsgCatalog.js';
 import { logger } from '../common/logger.js';
 import { symbolsForService, profileFor } from './mission/missionSymbols.js';
 import { hasDecoder, decodableMsgTypes } from './msgDecode.js';
@@ -232,7 +232,10 @@ function resolveMissionProfile(type, restrict = null) {
 
 function resolveInterfaceProfile(type) {
   const dev = devices_msg[type];
-  const serviceType = dev?.services?.[ServiceKey.CONFIGURE_MISSION]?.messageType;
+  // Aerostack2 loads a mission by a topic, not by a service.
+  const serviceType = (
+    dev?.services?.[ServiceKey.CONFIGURE_MISSION] ?? dev?.publishers?.[PublisherKey.CONFIGURE_MISSION]
+  )?.messageType;
   const profileName = dev?.mission ?? profileFor(serviceType);
   const profile = _mission_schema.profiles?.[profileName] ?? _mission_schema.profiles?.default;
   if (!profile) {
@@ -248,9 +251,15 @@ function resolveInterfaceProfile(type) {
     for (const [key, p] of Object.entries(defs)) out[key] = filterParamOptions(p, symbols);
     return out;
   };
+  // A family may start from another option than the catalog's (`defaults` of its profile).
+  const withDefaults = (defs) => {
+    const out = { ...defs };
+    for (const [key, value] of Object.entries(profile.defaults ?? {})) if (out[key]) out[key] = { ...out[key], default: value };
+    return out;
+  };
   return {
     actions: pick(_mission_schema.actions, profile.actions),
-    params: filterAll(pick(_mission_schema.params, profile.params)),
+    params: withDefaults(filterAll(pick(_mission_schema.params, profile.params))),
     waypointParams: filterAll(pick(_mission_schema.waypoint_params ?? {}, profile.waypoint_params)),
   };
 }

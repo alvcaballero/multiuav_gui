@@ -1581,6 +1581,35 @@ button; the server is the one that refuses (`test/devices/test-device-delete-gua
 - Launch: `roslaunch aerialcore_gui connect_uas.launch`
 - Topics auto-subscribed based on device category
 
+**Aerostack2** (interface `aerostack2`, protocol `ros`; tests `test-aerostack2-encode.js`, `test-aerostack2-link.js`).
+The GCS speaks `as2_msgs/msg/MissionUpdate` to Aerostack2's own mission interpreter; there is no node of ours in between.
+Flown in PX4 SITL, also from ground higher than the origin; what is left to try is in `TODO.md`. Needs its adapter in the drone's namespace
+(`/<device>/mission_update`, `/<device>/mission_status`) and `as2_msgs` on the rosbridge side.
+
+- `missionEncodeAerostack2.js` (pure) makes the plan: takeoff, one `go_to_gps` per waypoint, the end. The robot measures
+  a waypoint from its map's origin and a takeoff from where it stands, so the encoder adds the `z` of the ground: no fresh
+  local pose, no mission. **Ground away from the origin's height needs our fix in `takeoff_plugin_position`** (the
+  original compares the height asked with the absolute `z`): the GCS cannot tell whether the drone has it. Home = a `go_to` to the last takeoff, not its `rtl` (origin).
+- **A number python expects as a float must travel as `5.0`, and a malformed plan kills the interpreter**: only `planJson`
+  writes it. A STOP naming an unknown id kills it too, so the link names only ids it saw running.
+- A topic answers nothing, so `aerostack2Link.js` (`CONVERSATIONS` in `commands.js`, `start()` from `server.js`) sends each
+  order and waits for the telemetry; no confirmation in time = error, never a retry. LOAD, then EXECUTE with the whole
+  plan and the same id, encoded again from where the drone stands. EXECUTE arms and takes off with no checks: the
+  preflight is the only barrier.
+- **`mission_status` alone is not believed**: it counts as done an item its behaviour refused (a failed takeoff "ends" the
+  plan in 2 s). Each item is also checked against pose, GPS and platform state; finished = all done AND all seen.
+  Stopped from outside, another plan, EMERGENCY, a silent interpreter, a takeoff that never armed = the task fails. An
+  item skipped or that never starts also gets a STOP (`_canStop`: our plan, in the air, not taking off nor about to
+  land): the drone hovers and the task fails once that is confirmed or timed out. Any other failure sends nothing.
+- Stop, land and return home are refused during a takeoff or a landing: cutting one puts the platform in EMERGENCY, which
+  takes no orders, landing included, until its node restarts (the way out is the autopilot).
+- Not offered on purpose: Arm (EXECUTE does), Disarm (its platform says disarmed even if PX4 refuses), Hold (= pause), a
+  takeoff alone, killing the motors. After a restart in flight the GCS does not know the plan's id: only Land works.
+- **`altitude_datum: ellipsoid`** on a `position` subscriber: that altitude is not over the sea. It goes to
+  `attributes.altitudeDatum`, the client labels it, and the relief and the obstacle assistance take it as unknown.
+- A mission profile may carry `defaults` (`mission_schema.yaml`), its own default of a param: here `mode_yaw` 1, keep the
+  yaw, because Aerostack2's yaw controller has no rate limit.
+
 **FlatBuffer Protocol** (`protocol: 'robofleet'`):
 
 - Direct WebSocket connection to fleet
