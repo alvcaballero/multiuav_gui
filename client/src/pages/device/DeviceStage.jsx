@@ -22,7 +22,7 @@ import CameraDevice from '../../components/camera/CameraDevice';
 import ObstacleAvoidanceSensors from '../../common/components/ObstacleAvoidanceSensors';
 import { CAUTION_DISTANCE, obstacleColor } from '../../common/util/obstacles';
 import { altitudeDatumLabel } from '../../common/util/homeGeometry';
-import { DEFAULT_LIDAR_LEVEL,LIDAR_LEVELS } from '../../common/util/lidarFrame';
+import { DEFAULT_LIDAR_LEVEL, LIDAR_LEVELS } from '../../common/util/lidarFrame';
 import { contrastText } from '../../common/theme/palette';
 import { devicesActions } from '../../store';
 import { blink } from './animations';
@@ -272,7 +272,7 @@ const CameraHud = ({ position, gimbalPitch, onSnapshot }) => {
         <div>
           <div className={classes.readoutLabel}>
             {home ? 'ALT' : `ALT ${altitudeDatumLabel(position)}`}
-</div>
+          </div>
           <div className={classes.readoutValue}>{`${fixed(altitude)} m`}</div>
         </div>
       </div>
