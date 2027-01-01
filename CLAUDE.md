@@ -31,6 +31,7 @@ Cada tipo de documento, en UN lugar:
 | Plan en curso o propuesta sin decidir | `docs/plans/<tema>.md` | Temporal: se cierra cuando termina |
 | Cómo funciona hoy (para Claude) | `CLAUDE.md` de cada carpeta | Se actualiza con el código |
 | Cómo funciona hoy (para personas) | `docs/reference/` | Se actualiza con el código |
+| Contratos con el exterior: hoy e IDEAL (telemetría, planners, app externa, altura) | `docs/reference/contracts/` | Ver regla 7 |
 | Cómo levantarlo (docker, tmuxinator, SITL) | `infra/README.md`, `infra/guides/` (junto a sus scripts) | Se actualiza con la infra |
 | Imágenes del README y de los docs | `docs/images/` | — |
 
@@ -52,6 +53,10 @@ Reglas:
    rama, versión) va en `infra/external.md` y `infra/repos/*.repos`; DÓNDE está en esta máquina, en
    `infra/local.env` (gitignored). Para encontrar PX4, ArduPilot, el workspace ROS, mqtt_client, psdk_ros2… leer
    `infra/local.env`; si no existe o le falta la variable, preguntar, no adivinar ni buscar por el disco.
+7. **Excepción: `docs/reference/contracts/` también describe el ideal**, no solo lo de hoy, para poder compararlos.
+   Cada documento separa «Hoy» (lo que hace el código; se actualiza en el mismo commit) de «Ideal» (propuesta: NO está
+   implementada, no citarla como si existiera). Lo que se implementa pasa de «Ideal» a «Hoy». El trabajo pendiente
+   sigue yendo a `TODO.md`. El resto de `docs/reference/` describe solo lo actual.
 
 
 ## Development Commands
